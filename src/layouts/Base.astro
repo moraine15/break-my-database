@@ -1,0 +1,33 @@
+---
+import '../styles/base.css';
+import SiteFooter from '../components/SiteFooter.astro';
+import { site } from '../site.config';
+
+interface Props {
+  title: string;
+  description: string;
+  /** The page's address, starting with "/". `null` for a page with no address of its own. */
+  path: string | null;
+}
+
+const { title, description, path } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    {path !== null && <link rel="canonical" href={`${site.url}${path}`} />}
+    {(!site.indexable || path === null) && <meta name="robots" content="noindex" />}
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <main>
+      <slot />
+    </main>
+    <SiteFooter />
+  </body>
+</html>

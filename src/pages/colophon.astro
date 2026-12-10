@@ -1,0 +1,24 @@
+---
+import Base from '../layouts/Base.astro';
+import { site } from '../site.config';
+---
+
+<Base
+  title="Colophon · Break My Database"
+  description="Who made Break My Database and how it is built: static pages, no third-party script, strict security headers, and the code in the open."
+  path="/colophon"
+>
+  <h1>Colophon</h1>
+  <p>
+    Break My Database is made by <a href={site.author.url}>{site.author.name}</a>.
+  </p>
+  <p>
+    The site is static pages served by Vercel. It runs no server code, sets no cookies and loads
+    nothing from any other site. Its typefaces, Besley and Libre Franklin, are served from here.
+  </p>
+  <p>
+    Every response carries a strict content policy and the other security headers listed in the
+    repository, where a test holds each expected value.
+  </p>
+  <p>The code is MIT licensed.</p>
+</Base>

@@ -1,0 +1,16 @@
+---
+import Base from '../layouts/Base.astro';
+import { site } from '../site.config';
+---
+
+<Base title="Break My Database" description={site.description} path="/">
+  <h1>Break my database</h1>
+  <p>
+    A replicated database running in your browser. Cut its network, crash its servers, and see
+    whether it loses your data.
+  </p>
+  <p>
+    It is being built now. The code is public as it grows:
+    <a href={site.repository}>moraine15/break-my-database</a>
+  </p>
+</Base>

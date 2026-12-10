@@ -8,7 +8,9 @@ async function messages(file: string): Promise<string[]> {
   return (result?.messages ?? []).map((message) => message.message);
 }
 
-describe('engine purity fence', () => {
+// The type-aware linter builds a TypeScript program on its first file, which
+// takes several seconds from cold.
+describe('engine purity fence', { timeout: 60_000 }, () => {
   it('rejects clocks, randomness, timers, host APIs, async code, try and outside imports', async () => {
     const found = await messages('tests/lint/fixtures/engine/forbidden.ts');
     for (const name of [

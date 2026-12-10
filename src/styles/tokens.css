@@ -1,0 +1,17 @@
+:root {
+  --paper: #e6dbc7;
+  --paper-2: #ddd0b9;
+  --ink: #062b8a;
+  /* Passes contrast on --paper only, not on --paper-2. */
+  --ink-soft: #3a5aa8;
+
+  --font-display: 'Besley', Georgia, serif;
+  --font-text: 'Libre Franklin Variable', system-ui, sans-serif;
+
+  --step-small: clamp(0.8125rem, 0.79rem + 0.1vw, 0.875rem);
+  --step-body: clamp(1.125rem, 1.05rem + 0.3vw, 1.3125rem);
+  --step-lead: clamp(1.25rem, 1.1rem + 0.7vw, 1.625rem);
+  --step-head: clamp(2rem, 1.3rem + 3.2vw, 4rem);
+
+  --margin: clamp(1rem, 4vw, 2rem);
+}
