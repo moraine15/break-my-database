@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const git = (...args: string[]): string => execFileSync('git', args, { encoding: 'utf8' });
@@ -34,5 +34,20 @@ describe('repository hygiene', () => {
       dependencies?: Record<string, string>;
     };
     expect(Object.keys(manifest.dependencies ?? {})).toEqual([]);
+  });
+
+  it('runs every folder of tests from the full check', () => {
+    const { scripts } = JSON.parse(readFileSync('package.json', 'utf8')) as {
+      scripts: { check: string; 'test:live': string };
+    };
+    const files = readdirSync('tests', { recursive: true, encoding: 'utf8' });
+    const folders = new Set(
+      files.flatMap((file) => /^([^/\\]+)[/\\].*\.test\.ts$/.exec(file)?.[1] ?? []),
+    );
+    // The live tests need the deployed site, so they keep a command of their own.
+    const command = (folder: string): string =>
+      folder === 'live' ? scripts['test:live'] : scripts.check;
+    const leftOut = [...folders].filter((folder) => !command(folder).includes(`tests/${folder}`));
+    expect(leftOut).toEqual([]);
   });
 });
