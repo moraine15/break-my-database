@@ -1,6 +1,6 @@
 export const site = {
   name: 'Break My Database',
-  url: 'https://break-my-database.vercel.app',
+  url: 'https://breakmydb.piercejosse.my.id',
   description:
     'A replicated database that runs in your browser, built to be broken. Cut the network, crash servers, and a checker tells you whether data was lost.',
   author: {

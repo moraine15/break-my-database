@@ -4,6 +4,8 @@ A replicated database that runs in your browser, built to be broken. You cut the
 
 This is the early part of the build. The site shell, its security headers and the test setup are in place. The simulator and the database come next.
 
+What exists so far is live at <https://breakmydb.piercejosse.my.id>.
+
 ## Run it
 
 Needs Node 24 and pnpm 12 (through Corepack).
