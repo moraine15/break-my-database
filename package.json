@@ -1,0 +1,26 @@
+{
+  "name": "break-my-database",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A replicated database that runs in your browser, built to be broken.",
+  "license": "MIT",
+  "author": "Pierce Josse (https://piercejosse.my.id/)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/moraine15/break-my-database.git"
+  },
+  "engines": {
+    "node": "24.x"
+  },
+  "packageManager": "pnpm@12.28.0",
+  "scripts": {
+    "test": "vitest run tests/repo tests/lint tests/config"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "astro": "^7.4.14",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  }
+}
