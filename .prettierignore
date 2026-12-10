@@ -1,0 +1,7 @@
+dist
+.astro
+.vercel
+pnpm-lock.yaml
+playwright-report
+test-results
+tests/lint/fixtures
