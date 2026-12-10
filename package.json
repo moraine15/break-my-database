@@ -22,14 +22,18 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run tests/repo tests/lint tests/config",
-    "test:build": "vitest run tests/build"
+    "test:build": "vitest run tests/build",
+    "test:e2e": "playwright test",
+    "check": "eslint . --max-warnings 0 && prettier --check . && astro check && vitest run tests/repo tests/lint tests/config && astro build && vitest run tests/build && playwright test"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
     "@astrojs/sitemap": "^3.7.7",
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^10.0.1",
     "@fontsource-variable/libre-franklin": "^5.3.0",
     "@fontsource/besley": "^5.3.0",
+    "@playwright/test": "^1.65.2",
     "@types/node": "^24.19.4",
     "astro": "^7.4.14",
     "eslint": "^10.16.0",

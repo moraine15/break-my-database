@@ -132,5 +132,9 @@ export default defineConfig(
   },
   astro.configs.recommended,
   { files: ['**/*.astro', '**/*.mjs'], extends: [tseslint.configs.disableTypeChecked] },
+  {
+    files: ['tools/**/*.mjs'],
+    languageOptions: { globals: { console: 'readonly', process: 'readonly', URL: 'readonly' } },
+  },
   enginePurity,
 );
