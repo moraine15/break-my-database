@@ -36,7 +36,10 @@ export interface SimConfig<M, S> {
 
 export type InjectResult =
   | { readonly ok: true; readonly at: Micros }
-  | { readonly ok: false; readonly reason: FaultProblem | 'the run is over' | 'too many faults' };
+  | {
+      readonly ok: false;
+      readonly reason: FaultProblem | 'the run is over' | 'too many faults' | 'the queue is full';
+    };
 
 export type Occurrence<M> =
   | {
@@ -88,7 +91,7 @@ export interface Sim<M, S> {
   fingerprint(): number;
   /** For a fault from outside. It takes effect at now + 1, ahead of every other event at that instant. Never throws. */
   inject(fault: Fault): InjectResult;
-  /** Every fault of this run with its time, in order: the ones it was created with, then the injected ones. */
+  /** Every fault of this run with its time, the ones it was created with and the injected ones, in the order they take effect. */
   interventions(): readonly Intervention[];
 }
 
@@ -458,11 +461,21 @@ export function createSim<M, S>(config: SimConfig<M, S>): Sim<M, S> {
       if (interventions.length >= MAX_INTERVENTIONS) {
         return { ok: false, reason: 'too many faults' };
       }
+      if (queue.size() >= MAX_PENDING) {
+        return { ok: false, reason: 'the queue is full' };
+      }
       // The next microsecond, ahead of its other events: none of them can have run yet, so a
       // replay that knows the fault from the start puts it in the same place (decision 0006).
       const at = micros(now + 1);
       queue.pushAhead(at, { kind: 'fault', fault });
-      interventions.push({ at, fault });
+      // A fault the run was created with may land later than this one. It goes after every fault
+      // of its own time or earlier: at one instant the faults known from the start were pushed
+      // ahead first, so this is the order the queue runs them in. At most MAX_INTERVENTIONS turns.
+      let place = interventions.length;
+      while (place > 0 && (interventions[place - 1]?.at ?? 0) > at) {
+        place -= 1;
+      }
+      interventions.splice(place, 0, { at, fault });
       return { ok: true, at };
     },
     interventions() {

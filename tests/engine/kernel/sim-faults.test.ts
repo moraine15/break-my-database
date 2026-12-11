@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Fault } from '../../../src/engine/kernel/faults.ts';
+import { MAX_PENDING } from '../../../src/engine/kernel/queue.ts';
 import { MAX_INTERVENTIONS, MAX_TIMER_MICROS, MAX_TIMERS } from '../../../src/engine/kernel/sim.ts';
 import type { Sim } from '../../../src/engine/kernel/sim.ts';
 import { micros } from '../../../src/engine/kernel/units.ts';
@@ -245,6 +246,46 @@ describe('faults in the simulation loop', () => {
     expect(replay.step()).toBeUndefined();
     expect(replay.fingerprint()).toBe(live.fingerprint());
     expect(replay.interventions()).toEqual(live.interventions());
+  });
+
+  it('keeps a run’s faults in time order when one is injected before a known one', () => {
+    const restart: Fault = { kind: 'restart', node: n(0) };
+    const play = (sim: Sim<number, number>) => {
+      sim.send(n(1), n(2), 7);
+      return [sim, steps(sim, 4)] as const;
+    };
+    const [live, liveSteps] = play(
+      world({ interventions: [{ at: micros(50_000), fault: restart }] }),
+    );
+    expect(liveSteps.map((occurrence) => occurrence?.kind)).toEqual([
+      'delivered',
+      'fault',
+      undefined,
+      undefined,
+    ]);
+
+    const injected = world({ interventions: [{ at: micros(50_000), fault: restart }] });
+    injected.send(n(1), n(2), 7);
+    expect(injected.inject(crash0)).toEqual({ ok: true, at: 1 });
+    const injectedSteps = steps(injected, 4);
+    expect(injected.interventions()).toEqual([
+      { at: 1, fault: crash0 },
+      { at: 50_000, fault: restart },
+    ]);
+
+    const [replay, replaySteps] = play(world({ interventions: injected.interventions() }));
+    expect(replaySteps).toEqual(injectedSteps);
+    expect(replay.fingerprint()).toBe(injected.fingerprint());
+    expect(replay.fingerprint()).not.toBe(live.fingerprint());
+  });
+
+  it('refuses a fault when the queue is full, without throwing', () => {
+    const sim = world();
+    for (let count = 0; count < MAX_PENDING; count += 1) {
+      sim.setTimer(n(0), 0, micros(1_000));
+    }
+    expect(sim.inject(crash0)).toEqual({ ok: false, reason: 'the queue is full' });
+    expect(sim.interventions()).toEqual([]);
   });
 
   it('refuses a fault after the run is over, and the 257th fault of a run', () => {
