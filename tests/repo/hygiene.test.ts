@@ -17,6 +17,40 @@ describe('repository hygiene', () => {
     expect(tracked.filter((file) => forbidden.test(file))).toEqual([]);
   });
 
+  // `git add -A` takes whatever is lying in the folder: an editor's settings,
+  // notes, a log. A new name at the top has to be written here first.
+  it('tracks nothing at the top of the repository that is not named here', () => {
+    const expected = [
+      '.editorconfig',
+      '.gitattributes',
+      '.github',
+      '.gitignore',
+      '.nvmrc',
+      '.prettierignore',
+      '.prettierrc.json',
+      'LICENSE',
+      'README.md',
+      'SECURITY.md',
+      'astro.config.ts',
+      'docs',
+      'eslint.config.mjs',
+      'package.json',
+      'playwright.config.ts',
+      'pnpm-lock.yaml',
+      'pnpm-workspace.yaml',
+      'public',
+      'src',
+      'tests',
+      'tools',
+      'tsconfig.json',
+      'vercel.json',
+      'vitest.config.ts',
+    ];
+    const top = new Set(tracked.map((file) => file.split('/')[0] ?? ''));
+    expect([...top].sort()).toEqual(expected.sort());
+    expect(tracked.filter((file) => /^docs\/(?!decisions\/)/.test(file))).toEqual([]);
+  });
+
   it('stores every text file with LF endings', () => {
     const lines = git('ls-files', '--eol').split('\n');
     expect(lines.filter((line) => /^i\/(crlf|mixed)/.test(line))).toEqual([]);
