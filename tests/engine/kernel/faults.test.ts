@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+import { checkFault, faultWords, MAX_PAUSE } from '../../../src/engine/kernel/faults.ts';
+import type { Fault, FaultProblem } from '../../../src/engine/kernel/faults.ts';
+import { MAX_RATE, MIN_RATE } from '../../../src/engine/kernel/clock.ts';
+import { MAX_EXTRA_DELAY } from '../../../src/engine/kernel/network.ts';
+import { micros, nodeId } from '../../../src/engine/kernel/units.ts';
+
+const n = nodeId;
+
+const ok = { ok: true };
+const no = (reason: FaultProblem) => ({ ok: false, reason });
+
+describe('checking a fault that comes from outside', () => {
+  it.each<Fault>([
+    { kind: 'cut-link', a: n(0), b: n(4) },
+    { kind: 'isolate', node: n(4) },
+    { kind: 'partition', side: [n(0), n(1)] },
+    { kind: 'partition', side: [n(3)] },
+    { kind: 'crash', node: n(0) },
+    { kind: 'restart', node: n(0) },
+    { kind: 'pause', node: n(2), forMicros: micros(1) },
+    { kind: 'pause', node: n(2), forMicros: micros(MAX_PAUSE) },
+    { kind: 'clock-rate', node: n(1), partsPerMillion: MIN_RATE },
+    { kind: 'clock-rate', node: n(1), partsPerMillion: MAX_RATE },
+    { kind: 'slow-link', a: n(1), b: n(2), extraMicros: micros(0) },
+    { kind: 'slow-link', a: n(1), b: n(2), extraMicros: micros(MAX_EXTRA_DELAY) },
+    { kind: 'heal-all' },
+  ])('accepts %o for five servers', (fault) => {
+    expect(checkFault(fault, 5)).toEqual(ok);
+  });
+
+  it.each<[Fault, FaultProblem]>([
+    [{ kind: 'crash', node: n(5) }, 'no such server'],
+    [{ kind: 'cut-link', a: n(0), b: n(5) }, 'no such server'],
+    [{ kind: 'cut-link', a: n(2), b: n(2) }, 'a link joins two different servers'],
+    [
+      { kind: 'slow-link', a: n(2), b: n(2), extraMicros: micros(1) },
+      'a link joins two different servers',
+    ],
+    [{ kind: 'partition', side: [n(0), n(7)] }, 'no such server'],
+    [{ kind: 'partition', side: [n(0), n(0)] }, 'a partition names each server once'],
+    [{ kind: 'partition', side: [] }, 'a partition leaves servers on both sides'],
+    [
+      { kind: 'partition', side: [n(0), n(1), n(2), n(3), n(4)] },
+      'a partition leaves servers on both sides',
+    ],
+    [
+      { kind: 'pause', node: n(0), forMicros: micros(0) },
+      'a pause lasts between 1 microsecond and 30 seconds',
+    ],
+    [
+      { kind: 'pause', node: n(0), forMicros: micros(MAX_PAUSE + 1) },
+      'a pause lasts between 1 microsecond and 30 seconds',
+    ],
+    [
+      { kind: 'clock-rate', node: n(0), partsPerMillion: MIN_RATE - 1 },
+      'a clock runs between a quarter and four times true speed',
+    ],
+    [
+      { kind: 'clock-rate', node: n(0), partsPerMillion: 1_000_000.5 },
+      'a clock runs between a quarter and four times true speed',
+    ],
+    [
+      { kind: 'slow-link', a: n(0), b: n(1), extraMicros: micros(MAX_EXTRA_DELAY + 1) },
+      'a slow link adds 5 seconds at most',
+    ],
+  ])('refuses %o: %s', (fault, reason) => {
+    expect(checkFault(fault, 5)).toEqual(no(reason));
+  });
+});
+
+describe('writing a fault as numbers', () => {
+  it('writes different faults as different numbers, and a partition the same in any order', () => {
+    expect(faultWords({ kind: 'crash', node: n(1) })).not.toEqual(
+      faultWords({ kind: 'restart', node: n(1) }),
+    );
+    expect(faultWords({ kind: 'crash', node: n(1) })).not.toEqual(
+      faultWords({ kind: 'crash', node: n(2) }),
+    );
+    expect(faultWords({ kind: 'partition', side: [n(0), n(3)] })).toEqual(
+      faultWords({ kind: 'partition', side: [n(3), n(0)] }),
+    );
+    expect(faultWords({ kind: 'heal-all' })).toEqual([8]);
+  });
+});
