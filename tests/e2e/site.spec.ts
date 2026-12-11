@@ -7,6 +7,19 @@ const localPolicy = Object.fromEntries(
   Object.entries(EXPECTED_CSP).filter(([name]) => name !== 'upgrade-insecure-requests'),
 );
 
+/** The WCAG contrast ratio between two colours in the form rgb(r, g, b). */
+function contrast(first: string, second: string): number {
+  const luminance = (colour: string): number => {
+    const [red = 0, green = 0, blue = 0] = (colour.match(/[\d.]+/g) ?? []).map((part) => {
+      const channel = Number(part) / 255;
+      return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  };
+  const [lighter = 0, darker = 0] = [luminance(first), luminance(second)].sort((a, b) => b - a);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
 for (const path of ['/', '/colophon']) {
   test(`${path} loads cleanly under the real policy`, async ({ page }) => {
     const problems: string[] = [];
@@ -85,12 +98,24 @@ test('the page reads with scripts turned off', async ({ browser }) => {
   await context.close();
 });
 
-test('keyboard focus is visible', async ({ page }) => {
+test('keyboard focus shows a ring that stands out from the page', async ({ page }) => {
   await page.goto('/');
   await page.keyboard.press('Tab');
-  const outline = await page.evaluate(() => {
-    const focused = document.activeElement;
-    return focused === null ? '0' : getComputedStyle(focused).outlineWidth;
+  const focus = await page.evaluate(() => {
+    const focused = document.activeElement ?? document.body;
+    const ring = getComputedStyle(focused);
+    return {
+      tag: focused.tagName,
+      style: ring.outlineStyle,
+      width: ring.outlineWidth,
+      colour: ring.outlineColor,
+      paper: getComputedStyle(document.body).backgroundColor,
+    };
   });
-  expect(Number.parseFloat(outline)).toBeGreaterThanOrEqual(2);
+  expect(focus.tag).toBe('A');
+  expect(focus.style).not.toBe('none');
+  expect(Number.parseFloat(focus.width)).toBeGreaterThanOrEqual(2);
+  // An opaque colour, at the contrast WCAG asks of a control's outline.
+  expect(focus.colour).toMatch(/^rgb\(/);
+  expect(contrast(focus.colour, focus.paper)).toBeGreaterThanOrEqual(3);
 });
