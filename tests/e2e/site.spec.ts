@@ -1,3 +1,4 @@
+import { request as send } from 'node:http';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { EXPECTED_CSP, EXPECTED_HEADERS, parseCsp } from '../support/expected-headers';
@@ -83,15 +84,52 @@ test('other forms of an address redirect to the clean one', async ({ request }) 
   }
 });
 
-test('the preview server never serves a file from outside dist', async ({ request }) => {
+/**
+ * Asks the preview server for a path exactly as written. A browser, and
+ * Playwright's own client, would tidy the path before sending it.
+ */
+function ask(baseURL: string | undefined, path: string): Promise<[number, string | undefined]> {
+  const { hostname, port } = new URL(baseURL ?? '');
+  return new Promise((resolve, reject) => {
+    send({ hostname, port, path }, (response) => {
+      response.resume();
+      resolve([response.statusCode ?? 0, response.headers.location]);
+    })
+      .on('error', reject)
+      .end();
+  });
+}
+
+test('the preview server never serves a file from outside dist', async ({ baseURL }) => {
   for (const path of [
     '/../package.json',
     '/%2e%2e/package.json',
     '/..%2fpackage.json',
+    '/..%5cpackage.json',
+    '/%2e%2e%2fpackage.json',
     '/.%2e/vercel.json',
+    '/assets/..%2f..%2fvercel.json',
   ]) {
-    expect((await request.get(path, { maxRedirects: 0 })).status(), path).toBe(404);
+    expect(await ask(baseURL, path), path).toEqual([404, undefined]);
   }
+});
+
+test('the preview server keeps an odd path encoded, on its own site, and keeps running', async ({
+  baseURL,
+}) => {
+  const answers: [path: string, status: number, location?: string][] = [
+    ['/%E4%B8%AD/', 308, '/%E4%B8%AD'],
+    ['/caf%C3%A9/', 308, '/caf%C3%A9'],
+    ['/x%0d%0aSet-Cookie:%20a=b/', 308, '/x%0d%0aSet-Cookie:%20a=b'],
+    ['/%2f%2fexample.com/', 308, '/%2f%2fexample.com'],
+    ['//example.com/', 404],
+    ['/\\example.com/', 404],
+    ['/%zz', 400],
+  ];
+  for (const [path, status, location] of answers) {
+    expect(await ask(baseURL, path), path).toEqual([status, location]);
+  }
+  expect(await ask(baseURL, '/')).toEqual([200, undefined]);
 });
 
 test('the page reads with scripts turned off', async ({ browser }) => {

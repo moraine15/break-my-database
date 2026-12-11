@@ -66,10 +66,24 @@ function fileFor(path) {
   return undefined;
 }
 
-/** The request's path with percent-encoding removed, or undefined if it is malformed. */
-function decodedPath(url) {
+/**
+ * The request's path as the client wrote it, percent-encoding kept, or
+ * undefined if it is not a path. A redirect is built from this form, so that
+ * nothing a client sends can put a raw character into a header.
+ */
+function requestedPath(url) {
+  if (!url.startsWith('/')) return undefined;
   try {
-    return decodeURIComponent(new URL(url, 'http://127.0.0.1').pathname);
+    return new URL(`http://127.0.0.1${url}`).pathname;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The path with its percent-encoding removed, or undefined if that is malformed. */
+function decoded(path) {
+  try {
+    return decodeURIComponent(path);
   } catch {
     return undefined;
   }
@@ -83,19 +97,22 @@ function cleanForm(path) {
 }
 
 const server = createServer((request, response) => {
-  const path = decodedPath(request.url ?? '/');
-  if (path === undefined) {
+  const path = requestedPath(request.url ?? '/');
+  const name = path === undefined ? undefined : decoded(path);
+  if (path === undefined || name === undefined) {
     response.writeHead(400).end();
     return;
   }
 
+  // A browser reads a target that starts with two slashes as another site, so
+  // such a path is never redirected. It ends as a 404 below.
   const clean = cleanForm(path);
-  if (clean !== path) {
+  if (clean !== path && !clean.startsWith('//')) {
     response.writeHead(308, { ...headersFor(path), Location: clean }).end();
     return;
   }
 
-  const file = fileFor(path);
+  const file = fileFor(name);
   if (file === undefined) {
     response
       .writeHead(404, { ...headersFor(path), 'Content-Type': contentTypes['.html'] })
