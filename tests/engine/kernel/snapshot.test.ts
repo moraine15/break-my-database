@@ -43,6 +43,18 @@ describe('a snapshot of the sim', { timeout: 60_000 }, () => {
     expect(finish(chatter)).not.toBe(crashed);
   });
 
+  it('replays a run that was rewound to a snapshot and then given a new fault', () => {
+    const chatter = createChatter(config());
+    for (let count = 0; count < 3_000; count += 1) chatter.step();
+    const saved = chatter.sim.snapshot();
+    finish(chatter);
+    chatter.sim.restore(saved);
+    expect(chatter.sim.inject({ kind: 'crash', node: n(1) }).ok).toBe(true);
+    const print = finish(chatter);
+    const replay = createChatter(config({ interventions: chatter.sim.interventions() }));
+    expect(finish(replay)).toBe(print);
+  });
+
   it('puts back the disks, the clocks, the links and who is up', () => {
     const sim = world();
     sim.write(n(0), 5);

@@ -99,6 +99,18 @@ describe('the simulation loop', () => {
     expect(sim.random('clients').uint32()).toBe(3753829717);
   });
 
+  it('lets the layer above draw from its streams, and not save or restore them', () => {
+    const sim = world();
+    for (const stream of ['timers', 'clients'] as const) {
+      expect(Object.keys(sim.random(stream)).sort()).toEqual([
+        'below',
+        'between',
+        'chance',
+        'uint32',
+      ]);
+    }
+  });
+
   it('fingerprints the run: equal for equal runs, different when one message differs', () => {
     const play = (message: number): number => {
       const sim = world();

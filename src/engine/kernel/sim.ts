@@ -22,6 +22,9 @@ export const MAX_TIMERS = 8;
 export const MAX_TIMER_MICROS = 60_000_000;
 export { MAX_INTERVENTIONS };
 
+/** A stream the layer above can draw from, but not save or restore: the sim does that. */
+export type Draws = Pick<Rng, 'uint32' | 'below' | 'between' | 'chance'>;
+
 /** `M` is the message type and `S` the saved state; both are values that never change. */
 export interface SimConfig<M, S> {
   readonly seed: Seed;
@@ -88,7 +91,11 @@ export interface Sim<M, S> {
   step(): Occurrence<M> | undefined;
   /** When each copy will arrive, or why the message was not sent. */
   send(from: NodeId, to: NodeId, message: M): SendResult;
-  /** `after` is time on the node's own clock. Setting a timer that is already set replaces it. */
+  /**
+   * `after` is time on the node's own clock. Setting a timer that is already set replaces it.
+   * A timer that is replaced or cancelled keeps its place in the queue until its old due time, so
+   * a layer that keeps resetting a long timer fills the queue.
+   */
   setTimer(node: NodeId, timer: number, after: Micros): void;
   cancelTimer(node: NodeId, timer: number): void;
   /** The node's own clock now. */
@@ -99,7 +106,7 @@ export interface Sim<M, S> {
   sync(node: NodeId): void;
   read(node: NodeId): S;
   /** The streams the layer above draws from. The network and chaos streams stay inside. */
-  random(stream: 'timers' | 'clients'): Rng;
+  random(stream: 'timers' | 'clients'): Draws;
   fingerprint(): number;
   /** For a fault from outside. It takes effect at now + 1, ahead of every other event at that instant. Never throws. */
   inject(fault: Fault): InjectResult;
@@ -172,6 +179,15 @@ export interface SimSnapshot<M, S> {
 // that many before it finds an event. Twice is a safe margin.
 const MAX_LOOKS = 2 * MAX_PENDING;
 
+function drawsOnly(rng: Rng): Draws {
+  return {
+    uint32: () => rng.uint32(),
+    below: (bound) => rng.below(bound),
+    between: (low, high) => rng.between(low, high),
+    chance: (numerator, denominator) => rng.chance(numerator, denominator),
+  };
+}
+
 /** A copy that shares nothing with the caller's, so a later change to theirs cannot reach it. */
 function copyFault(fault: Fault): Fault {
   return fault.kind === 'partition'
@@ -196,9 +212,13 @@ export function createSim<M, S>(config: SimConfig<M, S>): Sim<M, S> {
   const chaosDraws = createRng(seed, 'chaos');
   const timerDraws = createRng(seed, 'timers');
   const clientDraws = createRng(seed, 'clients');
+  const timerDrawsAbove = drawsOnly(timerDraws);
+  const clientDrawsAbove = drawsOnly(clientDraws);
   const network = createNetwork({ servers, clients, chaos, delayDraws, chaosDraws });
   const clocks = createClocks(nodes);
   const disks = createDisks(nodes, blankDisk);
+  // Each event adds a tag first: 1 delivered, 2 lost, 3 timer, 4 fault. These numbers are part of
+  // every recorded run: changing one breaks every run link made before.
   const print = createFingerprint();
 
   let now = micros(0);
@@ -295,7 +315,12 @@ export function createSim<M, S>(config: SimConfig<M, S>): Sim<M, S> {
     }
   }
 
-  /** Changes the run as the fault says, at `now`. False if it found nothing to change. */
+  /**
+   * Changes the run as the fault says, at `now`. True, applied, when the fault fits the state of
+   * the server it names: a crash or a pause needs the server up, a restart needs it down. Every
+   * other fault fits any state and is applied even when it changes nothing, such as heal-all on a
+   * whole network or a clock set to the rate it already has.
+   */
   function apply(fault: Fault): boolean {
     switch (fault.kind) {
       case 'cut-link':
@@ -491,16 +516,18 @@ export function createSim<M, S>(config: SimConfig<M, S>): Sim<M, S> {
     },
     up: isUp,
     write(node, state) {
+      assert(isUp(node), 'a server that is down writes nothing');
       disks.write(node, state);
     },
     sync(node) {
+      assert(isUp(node), 'a server that is down syncs nothing');
       disks.sync(node);
     },
     read(node) {
       return disks.read(node);
     },
     random(stream) {
-      return stream === 'timers' ? timerDraws : clientDraws;
+      return stream === 'timers' ? timerDrawsAbove : clientDrawsAbove;
     },
     fingerprint() {
       return print.value();

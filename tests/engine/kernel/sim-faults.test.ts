@@ -129,6 +129,21 @@ describe('faults in the simulation loop', () => {
     }).toThrow('down');
   });
 
+  it('stops loudly if the layer above writes to or syncs a server that is down, and lets it read', () => {
+    const sim = world();
+    sim.write(n(0), 1);
+    sim.sync(n(0));
+    sim.inject(crash0);
+    sim.step();
+    expect(() => {
+      sim.write(n(0), 2);
+    }).toThrow('down');
+    expect(() => {
+      sim.sync(n(0));
+    }).toThrow('down');
+    expect(sim.read(n(0))).toBe(1);
+  });
+
   it('holds what reaches a paused server and hands it over when the pause ends, in order', () => {
     const sim = world();
     expect(sim.inject({ kind: 'pause', node: n(0), forMicros: micros(500_000) })).toEqual({
@@ -141,6 +156,51 @@ describe('faults in the simulation loop', () => {
     expect(sim.step()).toEqual({ kind: 'delivered', at: 500_001, from: 1, to: 0, message: 7 });
     expect(sim.step()).toEqual({ kind: 'timer', at: 500_001, node: 0, timer: 0 });
     expect(sim.clock(n(0))).toBe(500_001);
+  });
+
+  it('extends a pause by a second one that ends later, and keeps it when one ends sooner', () => {
+    const pausedTwice = (forMicros: number) => {
+      const sim = world();
+      sim.inject({ kind: 'pause', node: n(0), forMicros: micros(500_000) });
+      sim.send(n(1), n(0), 7);
+      sim.step();
+      sim.setTimer(n(2), 0, micros(100_000)); // something to step to, while the message is held
+      sim.step();
+      expect(sim.inject({ kind: 'pause', node: n(0), forMicros: micros(forMicros) })).toEqual({
+        ok: true,
+        at: 100_002,
+      });
+      expect(sim.step()).toMatchObject({ kind: 'fault', applied: true });
+      return sim.step();
+    };
+    expect(pausedTwice(500_000)).toEqual({
+      kind: 'delivered',
+      at: 600_002,
+      from: 1,
+      to: 0,
+      message: 7,
+    });
+    expect(pausedTwice(1_000)).toEqual({
+      kind: 'delivered',
+      at: 500_001,
+      from: 1,
+      to: 0,
+      message: 7,
+    });
+  });
+
+  it('forgets a timer held for a paused server when that server crashes', () => {
+    const sim = world();
+    sim.inject({ kind: 'pause', node: n(0), forMicros: micros(500_000) });
+    sim.setTimer(n(0), 0, micros(100_000));
+    sim.setTimer(n(2), 0, micros(200_000)); // something to step to, while the timer is held
+    sim.step();
+    expect(sim.step()).toEqual({ kind: 'timer', at: 200_000, node: 2, timer: 0 });
+    sim.inject(crash0);
+    sim.inject({ kind: 'restart', node: n(0) });
+    steps(sim, 2);
+    expect(sim.up(n(0))).toBe(true);
+    expect(sim.step()).toBeUndefined();
   });
 
   it('keeps a held message through a cut, and loses it in a crash', () => {

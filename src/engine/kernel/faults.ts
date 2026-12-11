@@ -138,7 +138,10 @@ export function checkInterventions(
   return { ok: true };
 }
 
-/** The fault as unsigned 32-bit numbers, for the fingerprint. */
+/**
+ * The fault as unsigned 32-bit numbers, for the fingerprint. The first is the kind's number. These
+ * numbers are part of every recorded run: changing one breaks every run link made before.
+ */
 export function faultWords(fault: Fault): readonly number[] {
   switch (fault.kind) {
     case 'cut-link':

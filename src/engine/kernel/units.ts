@@ -13,7 +13,7 @@ export const MAX_NODES = 16;
 // cannot be passed where a time is wanted.
 
 export function micros(value: number): Micros {
-  assert(Number.isInteger(value) && value >= 0, 'a time is a whole number of microseconds');
+  assert(Number.isSafeInteger(value) && value >= 0, 'a time is a whole number of microseconds');
   return value as Micros;
 }
 

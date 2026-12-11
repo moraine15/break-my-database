@@ -5,11 +5,15 @@ describe('units', () => {
   it('accepts whole microseconds from zero up', () => {
     expect(micros(0)).toBe(0);
     expect(micros(120_000_000)).toBe(120_000_000);
+    expect(micros(Number.MAX_SAFE_INTEGER)).toBe(Number.MAX_SAFE_INTEGER);
   });
 
-  it.each([-1, 0.5, Number.NaN, Number.POSITIVE_INFINITY])('refuses %s as a time', (value) => {
-    expect(() => micros(value)).toThrow('whole number of microseconds');
-  });
+  it.each([-1, 0.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53])(
+    'refuses %s as a time',
+    (value) => {
+      expect(() => micros(value)).toThrow('whole number of microseconds');
+    },
+  );
 
   it('accepts node ids 0 to 15 and nothing else', () => {
     expect(nodeId(0)).toBe(0);

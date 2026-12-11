@@ -1,5 +1,5 @@
 import { assert } from '../assert.ts';
-import { MAX_NODES, micros } from './units.ts';
+import { MAX_NODES, micros, nodeId } from './units.ts';
 import type { Micros, NodeId } from './units.ts';
 import type { Rng } from './rng.ts';
 
@@ -102,7 +102,7 @@ export function createNetwork(config: NetworkConfig): Network {
       assertServers(server);
       for (let other = 0; other < servers; other += 1) {
         if (other !== server) {
-          setCut(server, other as NodeId, true);
+          setCut(server, nodeId(other), true);
         }
       }
     },
@@ -110,8 +110,8 @@ export function createNetwork(config: NetworkConfig): Network {
       assertServers(...side);
       for (const inside of side) {
         for (let outside = 0; outside < servers; outside += 1) {
-          if (!side.includes(outside as NodeId)) {
-            setCut(inside, outside as NodeId, true);
+          if (!side.includes(nodeId(outside))) {
+            setCut(inside, nodeId(outside), true);
           }
         }
       }
