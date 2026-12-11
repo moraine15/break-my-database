@@ -4,9 +4,10 @@ import { MAX_PENDING } from '../../../src/engine/kernel/queue.ts';
 import { MAX_INTERVENTIONS, MAX_TIMER_MICROS, MAX_TIMERS } from '../../../src/engine/kernel/sim.ts';
 import type { Sim } from '../../../src/engine/kernel/sim.ts';
 import { micros } from '../../../src/engine/kernel/units.ts';
-import { n, world } from './world.ts';
+import { arrivals, n, world } from './world.ts';
 
 const crash0: Fault = { kind: 'crash', node: n(0) };
+const linkCut = { kind: 'dropped', why: 'link-cut' };
 const steps = (sim: Sim<number, number>, count: number) =>
   Array.from({ length: count }, () => sim.step());
 
@@ -31,7 +32,7 @@ describe('faults in the simulation loop', () => {
 
   it('loses a message sent over a cut link, and one in flight when the link is cut', () => {
     const sim = world();
-    const [arrival] = sim.send(n(0), n(1), 7);
+    const [arrival] = arrivals(sim.send(n(0), n(1), 7));
     sim.inject({ kind: 'cut-link', a: n(0), b: n(1) });
     expect(sim.step()?.kind).toBe('fault');
     expect(sim.step()).toEqual({
@@ -42,19 +43,32 @@ describe('faults in the simulation loop', () => {
       message: 7,
       why: 'link-cut',
     });
-    expect(sim.send(n(0), n(1), 8)).toEqual([]);
-    expect(sim.send(n(1), n(0), 9)).toEqual([]);
-    expect(sim.send(n(0), n(2), 10)).toHaveLength(1);
+    expect(sim.send(n(0), n(1), 8)).toEqual(linkCut);
+    expect(sim.send(n(1), n(0), 9)).toEqual(linkCut);
+    expect(arrivals(sim.send(n(0), n(2), 10))).toHaveLength(1);
+  });
+
+  it('says why a message was not sent: its link is cut, or chaos dropped it', () => {
+    const sim = world({ chaos: true });
+    sim.inject({ kind: 'cut-link', a: n(0), b: n(1) });
+    sim.step();
+    expect(sim.send(n(0), n(1), 1)).toEqual(linkCut);
+    const results = Array.from({ length: 500 }, () => sim.send(n(0), n(2), 1));
+    const dropped = results.filter((result) => result.kind === 'dropped');
+    expect(dropped.length).toBeGreaterThan(0);
+    expect(dropped.every((result) => result.why === 'chaos')).toBe(true);
+    const sent = results.find((result) => result.kind === 'sent');
+    expect(sent?.arrivals.length).toBeGreaterThanOrEqual(1);
   });
 
   it('cuts an isolated server from the other servers and from no client', () => {
     const sim = world();
     sim.inject({ kind: 'isolate', node: n(0) });
     sim.step();
-    expect(sim.send(n(0), n(1), 1)).toEqual([]);
-    expect(sim.send(n(2), n(0), 1)).toEqual([]);
-    expect(sim.send(n(3), n(0), 1)).toHaveLength(1);
-    expect(sim.send(n(0), n(3), 1)).toHaveLength(1);
+    expect(sim.send(n(0), n(1), 1)).toEqual(linkCut);
+    expect(sim.send(n(2), n(0), 1)).toEqual(linkCut);
+    expect(arrivals(sim.send(n(3), n(0), 1))).toHaveLength(1);
+    expect(arrivals(sim.send(n(0), n(3), 1))).toHaveLength(1);
   });
 
   it('splits the servers, slows a link, and heals both', () => {
@@ -62,12 +76,12 @@ describe('faults in the simulation loop', () => {
     sim.inject({ kind: 'partition', side: [n(0)] });
     sim.inject({ kind: 'slow-link', a: n(1), b: n(2), extraMicros: micros(1_000_000) });
     steps(sim, 2);
-    expect(sim.send(n(0), n(1), 1)).toEqual([]);
-    expect(sim.send(n(1), n(2), 1)[0]).toBeGreaterThanOrEqual(1_002_001);
+    expect(sim.send(n(0), n(1), 1)).toEqual(linkCut);
+    expect(arrivals(sim.send(n(1), n(2), 1))[0]).toBeGreaterThanOrEqual(1_002_001);
     sim.inject({ kind: 'heal-all' });
     sim.step();
-    expect(sim.send(n(0), n(1), 1)).toHaveLength(1);
-    expect(sim.send(n(1), n(2), 1)[0]).toBeLessThanOrEqual(sim.now() + 10_000);
+    expect(arrivals(sim.send(n(0), n(1), 1))).toHaveLength(1);
+    expect(arrivals(sim.send(n(1), n(2), 1))[0]).toBeLessThanOrEqual(sim.now() + 10_000);
   });
 
   it('a crash forgets timers, loses unsynced writes and messages on their way in', () => {
@@ -76,7 +90,7 @@ describe('faults in the simulation loop', () => {
     sim.sync(n(0));
     sim.write(n(0), 2);
     sim.setTimer(n(0), 0, micros(50_000));
-    const [arrival] = sim.send(n(1), n(0), 7);
+    const [arrival] = arrivals(sim.send(n(1), n(0), 7));
     sim.inject(crash0);
     expect(sim.step()).toEqual({ kind: 'fault', at: 1, fault: crash0, applied: true });
     expect(sim.up(n(0))).toBe(false);
@@ -143,7 +157,7 @@ describe('faults in the simulation loop', () => {
 
     const crashed = world();
     crashed.inject(pause);
-    const [arrival] = crashed.send(n(1), n(0), 7);
+    const [arrival] = arrivals(crashed.send(n(1), n(0), 7));
     crashed.step();
     crashed.inject(crash0);
     crashed.step();

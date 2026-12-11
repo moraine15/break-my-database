@@ -6,12 +6,12 @@ import {
   MAX_TIMERS,
 } from '../../../src/engine/kernel/sim.ts';
 import { micros } from '../../../src/engine/kernel/units.ts';
-import { n, world } from './world.ts';
+import { arrivals, n, world } from './world.ts';
 
 describe('the simulation loop', () => {
   it('delivers a message 2 to 10 ms after it was sent', () => {
     const sim = world();
-    const [arrival] = sim.send(n(0), n(1), 7);
+    const [arrival] = arrivals(sim.send(n(0), n(1), 7));
     expect(arrival).toBeGreaterThanOrEqual(2_000);
     expect(arrival).toBeLessThanOrEqual(10_000);
     expect(sim.step()).toEqual({ kind: 'delivered', at: arrival, from: 0, to: 1, message: 7 });
@@ -23,8 +23,8 @@ describe('the simulation loop', () => {
 
   it('carries messages to and from a client', () => {
     const sim = world();
-    expect(sim.send(n(3), n(0), 1)).toHaveLength(1);
-    expect(sim.send(n(0), n(3), 2)).toHaveLength(1);
+    expect(arrivals(sim.send(n(3), n(0), 1))).toHaveLength(1);
+    expect(arrivals(sim.send(n(0), n(3), 2))).toHaveLength(1);
     expect(sim.step()?.kind).toBe('delivered');
     expect(sim.step()?.kind).toBe('delivered');
   });

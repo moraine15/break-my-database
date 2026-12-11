@@ -1,8 +1,9 @@
 import type { Intervention } from '../../../src/engine/kernel/faults.ts';
 import type { Seed } from '../../../src/engine/kernel/rng.ts';
 import { createSim } from '../../../src/engine/kernel/sim.ts';
-import type { Sim, SimConfig } from '../../../src/engine/kernel/sim.ts';
+import type { SendResult, Sim, SimConfig } from '../../../src/engine/kernel/sim.ts';
 import { micros, nodeId } from '../../../src/engine/kernel/units.ts';
+import type { Micros } from '../../../src/engine/kernel/units.ts';
 import { runToEnd } from '../../support/chatter.ts';
 import type { Chatter, ChatterConfig } from '../../support/chatter.ts';
 
@@ -20,6 +21,14 @@ export function world(overrides: Partial<SimConfig<number, number>> = {}): Sim<n
     interventions: [],
     ...overrides,
   });
+}
+
+/** When each copy of a message that was sent arrives. Fails the test if it was dropped. */
+export function arrivals(result: SendResult): readonly Micros[] {
+  if (result.kind !== 'sent') {
+    throw new Error(`the message was dropped: ${result.why}`);
+  }
+  return result.arrivals;
 }
 
 export const seed: Seed = { high: 0x9c4107e2, low: 0x5eed5eed };

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Fault } from '../../../src/engine/kernel/faults.ts';
 import { micros } from '../../../src/engine/kernel/units.ts';
 import { createChatter } from '../../support/chatter.ts';
-import { config, finish, n, world } from './world.ts';
+import { arrivals, config, finish, n, world } from './world.ts';
 
 describe('a snapshot of the sim', { timeout: 60_000 }, () => {
   it('goes on from a snapshot to the same end', () => {
@@ -61,7 +61,7 @@ describe('a snapshot of the sim', { timeout: 60_000 }, () => {
     sim.restore(saved);
     expect(sim.read(n(0))).toBe(5);
     expect(sim.up(n(1))).toBe(true);
-    expect(sim.send(n(2), n(0), 1)).toHaveLength(1);
+    expect(arrivals(sim.send(n(2), n(0), 1))).toHaveLength(1);
     sim.setTimer(n(0), 0, micros(1_000));
     expect(sim.step()).toEqual({ kind: 'timer', at: 1_000, node: 0, timer: 0 });
   });

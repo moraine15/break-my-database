@@ -44,6 +44,15 @@ export type InjectResult =
       readonly reason: FaultProblem | 'the run is over' | 'too many faults';
     };
 
+/** What became of a message handed to `send`. */
+export type SendResult =
+  | {
+      readonly kind: 'sent';
+      /** One arrival time for each copy on the wire. */
+      readonly arrivals: readonly Micros[];
+    }
+  | { readonly kind: 'dropped'; readonly why: 'link-cut' | 'chaos' };
+
 export type Occurrence<M> =
   | {
       readonly kind: 'delivered';
@@ -77,8 +86,8 @@ export interface Sim<M, S> {
   finished(): boolean;
   /** Exactly one event. Undefined when the run is finished or nothing is left to happen. */
   step(): Occurrence<M> | undefined;
-  /** Returns when each copy will arrive: none if the link is cut or chaos dropped the message. */
-  send(from: NodeId, to: NodeId, message: M): readonly Micros[];
+  /** When each copy will arrive, or why the message was not sent. */
+  send(from: NodeId, to: NodeId, message: M): SendResult;
   /** `after` is time on the node's own clock. Setting a timer that is already set replaces it. */
   setTimer(node: NodeId, timer: number, after: Micros): void;
   cancelTimer(node: NodeId, timer: number): void;
@@ -443,7 +452,15 @@ export function createSim<M, S>(config: SimConfig<M, S>): Sim<M, S> {
     },
     send(from, to, message) {
       assert(isUp(from), 'a server that is down sends nothing');
+      // Asked first, so the layer above can tell a cut link from chaos. A cut link draws nothing
+      // in transit either, so asking changes no run.
+      if (!network.connected(from, to)) {
+        return { kind: 'dropped', why: 'link-cut' };
+      }
       const delays = network.transit(from, to);
+      if (delays.length === 0) {
+        return { kind: 'dropped', why: 'chaos' };
+      }
       const delivery: Pending<M> = { kind: 'delivery', from, to, message, held: false, life: 0 };
       const arrivals: Micros[] = [];
       for (const delay of delays) {
@@ -451,7 +468,7 @@ export function createSim<M, S>(config: SimConfig<M, S>): Sim<M, S> {
         queue.push(arrival, delivery);
         arrivals.push(arrival);
       }
-      return arrivals;
+      return { kind: 'sent', arrivals };
     },
     setTimer(node, timer, after) {
       const index = slotIndex(node, timer);
