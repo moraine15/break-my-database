@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { checkFault, faultWords, MAX_PAUSE } from '../../../src/engine/kernel/faults.ts';
-import type { Fault, FaultProblem } from '../../../src/engine/kernel/faults.ts';
+import {
+  checkFault,
+  checkInterventions,
+  faultWords,
+  MAX_INTERVENTIONS,
+  MAX_PAUSE,
+} from '../../../src/engine/kernel/faults.ts';
+import type {
+  Fault,
+  FaultProblem,
+  Intervention,
+  InterventionsProblem,
+} from '../../../src/engine/kernel/faults.ts';
 import { MAX_RATE, MIN_RATE } from '../../../src/engine/kernel/clock.ts';
 import { MAX_EXTRA_DELAY } from '../../../src/engine/kernel/network.ts';
 import { micros, nodeId } from '../../../src/engine/kernel/units.ts';
@@ -66,6 +77,39 @@ describe('checking a fault that comes from outside', () => {
     ],
   ])('refuses %o: %s', (fault, reason) => {
     expect(checkFault(fault, 5)).toEqual(no(reason));
+  });
+});
+
+describe('checking the whole list of a run’s faults', () => {
+  const heal: Fault = { kind: 'heal-all' };
+  const at = (time: number, fault: Fault = heal): Intervention => ({ at: micros(time), fault });
+  const wrong = (reason: InterventionsProblem, index: number) => ({ ok: false, reason, index });
+
+  it('accepts an empty list, and a list in time order with faults at one instant', () => {
+    expect(checkInterventions([], 5)).toEqual(ok);
+    expect(
+      checkInterventions([at(1), at(5, { kind: 'crash', node: n(4) }), at(5), at(9)], 5),
+    ).toEqual(ok);
+  });
+
+  it('names the first fault that is not legal', () => {
+    expect(checkInterventions([at(1), at(2, { kind: 'crash', node: n(5) }), at(1)], 5)).toEqual(
+      wrong('no such server', 1),
+    );
+  });
+
+  it('names the first fault that comes earlier than the one before it', () => {
+    expect(checkInterventions([at(1), at(3), at(2), at(1)], 5)).toEqual(
+      wrong('faults are listed in time order', 2),
+    );
+  });
+
+  it('names the first fault past the most a run can have', () => {
+    const list = Array.from({ length: MAX_INTERVENTIONS + 2 }, (_, index) => at(index));
+    expect(checkInterventions(list.slice(0, MAX_INTERVENTIONS), 5)).toEqual(ok);
+    expect(checkInterventions(list, 5)).toEqual(
+      wrong('a run has 256 faults at most', MAX_INTERVENTIONS),
+    );
   });
 });
 

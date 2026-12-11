@@ -3,12 +3,12 @@ import { createClocks, EXACT_RATE } from './clock.ts';
 import type { ClocksSnapshot } from './clock.ts';
 import { createDisks } from './disk.ts';
 import type { DisksSnapshot } from './disk.ts';
-import { checkFault, faultWords } from './faults.ts';
+import { checkFault, checkInterventions, faultWords, MAX_INTERVENTIONS } from './faults.ts';
 import type { Fault, FaultProblem, Intervention } from './faults.ts';
 import { createFingerprint } from './fingerprint.ts';
 import { createNetwork } from './network.ts';
 import type { NetworkSnapshot } from './network.ts';
-import { createQueue, MAX_AHEAD, MAX_PENDING } from './queue.ts';
+import { createQueue, MAX_PENDING } from './queue.ts';
 import type { QueueSnapshot } from './queue.ts';
 import { createRng } from './rng.ts';
 import type { Rng, RngState, Seed } from './rng.ts';
@@ -20,11 +20,7 @@ export const MAX_EVENTS = 60_000;
 /** Timer ids are 0 to 7, per node. */
 export const MAX_TIMERS = 8;
 export const MAX_TIMER_MICROS = 60_000_000;
-/**
- * The most faults one run can have, from the start and injected together. A fault waits in the
- * queue's room for items pushed ahead, and this is all of that room, so a fault always finds a place.
- */
-export const MAX_INTERVENTIONS = MAX_AHEAD;
+export { MAX_INTERVENTIONS };
 
 /** `M` is the message type and `S` the saved state; both are values that never change. */
 export interface SimConfig<M, S> {
@@ -37,7 +33,7 @@ export interface SimConfig<M, S> {
   readonly blankDisk: S;
   /** An unsigned 32-bit number that stands for the message in the fingerprint. */
   readonly digest: (message: M) => number;
-  /** Already checked with checkFault, in time order. */
+  /** Already checked with checkInterventions. */
   readonly interventions: readonly Intervention[];
 }
 
@@ -167,13 +163,23 @@ export interface SimSnapshot<M, S> {
 // that many before it finds an event. Twice is a safe margin.
 const MAX_LOOKS = 2 * MAX_PENDING;
 
+/** A copy that shares nothing with the caller's, so a later change to theirs cannot reach it. */
+function copyFault(fault: Fault): Fault {
+  return fault.kind === 'partition'
+    ? { kind: 'partition', side: fault.side.slice() }
+    : { ...fault };
+}
+
 export function createSim<M, S>(config: SimConfig<M, S>): Sim<M, S> {
   const { seed, servers, clients, chaos, blankDisk, digest } = config;
   assert(Number.isInteger(servers) && servers >= 1, 'a run has 1 or more servers');
   assert(Number.isInteger(clients) && clients >= 0, 'a run has a whole number of clients');
   const nodes = servers + clients;
   assert(nodes <= MAX_NODES, 'a run has 16 nodes at most');
-  assert(config.interventions.length <= MAX_INTERVENTIONS, 'a run has 256 faults at most');
+  const known = checkInterventions(config.interventions, servers);
+  if (!known.ok) {
+    assert(false, `the faults of a run were not checked: ${known.reason}`);
+  }
 
   const queue = createQueue<Pending<M>>();
   // All four streams are held here, so the whole run can be saved and put back.
@@ -342,15 +348,10 @@ export function createSim<M, S>(config: SimConfig<M, S>): Sim<M, S> {
 
   // A run's faults are known from the start in a replay. Each goes ahead of the other events of its
   // instant, exactly where a live inject put it (decision 0006). At most MAX_INTERVENTIONS turns.
-  for (const intervention of config.interventions) {
-    const check = checkFault(intervention.fault, servers);
-    if (!check.ok) {
-      assert(false, `a fault of the run was not checked: ${check.reason}`);
-    }
-    const last = interventions.at(-1);
-    assert(last === undefined || last.at <= intervention.at, 'faults of a run are in time order');
-    queue.pushAhead(intervention.at, { kind: 'fault', fault: intervention.fault });
-    interventions.push(intervention);
+  for (const { at, fault: given } of config.interventions) {
+    const fault = copyFault(given);
+    queue.pushAhead(at, { kind: 'fault', fault });
+    interventions.push({ at, fault });
   }
 
   return {
@@ -501,7 +502,8 @@ export function createSim<M, S>(config: SimConfig<M, S>): Sim<M, S> {
       // The next microsecond, ahead of its other events: none of them can have run yet, so a
       // replay that knows the fault from the start puts it in the same place (decision 0006).
       const at = micros(now + 1);
-      queue.pushAhead(at, { kind: 'fault', fault });
+      const kept = copyFault(fault);
+      queue.pushAhead(at, { kind: 'fault', fault: kept });
       // A fault the run was created with may land later than this one. It goes after every fault
       // of its own time or earlier: at one instant the faults known from the start were pushed
       // ahead first, so this is the order the queue runs them in. At most MAX_INTERVENTIONS turns.
@@ -509,7 +511,7 @@ export function createSim<M, S>(config: SimConfig<M, S>): Sim<M, S> {
       while (place > 0 && (interventions[place - 1]?.at ?? 0) > at) {
         place -= 1;
       }
-      interventions.splice(place, 0, { at, fault });
+      interventions.splice(place, 0, { at, fault: kept });
       return { ok: true, at };
     },
     interventions() {

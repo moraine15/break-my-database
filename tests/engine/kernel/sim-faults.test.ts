@@ -314,6 +314,23 @@ describe('faults in the simulation loop', () => {
     expect(busy.inject({ kind: 'heal-all' })).toEqual({ ok: false, reason: 'too many faults' });
   });
 
+  it('keeps its own copy of each fault, so a caller that changes one later changes nothing', () => {
+    const side = [n(0)];
+    const live = world();
+    live.inject({ kind: 'partition', side });
+    side.push(n(1), n(2)); // a partition with no server outside it
+    const injected = [{ at: 1, fault: { kind: 'partition', side: [0] } }];
+    expect(live.interventions()).toEqual(injected);
+    expect(world({ interventions: live.interventions() }).interventions()).toEqual(injected);
+
+    const knownSide = [n(1)];
+    const replay = world({
+      interventions: [{ at: micros(5), fault: { kind: 'partition', side: knownSide } }],
+    });
+    knownSide.push(n(0), n(2));
+    expect(replay.interventions()).toEqual([{ at: 5, fault: { kind: 'partition', side: [1] } }]);
+  });
+
   it('stops loudly if it is created with faults that were not checked or are out of order', () => {
     const heal: Fault = { kind: 'heal-all' };
     expect(() =>

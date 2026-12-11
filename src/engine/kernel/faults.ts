@@ -1,6 +1,7 @@
 import { unreachable } from '../assert.ts';
 import { MAX_RATE, MIN_RATE } from './clock.ts';
 import { MAX_EXTRA_DELAY } from './network.ts';
+import { MAX_AHEAD } from './queue.ts';
 import type { Micros, NodeId } from './units.ts';
 
 export type Fault =
@@ -24,6 +25,13 @@ export interface Intervention {
   readonly at: Micros;
   readonly fault: Fault;
 }
+
+/**
+ * The most faults one run can have, from the start and injected together. A fault waits in the
+ * queue's room for items pushed ahead, and this is all of that room, so a fault always finds a
+ * place.
+ */
+export const MAX_INTERVENTIONS = MAX_AHEAD;
 
 /** The longest a node can be paused: 30 seconds. */
 export const MAX_PAUSE = 30_000_000;
@@ -98,6 +106,36 @@ export function checkFault(fault: Fault, servers: number): FaultCheck {
     default:
       return unreachable(fault);
   }
+}
+
+export type InterventionsProblem =
+  FaultProblem | 'a run has 256 faults at most' | 'faults are listed in time order';
+
+/** `index` is the first entry at fault. */
+export type InterventionsCheck =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly reason: InterventionsProblem; readonly index: number };
+
+/** For a run's whole list of faults from outside, such as a run link. Never throws. */
+export function checkInterventions(
+  interventions: readonly Intervention[],
+  servers: number,
+): InterventionsCheck {
+  // At most MAX_INTERVENTIONS + 1 turns: the entry after the last one allowed is refused.
+  for (const [index, intervention] of interventions.entries()) {
+    if (index >= MAX_INTERVENTIONS) {
+      return { ok: false, reason: 'a run has 256 faults at most', index };
+    }
+    const check = checkFault(intervention.fault, servers);
+    if (!check.ok) {
+      return { ok: false, reason: check.reason, index };
+    }
+    const before = interventions[index - 1];
+    if (before !== undefined && intervention.at < before.at) {
+      return { ok: false, reason: 'faults are listed in time order', index };
+    }
+  }
+  return { ok: true };
 }
 
 /** The fault as unsigned 32-bit numbers, for the fingerprint. */
