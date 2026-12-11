@@ -12,6 +12,8 @@ export interface Clocks {
   local(node: NodeId, now: Micros): Micros;
   /** From `now` on the clock runs at this rate. Its reading does not jump. */
   setRate(node: NodeId, now: Micros, partsPerMillion: number): void;
+  /** The rate the node's clock runs at now, in parts per million. */
+  rate(node: NodeId): number;
   /** True time until the node's clock has moved on by `localDelay`, rounded up, so a timer never fires early by the clock that set it. */
   trueDelay(node: NodeId, localDelay: Micros): Micros;
   snapshot(): ClocksSnapshot;
@@ -65,6 +67,9 @@ export function createClocks(nodes: number): Clocks {
       );
       const state = stateOf(node);
       states[node] = { changedAt: now, reading: reading(state, now), rate: partsPerMillion };
+    },
+    rate(node) {
+      return stateOf(node).rate;
     },
     trueDelay(node, localDelay) {
       const { rate } = stateOf(node);

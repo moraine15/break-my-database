@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createClocks, MAX_RATE, MIN_RATE } from '../../../src/engine/kernel/clock.ts';
+import { createClocks, EXACT_RATE, MAX_RATE, MIN_RATE } from '../../../src/engine/kernel/clock.ts';
 import { createRng } from '../../../src/engine/kernel/rng.ts';
 import { micros, nodeId } from '../../../src/engine/kernel/units.ts';
 
@@ -45,6 +45,17 @@ describe('node clocks', () => {
         delay,
       );
     }
+  });
+
+  it('tells the rate a clock runs at', () => {
+    const clocks = createClocks(2);
+    expect(clocks.rate(n(0))).toBe(EXACT_RATE);
+    const saved = clocks.snapshot();
+    clocks.setRate(n(0), micros(10), 2_000_000);
+    expect(clocks.rate(n(0))).toBe(2_000_000);
+    expect(clocks.rate(n(1))).toBe(EXACT_RATE);
+    clocks.restore(saved);
+    expect(clocks.rate(n(0))).toBe(EXACT_RATE);
   });
 
   it('refuses a rate outside a quarter to four times true speed', () => {

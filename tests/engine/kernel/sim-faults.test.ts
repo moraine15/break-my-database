@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Fault } from '../../../src/engine/kernel/faults.ts';
-import { MAX_INTERVENTIONS } from '../../../src/engine/kernel/sim.ts';
+import { MAX_INTERVENTIONS, MAX_TIMER_MICROS, MAX_TIMERS } from '../../../src/engine/kernel/sim.ts';
 import type { Sim } from '../../../src/engine/kernel/sim.ts';
 import { micros } from '../../../src/engine/kernel/units.ts';
 import { n, world } from './world.ts';
@@ -192,6 +192,29 @@ describe('faults in the simulation loop', () => {
     expect(slow.step()).toEqual({ kind: 'timer', at: 199_999, node: 0, timer: 0 });
     expect(slow.clock(n(0))).toBe(100_000);
     expect(slow.step()).toBeUndefined();
+  });
+
+  it('leaves a clock and its timers alone when a fault sets the rate it already has', () => {
+    const sim = world();
+    // Setting a timer again leaves its old entry in the queue until that entry's time. 500 rounds
+    // over all 24 timers fill the queue with 12,000 entries, three quarters of what it holds.
+    for (let round = 0; round < 500; round += 1) {
+      for (let server = 0; server < 3; server += 1) {
+        for (let timer = 0; timer < MAX_TIMERS; timer += 1) {
+          sim.setTimer(n(server), timer, micros(MAX_TIMER_MICROS));
+        }
+      }
+    }
+    for (let count = 0; count < MAX_INTERVENTIONS; count += 1) {
+      sim.inject({ kind: 'heal-all' });
+    }
+    // Had each heal-all set its timers again, the 6,144 new entries would overflow the queue.
+    expect(
+      steps(sim, MAX_INTERVENTIONS).every(
+        (occurrence) => occurrence?.kind === 'fault' && occurrence.applied,
+      ),
+    ).toBe(true);
+    expect(sim.step()).toEqual({ kind: 'timer', at: MAX_TIMER_MICROS, node: 0, timer: 0 });
   });
 
   it('heal-all sets a clock back to true speed without moving its reading', () => {

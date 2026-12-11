@@ -213,7 +213,14 @@ export function createSim<M, S>(config: SimConfig<M, S>): Sim<M, S> {
 
   // The new rate holds from now on. Each pending timer gets a new entry for the same reading of the
   // node's clock, and its old entry goes stale. A timer already due, being held, is due at once.
+  // A clock already at the rate is left alone, so faults from outside cannot fill the queue: a
+  // clock leaves EXACT_RATE only by a clock-rate fault, so each heal-all re-timing is paid for by
+  // one earlier clock-rate fault. With 256 faults a run, at most 2 x 256 re-timings of 8 timers
+  // each leave 4,096 stale entries, a quarter of MAX_PENDING.
   function setClockRate(node: NodeId, partsPerMillion: number): void {
+    if (clocks.rate(node) === partsPerMillion) {
+      return;
+    }
     clocks.setRate(node, now, partsPerMillion);
     const reading = clocks.local(node, now);
     for (let timer = 0; timer < MAX_TIMERS; timer += 1) {
