@@ -1,13 +1,17 @@
 import { assert, unreachable } from '../assert.ts';
 import { createClocks, EXACT_RATE } from './clock.ts';
+import type { ClocksSnapshot } from './clock.ts';
 import { createDisks } from './disk.ts';
+import type { DisksSnapshot } from './disk.ts';
 import { checkFault, faultWords } from './faults.ts';
 import type { Fault, FaultProblem, Intervention } from './faults.ts';
 import { createFingerprint } from './fingerprint.ts';
 import { createNetwork } from './network.ts';
+import type { NetworkSnapshot } from './network.ts';
 import { createQueue, MAX_PENDING } from './queue.ts';
+import type { QueueSnapshot } from './queue.ts';
 import { createRng } from './rng.ts';
-import type { Rng, Seed } from './rng.ts';
+import type { Rng, RngState, Seed } from './rng.ts';
 import { MAX_NODES, micros, nodeId } from './units.ts';
 import type { Micros, NodeId } from './units.ts';
 
@@ -93,6 +97,10 @@ export interface Sim<M, S> {
   inject(fault: Fault): InjectResult;
   /** Every fault of this run with its time, the ones it was created with and the injected ones, in the order they take effect. */
   interventions(): readonly Intervention[];
+  /** Everything the sim holds, as a value that later steps do not change. */
+  snapshot(): SimSnapshot<M, S>;
+  /** Puts the sim back to a snapshot it made itself. Faults injected after the snapshot are gone. */
+  restore(snapshot: SimSnapshot<M, S>): void;
 }
 
 /**
@@ -121,6 +129,32 @@ type Pending<M> =
 interface TimerSlot {
   readonly ticket: number;
   readonly dueLocal: Micros;
+}
+
+/**
+ * Everything a sim holds. Queue items, saved disk states and faults never change, so it shares
+ * them; every array is its own copy.
+ */
+export interface SimSnapshot<M, S> {
+  readonly now: Micros;
+  readonly events: number;
+  readonly nextTicket: number;
+  readonly queue: QueueSnapshot<Pending<M>>;
+  readonly draws: {
+    readonly network: RngState;
+    readonly chaos: RngState;
+    readonly timers: RngState;
+    readonly clients: RngState;
+  };
+  readonly clocks: ClocksSnapshot;
+  readonly disks: DisksSnapshot<S>;
+  readonly network: NetworkSnapshot;
+  readonly fingerprint: number;
+  readonly timerSlots: readonly (TimerSlot | undefined)[];
+  readonly up: readonly boolean[];
+  readonly pausedUntil: readonly number[];
+  readonly lives: readonly number[];
+  readonly interventions: readonly Intervention[];
 }
 
 // Replacing, cancelling or re-timing a timer leaves its old queue entry where it is: only the slot
@@ -154,18 +188,18 @@ export function createSim<M, S>(config: SimConfig<M, S>): Sim<M, S> {
   // Tickets start at 1 and only count up, so no two settings of a timer share one.
   let nextTicket = 1;
   // One slot per timer id per node: node * MAX_TIMERS + timer.
-  const timerSlots: (TimerSlot | undefined)[] = Array.from(
+  let timerSlots: (TimerSlot | undefined)[] = Array.from(
     { length: nodes * MAX_TIMERS },
     () => undefined,
   );
 
   // Per node. Clients are never down and never paused, since every fault names a server.
-  const up: boolean[] = Array.from({ length: nodes }, () => true);
+  let up: boolean[] = Array.from({ length: nodes }, () => true);
   // The true time a pause ends, or 0. A node is paused while the time is before it.
-  const pausedUntil: number[] = Array.from({ length: nodes }, () => 0);
+  let pausedUntil: number[] = Array.from({ length: nodes }, () => 0);
   // How many times the node has crashed: a held delivery is lost if this moved on.
-  const lives: number[] = Array.from({ length: nodes }, () => 0);
-  const interventions: Intervention[] = [];
+  let lives: number[] = Array.from({ length: nodes }, () => 0);
+  let interventions: Intervention[] = [];
 
   function slotIndex(node: NodeId, timer: number): number {
     assert(node < nodes, 'no such node');
@@ -480,6 +514,52 @@ export function createSim<M, S>(config: SimConfig<M, S>): Sim<M, S> {
     },
     interventions() {
       return interventions.slice();
+    },
+    snapshot() {
+      return {
+        now,
+        events,
+        nextTicket,
+        queue: queue.snapshot(),
+        draws: {
+          network: delayDraws.state(),
+          chaos: chaosDraws.state(),
+          timers: timerDraws.state(),
+          clients: clientDraws.state(),
+        },
+        clocks: clocks.snapshot(),
+        disks: disks.snapshot(),
+        network: network.snapshot(),
+        fingerprint: print.value(),
+        timerSlots: timerSlots.slice(),
+        up: up.slice(),
+        pausedUntil: pausedUntil.slice(),
+        lives: lives.slice(),
+        interventions: interventions.slice(),
+      };
+    },
+    restore(snapshot) {
+      assert(
+        snapshot.up.length === nodes && snapshot.timerSlots.length === nodes * MAX_TIMERS,
+        'a snapshot comes from a sim of the same size',
+      );
+      now = snapshot.now;
+      events = snapshot.events;
+      nextTicket = snapshot.nextTicket;
+      queue.restore(snapshot.queue);
+      delayDraws.restore(snapshot.draws.network);
+      chaosDraws.restore(snapshot.draws.chaos);
+      timerDraws.restore(snapshot.draws.timers);
+      clientDraws.restore(snapshot.draws.clients);
+      clocks.restore(snapshot.clocks);
+      disks.restore(snapshot.disks);
+      network.restore(snapshot.network);
+      print.restore(snapshot.fingerprint);
+      timerSlots = snapshot.timerSlots.slice();
+      up = snapshot.up.slice();
+      pausedUntil = snapshot.pausedUntil.slice();
+      lives = snapshot.lives.slice();
+      interventions = snapshot.interventions.slice();
     },
   };
 }

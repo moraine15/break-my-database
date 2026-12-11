@@ -1,39 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { Intervention } from '../../../src/engine/kernel/faults.ts';
-import type { Seed } from '../../../src/engine/kernel/rng.ts';
-import { micros } from '../../../src/engine/kernel/units.ts';
 import { createChatter, runToEnd } from '../../support/chatter.ts';
-import type { Chatter, ChatterConfig } from '../../support/chatter.ts';
-import { n } from './world.ts';
+import { config, finish, seed, story } from './world.ts';
 
 const PINNED = 0x0d0c2051;
-
-const seed: Seed = { high: 0x9c4107e2, low: 0x5eed5eed };
-const story: Intervention[] = [
-  { at: micros(1_000_000), fault: { kind: 'isolate', node: n(2) } },
-  { at: micros(2_000_000), fault: { kind: 'crash', node: n(0) } },
-  { at: micros(3_000_000), fault: { kind: 'clock-rate', node: n(1), partsPerMillion: 2_000_000 } },
-  { at: micros(4_000_000), fault: { kind: 'pause', node: n(3), forMicros: micros(500_000) } },
-  {
-    at: micros(5_000_000),
-    fault: { kind: 'slow-link', a: n(1), b: n(4), extraMicros: micros(200_000) },
-  },
-  { at: micros(6_000_000), fault: { kind: 'restart', node: n(0) } },
-  { at: micros(7_000_000), fault: { kind: 'partition', side: [n(0), n(1)] } },
-  { at: micros(8_000_000), fault: { kind: 'heal-all' } },
-];
-const config = (overrides: Partial<ChatterConfig> = {}): ChatterConfig => ({
-  seed,
-  chaos: true,
-  interventions: story,
-  servers: 5,
-  clients: 4,
-  ...overrides,
-});
-const finish = (chatter: Chatter): number => {
-  runToEnd(chatter);
-  return chatter.sim.fingerprint();
-};
 
 describe('the same seed and the same faults', { timeout: 60_000 }, () => {
   it('give the same run twice in one process', () => {
