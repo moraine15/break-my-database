@@ -4,11 +4,52 @@ import { describe, expect, it } from 'vitest';
 
 const git = (...args: string[]): string => execFileSync('git', args, { encoding: 'utf8' });
 const tracked = git('ls-files').split('\n').filter(Boolean);
+const secretName =
+  /(^|\/)(\.env(\..*)?|\.envrc|\.netrc|.*\.(pem|pfx|p12|key|jks|keystore)|id_(rsa|dsa|ecdsa|ed25519)(\.pub)?)$/i;
+const manifest = JSON.parse(readFileSync('package.json', 'utf8')) as {
+  packageManager: string;
+  scripts: Record<string, string>;
+  dependencies?: Record<string, string>;
+};
 
 describe('repository hygiene', () => {
   it('tracks no environment or key files', () => {
-    const forbidden = /(^|\/)(\.env(\..*)?|.*\.(pem|pfx|p12|key)|id_(rsa|ed25519)(\.pub)?)$/;
-    expect(tracked.filter((file) => forbidden.test(file))).toEqual([]);
+    expect(tracked.filter((file) => secretName.test(file))).toEqual([]);
+  });
+
+  it('knows a secret by its name, in any letter case', () => {
+    const secrets = [
+      '.env',
+      '.env.local',
+      'app/.ENV',
+      '.envrc',
+      '.netrc',
+      'deploy/id_ecdsa',
+      'ID_RSA',
+      'id_ed25519.pub',
+      'id_dsa',
+      'store.jks',
+      'release.keystore',
+      'tls/server.PEM',
+    ];
+    const harmless = [
+      'src/environment.ts',
+      '.envoy.yaml',
+      'id_card.svg',
+      'tests/config/keys.test.ts',
+      'docs/decisions/0003-dependencies-wait-seven-days.md',
+    ];
+    expect(secrets.filter((name) => !secretName.test(name))).toEqual([]);
+    expect(harmless.filter((name) => secretName.test(name))).toEqual([]);
+  });
+
+  it('ignores editor folders', () => {
+    const ignored = readFileSync('.gitignore', 'utf8').split('\n');
+    expect(ignored).toEqual(expect.arrayContaining(['.vscode/', '.idea/']));
+  });
+
+  it('pins the package manager to a version and its checksum', () => {
+    expect(manifest.packageManager).toMatch(/^pnpm@\d+\.\d+\.\d+\+sha512\.[0-9a-f]{128}$/);
   });
 
   it('tracks no build output or dependency folders', () => {
@@ -64,24 +105,25 @@ describe('repository hygiene', () => {
   });
 
   it('ships no runtime dependencies', () => {
-    const manifest = JSON.parse(readFileSync('package.json', 'utf8')) as {
-      dependencies?: Record<string, string>;
-    };
     expect(Object.keys(manifest.dependencies ?? {})).toEqual([]);
   });
 
-  it('runs every folder of tests from the full check', () => {
-    const { scripts } = JSON.parse(readFileSync('package.json', 'utf8')) as {
-      scripts: { check: string; 'test:live': string };
-    };
+  it('runs the full check as the other scripts, one after another', () => {
+    const parts = ['lint', 'format:check', 'typecheck', 'test', 'build', 'test:build', 'test:e2e'];
+    expect(manifest.scripts.check).toBe(parts.map((name) => manifest.scripts[name]).join(' && '));
+  });
+
+  it('runs every folder of tests from the script it belongs to', () => {
     const files = readdirSync('tests', { recursive: true, encoding: 'utf8' });
     const folders = new Set(
       files.flatMap((file) => /^([^/\\]+)[/\\].*\.test\.ts$/.exec(file)?.[1] ?? []),
     );
-    // The live tests need the deployed site, so they keep a command of their own.
-    const command = (folder: string): string =>
-      folder === 'live' ? scripts['test:live'] : scripts.check;
-    const leftOut = [...folders].filter((folder) => !command(folder).includes(`tests/${folder}`));
+    // The build tests need dist, and the live tests need the deployed site.
+    const script = (folder: string): string =>
+      folder === 'build' ? 'test:build' : folder === 'live' ? 'test:live' : 'test';
+    const leftOut = [...folders].filter(
+      (folder) => !manifest.scripts[script(folder)]?.includes(`tests/${folder}`),
+    );
     expect(leftOut).toEqual([]);
   });
 });
