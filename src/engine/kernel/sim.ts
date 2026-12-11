@@ -1,13 +1,14 @@
 import { assert, unreachable } from '../assert.ts';
-import { createClocks } from './clock.ts';
+import { createClocks, EXACT_RATE } from './clock.ts';
 import { createDisks } from './disk.ts';
-import type { Fault } from './faults.ts';
+import { checkFault, faultWords } from './faults.ts';
+import type { Fault, FaultProblem, Intervention } from './faults.ts';
 import { createFingerprint } from './fingerprint.ts';
 import { createNetwork } from './network.ts';
 import { createQueue, MAX_PENDING } from './queue.ts';
 import { createRng } from './rng.ts';
 import type { Rng, Seed } from './rng.ts';
-import { MAX_NODES, micros } from './units.ts';
+import { MAX_NODES, micros, nodeId } from './units.ts';
 import type { Micros, NodeId } from './units.ts';
 
 export const MAX_RUN_MICROS = 120_000_000;
@@ -15,6 +16,8 @@ export const MAX_EVENTS = 60_000;
 /** Timer ids are 0 to 7, per node. */
 export const MAX_TIMERS = 8;
 export const MAX_TIMER_MICROS = 60_000_000;
+/** The most faults one run can have, from the start and injected together. */
+export const MAX_INTERVENTIONS = 256;
 
 /** `M` is the message type and `S` the saved state; both are values that never change. */
 export interface SimConfig<M, S> {
@@ -27,7 +30,13 @@ export interface SimConfig<M, S> {
   readonly blankDisk: S;
   /** An unsigned 32-bit number that stands for the message in the fingerprint. */
   readonly digest: (message: M) => number;
+  /** Already checked with checkFault, in time order. */
+  readonly interventions: readonly Intervention[];
 }
+
+export type InjectResult =
+  | { readonly ok: true; readonly at: Micros }
+  | { readonly ok: false; readonly reason: FaultProblem | 'the run is over' | 'too many faults' };
 
 export type Occurrence<M> =
   | {
@@ -77,17 +86,33 @@ export interface Sim<M, S> {
   /** The streams the layer above draws from. The network and chaos streams stay inside. */
   random(stream: 'timers' | 'clients'): Rng;
   fingerprint(): number;
+  /** For a fault from outside. It takes effect at now + 1, ahead of every other event at that instant. Never throws. */
+  inject(fault: Fault): InjectResult;
+  /** Every fault of this run with its time, in order: the ones it was created with, then the injected ones. */
+  interventions(): readonly Intervention[];
 }
 
-/** What waits in the queue. A timer carries the ticket it was set with, so a stale one is known. */
+/**
+ * What waits in the queue. A timer carries the ticket it was set with, so a stale one is known.
+ * A delivery that reached a paused server is held: it has arrived, so a cut no longer loses it, and
+ * `life` says which life of the server it reached, so a crash in between still does.
+ */
 type Pending<M> =
-  | { readonly kind: 'delivery'; readonly from: NodeId; readonly to: NodeId; readonly message: M }
+  | {
+      readonly kind: 'delivery';
+      readonly from: NodeId;
+      readonly to: NodeId;
+      readonly message: M;
+      readonly held: boolean;
+      readonly life: number;
+    }
   | {
       readonly kind: 'timer';
       readonly node: NodeId;
       readonly timer: number;
       readonly ticket: number;
-    };
+    }
+  | { readonly kind: 'fault'; readonly fault: Fault };
 
 /** A set timer: the ticket of its live queue entry, and the reading of the node's clock it is due at. */
 interface TimerSlot {
@@ -95,9 +120,11 @@ interface TimerSlot {
   readonly dueLocal: Micros;
 }
 
-// Replacing or cancelling a timer leaves its old queue entry where it is: only the slot changes.
-// Each queue entry can be dropped as stale at most once, and the queue holds MAX_PENDING at most,
-// so one step looks at no more than that many before it finds an event. Twice is a safe margin.
+// Replacing, cancelling or re-timing a timer leaves its old queue entry where it is: only the slot
+// changes. In one step each queue entry is either dropped as stale or held for a paused server, once
+// (it is held until the pause's end, and no pause changes within a step), and the queue holds
+// MAX_PENDING at most, so one step looks at no more than that many before it finds an event. Twice
+// is a safe margin.
 const MAX_LOOKS = 2 * MAX_PENDING;
 
 export function createSim<M, S>(config: SimConfig<M, S>): Sim<M, S> {
@@ -106,6 +133,7 @@ export function createSim<M, S>(config: SimConfig<M, S>): Sim<M, S> {
   assert(Number.isInteger(clients) && clients >= 0, 'a run has a whole number of clients');
   const nodes = servers + clients;
   assert(nodes <= MAX_NODES, 'a run has 16 nodes at most');
+  assert(config.interventions.length <= MAX_INTERVENTIONS, 'a run has 256 faults at most');
 
   const queue = createQueue<Pending<M>>();
   // All four streams are held here, so the whole run can be saved and put back.
@@ -128,14 +156,154 @@ export function createSim<M, S>(config: SimConfig<M, S>): Sim<M, S> {
     () => undefined,
   );
 
+  // Per node. Clients are never down and never paused, since every fault names a server.
+  const up: boolean[] = Array.from({ length: nodes }, () => true);
+  // The true time a pause ends, or 0. A node is paused while the time is before it.
+  const pausedUntil: number[] = Array.from({ length: nodes }, () => 0);
+  // How many times the node has crashed: a held delivery is lost if this moved on.
+  const lives: number[] = Array.from({ length: nodes }, () => 0);
+  const interventions: Intervention[] = [];
+
   function slotIndex(node: NodeId, timer: number): number {
     assert(node < nodes, 'no such node');
     assert(Number.isInteger(timer) && timer >= 0 && timer < MAX_TIMERS, 'a timer id is 0 to 7');
     return node * MAX_TIMERS + timer;
   }
 
+  function isUp(node: NodeId): boolean {
+    assert(node < nodes, 'no such node');
+    return up[node] === true;
+  }
+
+  function paused(node: NodeId, at: Micros): boolean {
+    return at < (pausedUntil[node] ?? 0);
+  }
+
+  function lifeOf(node: NodeId): number {
+    return lives[node] ?? 0;
+  }
+
+  function takeTicket(): number {
+    const ticket = nextTicket;
+    nextTicket += 1;
+    return ticket;
+  }
+
   function finished(): boolean {
     return now >= MAX_RUN_MICROS || events >= MAX_EVENTS;
+  }
+
+  function lose(
+    at: Micros,
+    from: NodeId,
+    to: NodeId,
+    message: M,
+    why: 'link-cut' | 'server-down',
+  ): Occurrence<M> {
+    now = at;
+    events += 1;
+    print.add(2);
+    print.add(at);
+    print.add(from);
+    print.add(to);
+    print.add(digest(message));
+    print.add(why === 'link-cut' ? 0 : 1);
+    return { kind: 'lost', at, from, to, message, why };
+  }
+
+  // The new rate holds from now on. Each pending timer gets a new entry for the same reading of the
+  // node's clock, and its old entry goes stale. A timer already due, being held, is due at once.
+  function setClockRate(node: NodeId, partsPerMillion: number): void {
+    clocks.setRate(node, now, partsPerMillion);
+    const reading = clocks.local(node, now);
+    for (let timer = 0; timer < MAX_TIMERS; timer += 1) {
+      const index = node * MAX_TIMERS + timer;
+      const slot = timerSlots[index];
+      if (slot !== undefined) {
+        const ticket = takeTicket();
+        timerSlots[index] = { ticket, dueLocal: slot.dueLocal };
+        const left = micros(slot.dueLocal > reading ? slot.dueLocal - reading : 0);
+        queue.push(micros(now + clocks.trueDelay(node, left)), {
+          kind: 'timer',
+          node,
+          timer,
+          ticket,
+        });
+      }
+    }
+  }
+
+  /** Changes the run as the fault says, at `now`. False if it found nothing to change. */
+  function apply(fault: Fault): boolean {
+    switch (fault.kind) {
+      case 'cut-link':
+        network.cut(fault.a, fault.b);
+        return true;
+      case 'isolate':
+        network.isolate(fault.node);
+        return true;
+      case 'partition':
+        network.partition(fault.side);
+        return true;
+      case 'slow-link':
+        network.slow(fault.a, fault.b, fault.extraMicros);
+        return true;
+      case 'heal-all':
+        network.heal();
+        for (let server = 0; server < servers; server += 1) {
+          setClockRate(nodeId(server), EXACT_RATE);
+        }
+        return true;
+      case 'clock-rate':
+        setClockRate(fault.node, fault.partsPerMillion);
+        return true;
+      case 'crash': {
+        const { node } = fault;
+        if (!isUp(node)) {
+          return false;
+        }
+        up[node] = false;
+        pausedUntil[node] = 0;
+        lives[node] = lifeOf(node) + 1;
+        for (let timer = 0; timer < MAX_TIMERS; timer += 1) {
+          timerSlots[node * MAX_TIMERS + timer] = undefined;
+        }
+        disks.crash(node);
+        return true;
+      }
+      case 'restart':
+        if (isUp(fault.node)) {
+          return false;
+        }
+        up[fault.node] = true;
+        return true;
+      case 'pause': {
+        const { node, forMicros } = fault;
+        if (!isUp(node)) {
+          return false;
+        }
+        const end = now + forMicros;
+        if (end > (pausedUntil[node] ?? 0)) {
+          pausedUntil[node] = end;
+        }
+        return true;
+      }
+      default:
+        return unreachable(fault);
+    }
+  }
+
+  // A run's faults are known from the start in a replay. Each goes ahead of the other events of its
+  // instant, exactly where a live inject put it (decision 0006). At most MAX_INTERVENTIONS turns.
+  for (const intervention of config.interventions) {
+    const check = checkFault(intervention.fault, servers);
+    if (!check.ok) {
+      assert(false, `a fault of the run was not checked: ${check.reason}`);
+    }
+    const last = interventions.at(-1);
+    assert(last === undefined || last.at <= intervention.at, 'faults of a run are in time order');
+    queue.pushAhead(intervention.at, { kind: 'fault', fault: intervention.fault });
+    interventions.push(intervention);
   }
 
   return {
@@ -164,18 +332,37 @@ export function createSim<M, S>(config: SimConfig<M, S>): Sim<M, S> {
         const { time: at, item } = entry;
         switch (item.kind) {
           case 'delivery': {
+            const { from, to, message, held } = item;
+            if (!isUp(to) || (held && item.life !== lifeOf(to))) {
+              return lose(at, from, to, message, 'server-down');
+            }
+            if (!held && !network.connected(from, to)) {
+              return lose(at, from, to, message, 'link-cut');
+            }
+            if (paused(to, at)) {
+              // Holding is not an event, so the time stays where it was.
+              queue.push(
+                micros(pausedUntil[to] ?? 0),
+                held ? item : { kind: 'delivery', from, to, message, held: true, life: lifeOf(to) },
+              );
+              continue;
+            }
             now = at;
             events += 1;
             print.add(1);
             print.add(at);
-            print.add(item.from);
-            print.add(item.to);
-            print.add(digest(item.message));
-            return { kind: 'delivered', at, from: item.from, to: item.to, message: item.message };
+            print.add(from);
+            print.add(to);
+            print.add(digest(message));
+            return { kind: 'delivered', at, from, to, message };
           }
           case 'timer': {
             const index = slotIndex(item.node, item.timer);
             if (timerSlots[index]?.ticket !== item.ticket) {
+              continue;
+            }
+            if (paused(item.node, at)) {
+              queue.push(micros(pausedUntil[item.node] ?? 0), item);
               continue;
             }
             timerSlots[index] = undefined;
@@ -187,15 +374,29 @@ export function createSim<M, S>(config: SimConfig<M, S>): Sim<M, S> {
             print.add(item.timer);
             return { kind: 'timer', at, node: item.node, timer: item.timer };
           }
+          case 'fault': {
+            const { fault } = item;
+            now = at;
+            const applied = apply(fault);
+            events += 1;
+            print.add(4);
+            print.add(at);
+            print.add(applied ? 1 : 0);
+            for (const word of faultWords(fault)) {
+              print.add(word);
+            }
+            return { kind: 'fault', at, fault, applied };
+          }
           default:
             return unreachable(item);
         }
       }
-      assert(false, 'more stale entries than the queue can hold');
+      assert(false, 'more stale or held entries than the queue can hold');
     },
     send(from, to, message) {
+      assert(isUp(from), 'a server that is down sends nothing');
       const delays = network.transit(from, to);
-      const delivery: Pending<M> = { kind: 'delivery', from, to, message };
+      const delivery: Pending<M> = { kind: 'delivery', from, to, message, held: false, life: 0 };
       const arrivals: Micros[] = [];
       for (const delay of delays) {
         const arrival = micros(now + delay);
@@ -206,9 +407,9 @@ export function createSim<M, S>(config: SimConfig<M, S>): Sim<M, S> {
     },
     setTimer(node, timer, after) {
       const index = slotIndex(node, timer);
+      assert(isUp(node), 'a server that is down sets no timer');
       assert(after >= 1 && after <= MAX_TIMER_MICROS, 'a timer length is 1 microsecond to 60 s');
-      const ticket = nextTicket;
-      nextTicket += 1;
+      const ticket = takeTicket();
       timerSlots[index] = { ticket, dueLocal: micros(clocks.local(node, now) + after) };
       queue.push(micros(now + clocks.trueDelay(node, after)), {
         kind: 'timer',
@@ -223,10 +424,7 @@ export function createSim<M, S>(config: SimConfig<M, S>): Sim<M, S> {
     clock(node) {
       return clocks.local(node, now);
     },
-    up(node) {
-      assert(node < nodes, 'no such node');
-      return true;
-    },
+    up: isUp,
     write(node, state) {
       disks.write(node, state);
     },
@@ -241,6 +439,27 @@ export function createSim<M, S>(config: SimConfig<M, S>): Sim<M, S> {
     },
     fingerprint() {
       return print.value();
+    },
+    inject(fault) {
+      const check = checkFault(fault, servers);
+      if (!check.ok) {
+        return check;
+      }
+      if (finished() || now + 1 >= MAX_RUN_MICROS) {
+        return { ok: false, reason: 'the run is over' };
+      }
+      if (interventions.length >= MAX_INTERVENTIONS) {
+        return { ok: false, reason: 'too many faults' };
+      }
+      // The next microsecond, ahead of its other events: none of them can have run yet, so a
+      // replay that knows the fault from the start puts it in the same place (decision 0006).
+      const at = micros(now + 1);
+      queue.pushAhead(at, { kind: 'fault', fault });
+      interventions.push({ at, fault });
+      return { ok: true, at };
+    },
+    interventions() {
+      return interventions.slice();
     },
   };
 }

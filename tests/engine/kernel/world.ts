@@ -13,6 +13,7 @@ export function world(overrides: Partial<SimConfig<number, number>> = {}): Sim<n
     chaos: false,
     blankDisk: 0,
     digest: (message) => message >>> 0,
+    interventions: [],
     ...overrides,
   });
 }
