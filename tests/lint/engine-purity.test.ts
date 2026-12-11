@@ -89,6 +89,10 @@ const forbidden: Line[] = [
   ["export * from '../build/helper';", outside],
   ["void import('./kernel/sibling');", 'import()'],
   ['declare const postMessage: (message: number) => void;', 'declare:'],
+  ["import './kernel/sibling';", 'ends in .ts'],
+  ["export * from './kernel/sibling';", 'ends in .ts'],
+  ['let shared = 0;', 'let:'],
+  ['export let exported = 0;', 'let:'],
   ...[...languageNames, ...hostNames].map((name): Line => [`void ${name};`, `${name}:`]),
   ['void Math.random;', 'Math.random:'],
   ...inexactMath.map((name): Line => [`void Math.${name};`, `Math.${name}:`]),
@@ -163,7 +167,7 @@ describe('engine purity fence', { timeout: 60_000 }, () => {
     );
     expect(top.flat()).toEqual([]);
     const folder = await lint(
-      "import '../allowed';\n\nexport const step = 1;\n",
+      "import '../allowed.ts';\n\nexport const step = 1;\n",
       `${fixtures}/kernel/sibling.ts`,
     );
     expect(folder.flat()).toEqual([]);
@@ -188,6 +192,15 @@ describe('engine purity fence', { timeout: 60_000 }, () => {
     it('rejects a file from outside the folder and a JavaScript file', () => {
       expect(output).toMatch(/TS6059: File '[^']*src\/site\.config\.ts' is not under 'rootDir'/);
       expect(output).toMatch(/outside\.ts\(2,\d+\): error TS7016/);
+    });
+
+    it('rejects every line of syntax that plain Node cannot strip', () => {
+      const rejected = new Set(
+        [...output.matchAll(/unerasable\.ts\((\d+),\d+\): error TS1294/g)].map((match) =>
+          Number(match[1]),
+        ),
+      );
+      expect([...rejected].sort((a, b) => a - b)).toEqual([1, 2, 3]);
     });
 
     it('accepts the allowed files', () => {

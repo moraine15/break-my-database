@@ -9,7 +9,9 @@ import tseslint from 'typescript-eslint';
 // rules below cover what the language itself offers and the engine may not
 // use: the clock, chance, async code, and arithmetic or text handling whose
 // result a browser is free to choose. They also name the commonest host APIs,
-// for a clearer message than the compiler's.
+// for a clearer message than the compiler's. A relative path names its file
+// with .ts because plain Node, which strips the types and runs the engine in
+// tools, finds a file only by its full name.
 const forbiddenGlobals = [
   'Date',
   'performance',
@@ -78,8 +80,13 @@ const localeMethods = [
 const synchronous = 'async: the engine is one synchronous loop.';
 const integersOnly = '**: integer arithmetic only, the same as for Math.pow.';
 const outsideEngine = 'The engine imports nothing from outside src/engine.';
+const moduleState = 'let: no state at the top of a module. Two runs in one process would share it.';
 
 const leavesEngine = [
+  {
+    regex: '^\\.{1,2}/.*(?<!\\.ts)$',
+    message: 'A path inside the engine ends in .ts, so plain Node can load it.',
+  },
   // A bare specifier: a package or a built-in module.
   { regex: '^[^.]', message: outsideEngine },
   // ".." anywhere but at the start of a path. Two in a row leave the engine
@@ -128,6 +135,11 @@ const enginePurity = {
       },
       { selector: "BinaryExpression[operator='**']", message: integersOnly },
       { selector: "AssignmentExpression[operator='**=']", message: integersOnly },
+      { selector: "Program > VariableDeclaration[kind='let']", message: moduleState },
+      {
+        selector: "Program > ExportNamedDeclaration > VariableDeclaration[kind='let']",
+        message: moduleState,
+      },
       {
         selector: '[declare=true]',
         message: 'declare: it vouches for a name the compiler cannot see.',

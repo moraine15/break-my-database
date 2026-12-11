@@ -1,4 +1,4 @@
-import { step } from './kernel/sibling';
+import { step } from './kernel/sibling.ts';
 
 export function total(limit: number): number {
   if (limit < 0) {
