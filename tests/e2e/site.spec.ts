@@ -11,7 +11,7 @@ for (const path of ['/', '/colophon']) {
   test(`${path} loads cleanly under the real policy`, async ({ page }) => {
     const problems: string[] = [];
     page.on('console', (message) => {
-      if (message.type() === 'error') problems.push(message.text());
+      if (message.type() === 'error' || message.type() === 'warning') problems.push(message.text());
     });
     page.on('pageerror', (error) => problems.push(error.message));
 
