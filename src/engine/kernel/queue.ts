@@ -1,8 +1,16 @@
 import { assert } from '../assert.ts';
 import type { Micros } from './units.ts';
 
-/** The most events that can wait at once. A run that needs more has a bug, not a big workload. */
+/**
+ * The most pushed items that can wait at once. A run that needs more has a bug, not a big
+ * workload.
+ */
 export const MAX_PENDING = 16_384;
+/**
+ * The most items pushed ahead that can wait at once. They have their own room, so they never take
+ * the place of a pushed item, and pushed items never take theirs.
+ */
+export const MAX_AHEAD = 256;
 
 export interface Entry<T> {
   readonly time: Micros;
@@ -36,14 +44,17 @@ export interface QueueSnapshot<T> {
   readonly slots: readonly Slot<T>[];
   readonly nextPushOrder: number;
   readonly nextAheadOrder: number;
+  readonly aheadWaiting: number;
 }
 
 // Order numbers below this belong to pushAhead, the rest to push. Both counters count up by one, so
 // two items never share a number and the numbers stay far below 2^53.
 const FIRST_PUSH_ORDER = 1_048_576;
 
-// A heap of MAX_PENDING slots is 14 levels deep (2^14 = 16,384), and sifting climbs or descends at
-// most one level per step.
+// The heap holds MAX_PENDING + MAX_AHEAD = 16,640 slots at most. Level k of a heap holds the indices
+// 2^k - 1 to 2^(k+1) - 2, so the last index, 16,639, is on level 14 (16,383 to 32,766): no slot is
+// more than 14 steps from the root, and sifting climbs or descends one level per step. The bound
+// holds for any heap of up to 32,767 slots.
 const HEAP_DEPTH = 14;
 
 function comesBefore<T>(first: Slot<T>, second: Slot<T>): boolean {
@@ -54,6 +65,8 @@ export function createQueue<T>(): EventQueue<T> {
   const heap: Slot<T>[] = [];
   let nextPushOrder = FIRST_PUSH_ORDER;
   let nextAheadOrder = 0;
+  // Items pushed ahead that are still in the heap; the rest of the heap was only pushed.
+  let aheadWaiting = 0;
 
   function slotAt(index: number): Slot<T> {
     const slot = heap[index];
@@ -99,26 +112,31 @@ export function createQueue<T>(): EventQueue<T> {
   }
 
   function add(time: Micros, order: number, item: T): void {
-    assert(heap.length < MAX_PENDING, 'queue is full');
     heap.push({ time, order, item });
     siftUp(heap.length - 1);
   }
 
   return {
     push(time, item) {
+      assert(heap.length - aheadWaiting < MAX_PENDING, 'queue is full');
       add(time, nextPushOrder, item);
       nextPushOrder += 1;
     },
     pushAhead(time, item) {
+      assert(aheadWaiting < MAX_AHEAD, 'queue is full of items pushed ahead');
       assert(nextAheadOrder < FIRST_PUSH_ORDER, 'too many items pushed ahead');
       add(time, nextAheadOrder, item);
       nextAheadOrder += 1;
+      aheadWaiting += 1;
     },
     pop() {
       if (heap.length === 0) {
         return undefined;
       }
       const first = slotAt(0);
+      if (first.order < FIRST_PUSH_ORDER) {
+        aheadWaiting -= 1;
+      }
       const last = heap.pop();
       assert(last !== undefined, 'a heap that had a first slot has a last');
       if (heap.length > 0) {
@@ -134,7 +152,7 @@ export function createQueue<T>(): EventQueue<T> {
       return heap.length;
     },
     snapshot() {
-      return { slots: heap.slice(), nextPushOrder, nextAheadOrder };
+      return { slots: heap.slice(), nextPushOrder, nextAheadOrder, aheadWaiting };
     },
     restore(snapshot) {
       heap.length = 0;
@@ -143,6 +161,7 @@ export function createQueue<T>(): EventQueue<T> {
       }
       nextPushOrder = snapshot.nextPushOrder;
       nextAheadOrder = snapshot.nextAheadOrder;
+      aheadWaiting = snapshot.aheadWaiting;
     },
   };
 }

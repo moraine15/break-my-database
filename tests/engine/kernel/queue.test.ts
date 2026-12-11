@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createQueue, MAX_PENDING } from '../../../src/engine/kernel/queue.ts';
+import { createQueue, MAX_AHEAD, MAX_PENDING } from '../../../src/engine/kernel/queue.ts';
 import type { EventQueue } from '../../../src/engine/kernel/queue.ts';
 import { createRng } from '../../../src/engine/kernel/rng.ts';
 import { micros } from '../../../src/engine/kernel/units.ts';
@@ -66,6 +66,48 @@ describe('event queue', () => {
     expect(() => {
       queue.push(micros(0), 0);
     }).toThrow('queue is full');
+  });
+
+  it('keeps its own room for items pushed ahead, which a queue full of pushed items still has', () => {
+    const queue = createQueue<number>();
+    for (let item = 0; item < MAX_PENDING; item += 1) queue.push(micros(0), item);
+    for (let item = 0; item < MAX_AHEAD; item += 1) queue.pushAhead(micros(0), item);
+    expect(queue.size()).toBe(MAX_PENDING + MAX_AHEAD);
+    expect(() => {
+      queue.pushAhead(micros(0), 0);
+    }).toThrow('queue is full');
+    queue.pop(); // an item pushed ahead comes first, and leaves its room free
+    queue.pushAhead(micros(0), 0);
+    expect(() => {
+      queue.push(micros(0), 0);
+    }).toThrow('queue is full');
+  });
+
+  it('takes as many pushed items when it holds items pushed ahead', () => {
+    const queue = createQueue<number>();
+    for (let item = 0; item < MAX_AHEAD; item += 1) queue.pushAhead(micros(0), item);
+    for (let item = 0; item < MAX_PENDING; item += 1) queue.push(micros(0), item);
+    expect(() => {
+      queue.push(micros(0), 0);
+    }).toThrow('queue is full');
+  });
+
+  it('remembers through a snapshot how many items pushed ahead it holds', () => {
+    const queue = createQueue<number>();
+    for (let item = 0; item < MAX_AHEAD; item += 1) queue.pushAhead(micros(0), item);
+    const full = queue.snapshot();
+    drain(queue);
+    queue.restore(full);
+    expect(() => {
+      queue.pushAhead(micros(0), 0);
+    }).toThrow('queue is full');
+
+    const empty = createQueue<number>();
+    const none = empty.snapshot();
+    for (let item = 0; item < MAX_AHEAD; item += 1) empty.pushAhead(micros(0), item);
+    empty.restore(none);
+    for (let item = 0; item < MAX_AHEAD; item += 1) empty.pushAhead(micros(0), item);
+    expect(empty.size()).toBe(MAX_AHEAD);
   });
 
   it('goes back to a snapshot, which later pushes and pops do not change', () => {

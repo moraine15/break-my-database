@@ -279,13 +279,24 @@ describe('faults in the simulation loop', () => {
     expect(replay.fingerprint()).not.toBe(live.fingerprint());
   });
 
-  it('refuses a fault when the queue is full, without throwing', () => {
-    const sim = world();
-    for (let count = 0; count < MAX_PENDING; count += 1) {
-      sim.setTimer(n(0), 0, micros(1_000));
-    }
-    expect(sim.inject(crash0)).toEqual({ ok: false, reason: 'the queue is full' });
-    expect(sim.interventions()).toEqual([]);
+  it('replays a fault injected into a full queue, since faults have their own room in it', () => {
+    const play = (sim: Sim<number, number>) => {
+      for (let count = 0; count < MAX_PENDING; count += 1) {
+        sim.send(n(1), n(2), count);
+      }
+      sim.step();
+      return sim;
+    };
+    const live = play(world());
+    expect(live.inject(crash0).ok).toBe(true);
+    steps(live, MAX_PENDING); // the messages play did not take, and the fault
+    expect(live.step()).toBeUndefined();
+
+    const replay = play(world({ interventions: live.interventions() }));
+    steps(replay, MAX_PENDING);
+    expect(replay.step()).toBeUndefined();
+    expect(replay.events()).toBe(MAX_PENDING + 1);
+    expect(replay.fingerprint()).toBe(live.fingerprint());
   });
 
   it('refuses a fault after the run is over, and the 257th fault of a run', () => {

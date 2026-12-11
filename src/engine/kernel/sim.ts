@@ -8,7 +8,7 @@ import type { Fault, FaultProblem, Intervention } from './faults.ts';
 import { createFingerprint } from './fingerprint.ts';
 import { createNetwork } from './network.ts';
 import type { NetworkSnapshot } from './network.ts';
-import { createQueue, MAX_PENDING } from './queue.ts';
+import { createQueue, MAX_AHEAD, MAX_PENDING } from './queue.ts';
 import type { QueueSnapshot } from './queue.ts';
 import { createRng } from './rng.ts';
 import type { Rng, RngState, Seed } from './rng.ts';
@@ -20,8 +20,11 @@ export const MAX_EVENTS = 60_000;
 /** Timer ids are 0 to 7, per node. */
 export const MAX_TIMERS = 8;
 export const MAX_TIMER_MICROS = 60_000_000;
-/** The most faults one run can have, from the start and injected together. */
-export const MAX_INTERVENTIONS = 256;
+/**
+ * The most faults one run can have, from the start and injected together. A fault waits in the
+ * queue's room for items pushed ahead, and this is all of that room, so a fault always finds a place.
+ */
+export const MAX_INTERVENTIONS = MAX_AHEAD;
 
 /** `M` is the message type and `S` the saved state; both are values that never change. */
 export interface SimConfig<M, S> {
@@ -42,7 +45,7 @@ export type InjectResult =
   | { readonly ok: true; readonly at: Micros }
   | {
       readonly ok: false;
-      readonly reason: FaultProblem | 'the run is over' | 'too many faults' | 'the queue is full';
+      readonly reason: FaultProblem | 'the run is over' | 'too many faults';
     };
 
 export type Occurrence<M> =
@@ -160,8 +163,8 @@ export interface SimSnapshot<M, S> {
 // Replacing, cancelling or re-timing a timer leaves its old queue entry where it is: only the slot
 // changes. In one step each queue entry is either dropped as stale or held for a paused server, once
 // (it is held until the pause's end, and no pause changes within a step), and the queue holds
-// MAX_PENDING at most, so one step looks at no more than that many before it finds an event. Twice
-// is a safe margin.
+// MAX_PENDING of them at most (a fault is never dropped or held), so one step looks at no more than
+// that many before it finds an event. Twice is a safe margin.
 const MAX_LOOKS = 2 * MAX_PENDING;
 
 export function createSim<M, S>(config: SimConfig<M, S>): Sim<M, S> {
@@ -494,9 +497,6 @@ export function createSim<M, S>(config: SimConfig<M, S>): Sim<M, S> {
       }
       if (interventions.length >= MAX_INTERVENTIONS) {
         return { ok: false, reason: 'too many faults' };
-      }
-      if (queue.size() >= MAX_PENDING) {
-        return { ok: false, reason: 'the queue is full' };
       }
       // The next microsecond, ahead of its other events: none of them can have run yet, so a
       // replay that knows the fault from the start puts it in the same place (decision 0006).
