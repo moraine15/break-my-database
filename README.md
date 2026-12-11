@@ -8,17 +8,19 @@ What exists so far is live at <https://breakmydb.piercejosse.my.id>.
 
 ## Run it
 
-Needs Node 24 and pnpm 12 (through Corepack).
+Needs Node 24. It brings Corepack, and Corepack brings the pnpm version this project pins.
 
 ```sh
+corepack enable                          # once: puts pnpm on your path
 pnpm install
-pnpm dev      # the site at http://localhost:4321
-pnpm check    # lint, types, tests, build, browser tests
+pnpm exec playwright install chromium    # once: the browser the tests drive
+pnpm dev                                 # the site at http://localhost:4321
+pnpm check                               # lint, types, tests, build, browser tests
 ```
 
 ## How the site is served
 
-Static pages on Vercel. No server code, no cookies, nothing loaded from another site. Every response header that matters is set in `vercel.json`, and `tests/support/expected-headers.ts` holds the expected values. The build fails if any page contains inline script or style.
+Static pages on Vercel. No server code, no cookies, nothing loaded from another site. Every response header that matters is set in `vercel.json`, and `tests/support/expected-headers.ts` holds the expected values. `pnpm check` fails if any built page contains inline script or style.
 
 The reasons behind the main choices are in `docs/decisions/`.
 
