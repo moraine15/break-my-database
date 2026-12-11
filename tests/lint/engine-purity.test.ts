@@ -228,11 +228,7 @@ describe('engine purity fence', { timeout: 60_000 }, () => {
     expect(strangers).toEqual([]);
   });
 
-  // Until Plan 2 writes the first engine file there is nothing to compile.
-  it.skipIf(!engineFiles.some((name) => name.endsWith('.ts')))(
-    'compiles under its own settings',
-    () => {
-      expect(compile('src/engine')).toBe('');
-    },
-  );
+  it('compiles under its own settings', () => {
+    expect(compile('src/engine')).toBe('');
+  });
 });
