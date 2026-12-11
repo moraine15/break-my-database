@@ -21,11 +21,12 @@
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "vitest run tests/repo tests/lint tests/config tests/support tests/engine",
+    "test": "vitest run tests/repo tests/lint tests/config tests/support tests/engine tests/tools",
     "test:build": "vitest run tests/build",
     "test:e2e": "playwright test",
     "test:live": "vitest run tests/live",
-    "check": "eslint . --max-warnings 0 && prettier --check . && astro check && vitest run tests/repo tests/lint tests/config tests/support tests/engine && astro build && vitest run tests/build && playwright test"
+    "bench": "node tools/bench.ts",
+    "check": "eslint . --max-warnings 0 && prettier --check . && astro check && vitest run tests/repo tests/lint tests/config tests/support tests/engine tests/tools && astro build && vitest run tests/build && playwright test"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
