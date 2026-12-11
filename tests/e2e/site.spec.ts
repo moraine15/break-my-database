@@ -1,11 +1,16 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { EXPECTED_CSP, EXPECTED_HEADERS, parseCsp } from '../support/expected-headers';
+import { pages } from '../support/pages';
 
 // The preview server speaks plain HTTP, so it leaves this one directive out.
 const localPolicy = Object.fromEntries(
   Object.entries(EXPECTED_CSP).filter(([name]) => name !== 'upgrade-insecure-requests'),
 );
+
+// Every page the build produced. The not-found page is reached through an
+// unknown address instead of its own.
+const addresses = pages.filter(({ file }) => file !== '404.html').map(({ address }) => address);
 
 /** The WCAG contrast ratio between two colours in the form rgb(r, g, b). */
 function contrast(first: string, second: string): number {
@@ -20,7 +25,7 @@ function contrast(first: string, second: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-for (const path of ['/', '/colophon']) {
+for (const path of addresses) {
   test(`${path} loads cleanly under the real policy`, async ({ page }) => {
     const problems: string[] = [];
     page.on('console', (message) => {
@@ -56,7 +61,7 @@ test.describe('accessibility', () => {
   // so these pages are loaded with the policy bypassed. Nothing else is.
   test.use({ bypassCSP: true });
 
-  for (const path of ['/', '/colophon', '/no-such-page']) {
+  for (const path of [...addresses, '/no-such-page']) {
     test(`${path} has no detectable accessibility problem`, async ({ page }) => {
       await page.goto(path);
       expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);

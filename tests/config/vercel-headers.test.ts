@@ -32,6 +32,13 @@ describe('vercel.json', () => {
     expect(parseCsp(headersFor('/(.*)')['content-security-policy'] ?? '')).toEqual(EXPECTED_CSP);
   });
 
+  // A further rule could quietly replace a header for some addresses, so a
+  // new one has to be named here first.
+  it('has one rule for every address, one for fingerprinted files, and no other', () => {
+    expect(config.headers.map((rule) => rule.source)).toEqual(['/(.*)', '/_astro/(.*)']);
+    expect(Object.keys(headersFor('/_astro/(.*)'))).toEqual(['cache-control']);
+  });
+
   it('caches fingerprinted files for a year', () => {
     expect(headersFor('/_astro/(.*)')['cache-control']).toBe('public, max-age=31536000, immutable');
   });

@@ -20,4 +20,10 @@ describe('CI workflows', () => {
     expect(text).not.toMatch(/secrets\./);
     expect(text).not.toMatch(/pull_request_target/);
   });
+
+  // Without LIVE=1 the live tests skip themselves and the job passes untested.
+  it('asks the live site for real in the live check', () => {
+    const text = readFileSync(`${directory}/live-check.yml`, 'utf8');
+    expect(text).toMatch(/^ {6}- run: pnpm test:live\n {8}env:\n {10}LIVE: '1'$/m);
+  });
 });

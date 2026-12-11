@@ -5,17 +5,58 @@ import { EXPECTED_CSP, EXPECTED_HEADERS, parseCsp } from '../support/expected-he
 const get = (path: string): Promise<Response> =>
   fetch(`${site.url}${path}`, { redirect: 'manual' });
 
+const read = async (path: string): Promise<string> => (await get(path)).text();
+
+/** The paths of the addresses a sitemap lists. */
+const listed = (sitemap: string): string[] =>
+  [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => new URL(match[1] ?? '').pathname);
+
+/** The same-site paths a page or a stylesheet names. */
+const named = (text: string): string[] =>
+  [...text.matchAll(/(?:href|src)="(\/[^"]*)"|url\(["']?(\/[^"')]+)/g)].map(
+    (match) => match[1] ?? match[2] ?? '',
+  );
+
 // These ask the live site for its real responses, so they run only with
 // LIVE=1: after a production deployment, once a week, and by hand.
-describe.skipIf(process.env.LIVE !== '1')('the live site', () => {
-  it('answers the home page with every security header', async () => {
-    const response = await get('/');
-    expect(response.status).toBe(200);
-    for (const [name, value] of Object.entries(EXPECTED_HEADERS)) {
-      expect(response.headers.get(name), name).toBe(value);
+describe.skipIf(process.env.LIVE !== '1')('the live site', { timeout: 30_000 }, () => {
+  // The colophon says every page and file comes with these headers. This is
+  // the proof: the pages the sitemap lists, the files they load, the files for
+  // crawlers and researchers, and the not-found page.
+  it('sends every security header with every page and file', async () => {
+    const sitemaps = listed(await read('/sitemap-index.xml'));
+    const pages = (await Promise.all(sitemaps.map(read))).flatMap(listed);
+    const paths = new Set([
+      ...pages,
+      ...sitemaps,
+      '/sitemap-index.xml',
+      '/robots.txt',
+      '/.well-known/security.txt',
+      '/no-such-page',
+    ]);
+    for (const text of await Promise.all(pages.map(read))) {
+      for (const path of named(text)) paths.add(path);
     }
-    expect(parseCsp(response.headers.get('content-security-policy') ?? '')).toEqual(EXPECTED_CSP);
-    const html = await response.text();
+    const sheets = [...paths].filter((path) => path.endsWith('.css'));
+    for (const text of await Promise.all(sheets.map(read))) {
+      for (const path of named(text)) paths.add(path);
+    }
+    expect(pages).toContain('/');
+    expect(sheets.length).toBeGreaterThan(0);
+    expect([...paths].some((path) => path.endsWith('.woff2'))).toBe(true);
+
+    for (const path of paths) {
+      const response = await get(path);
+      for (const [name, value] of Object.entries(EXPECTED_HEADERS)) {
+        expect(response.headers.get(name), `${path} ${name}`).toBe(value);
+      }
+      const policy = parseCsp(response.headers.get('content-security-policy') ?? '');
+      expect(policy, path).toEqual(EXPECTED_CSP);
+    }
+  });
+
+  it('keeps the pages out of search until launch', async () => {
+    const html = await read('/');
     expect(html.includes('<meta name="robots" content="noindex">')).toBe(!site.indexable);
   });
 
@@ -34,15 +75,17 @@ describe.skipIf(process.env.LIVE !== '1')('the live site', () => {
     expect(await response.text()).toContain('Page not found');
   });
 
-  it('serves security.txt, robots.txt and the sitemap', async () => {
+  it('serves security.txt well before it expires, robots.txt and the sitemap', async () => {
     const security = await get('/.well-known/security.txt');
     expect(security.status).toBe(200);
     expect(security.headers.get('content-type')).toMatch(/^text\/plain/);
-    expect(await security.text()).toMatch(/^Contact: https:/m);
+    const text = await security.text();
+    expect(text).toMatch(/^Contact: https:/m);
+    const daysLeft =
+      (Date.parse(/^Expires: (.+)$/m.exec(text)?.[1] ?? '') - Date.now()) / 86_400_000;
+    expect(daysLeft).toBeGreaterThan(30);
 
-    const robots = await get('/robots.txt');
-    expect(await robots.text()).toContain(`Sitemap: ${site.url}/sitemap-index.xml`);
-
+    expect(await read('/robots.txt')).toContain(`Sitemap: ${site.url}/sitemap-index.xml`);
     expect((await get('/sitemap-index.xml')).status).toBe(200);
   });
 

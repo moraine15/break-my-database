@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { site } from '../../src/site.config';
-import { pages } from './pages';
+import { pages } from '../support/pages';
 
 const pick = (html: string, pattern: RegExp): string | undefined => pattern.exec(html)?.[1];
 
@@ -13,7 +13,7 @@ describe('every built page', () => {
     ]);
   });
 
-  it.each(pages)('$file has the required head', ({ file, html }) => {
+  it.each(pages)('$file has the required head', ({ file, address, html }) => {
     expect(html).toContain('<html lang="en">');
     expect(html.match(/<h1[\s>]/g)).toHaveLength(1);
     const title = pick(html, /<title>([^<]*)<\/title>/) ?? '';
@@ -28,8 +28,7 @@ describe('every built page', () => {
       expect(canonical).toBeUndefined();
       expect(html).toContain('<meta name="robots" content="noindex">');
     } else {
-      const path = file === 'index.html' ? '/' : `/${file.replace(/\.html$/, '')}`;
-      expect(canonical).toBe(`${site.url}${path}`);
+      expect(canonical).toBe(`${site.url}${address}`);
       expect(html.includes('<meta name="robots" content="noindex">')).toBe(!site.indexable);
     }
   });
