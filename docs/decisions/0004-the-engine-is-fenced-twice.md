@@ -10,4 +10,4 @@ Lint covers what the language itself offers and the engine may not use: `Date`, 
 
 `tests/lint/engine-purity.test.ts` holds one forbidden line for each of these, and fails when a rule, a name or a compiler setting is taken away.
 
-The cost: a path may climb one folder at most, so the engine stays one folder deep. And two things neither tool can see stay a matter of review: recursion, and state kept at the top of a module.
+The cost: a path may climb one folder at most, so the engine stays one folder deep. Lint refuses a `let` at the top of a module, but two things neither tool can see stay a matter of review: recursion, and a `const` at the top of a module that holds a Map or an array.
