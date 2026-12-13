@@ -25,6 +25,8 @@ describe('rng', () => {
     [{ high: 0x9c4107e2, low: 0x5eed5eed }, 'timers', [1052253249, 2747477883, 3774303860]],
     [{ high: 0x9c4107e2, low: 0x5eed5eed }, 'clients', [3145406682, 454734031, 894806774]],
     [{ high: 0x9c4107e2, low: 0x5eed5eed }, 'chaos', [2788700038, 2937389766, 3612041317]],
+    [zero, 'faults', [1773511526, 792415593, 1693574557]],
+    [{ high: 0x9c4107e2, low: 0x5eed5eed }, 'faults', [456431091, 1234889845, 4153431642]],
   ])('gives seed %o, stream %s its own numbers', (seed, stream, expected) => {
     expect(take(createRng(seed, stream), 3)).toEqual(expected);
   });
@@ -47,9 +49,15 @@ describe('rng', () => {
 
   it('reaches both ends of a range and never leaves it', () => {
     const rng = createRng(zero, 'network');
-    const drawn = Array.from({ length: 100_000 }, () => rng.between(2_000, 10_000));
-    expect(Math.min(...drawn)).toBe(2_000);
-    expect(Math.max(...drawn)).toBe(10_000);
+    let smallest = Infinity;
+    let largest = -Infinity;
+    for (let draw = 0; draw < 100_000; draw += 1) {
+      const value = rng.between(2_000, 10_000);
+      smallest = Math.min(smallest, value);
+      largest = Math.max(largest, value);
+    }
+    expect(smallest).toBe(2_000);
+    expect(largest).toBe(10_000);
   });
 
   it('says yes as often as the odds given', () => {
@@ -73,7 +81,7 @@ describe('rng', () => {
     expect(take(rng, 5)).toEqual(next);
   });
 
-  it('accepts the largest bound and refuses bounds and seeds that are not whole 32-bit numbers', () => {
+  it('accepts the largest bound and refuses bounds, ranges, odds and seeds that are wrong', () => {
     const rng = createRng({ high: 0xffffffff, low: 0xffffffff }, 'network');
     expect(rng.below(1)).toBe(0);
     expect(rng.below(2 ** 32)).toBeLessThan(2 ** 32);
@@ -81,6 +89,11 @@ describe('rng', () => {
       expect(() => rng.below(bad), String(bad)).toThrow('bound');
     }
     expect(() => rng.between(5, 4)).toThrow('range');
+    expect(() => rng.between(1.5, 3)).toThrow('range');
+    expect(() => rng.between(1, 2.5)).toThrow('range');
+    expect(() => rng.chance(6, 5)).toThrow('odds');
+    expect(() => rng.chance(-1, 5)).toThrow('odds');
+    expect(() => rng.chance(0.5, 5)).toThrow('odds');
     expect(() => createRng({ high: -1, low: 0 }, 'network')).toThrow('seed');
     expect(() => createRng({ high: 0, low: 2 ** 32 }, 'network')).toThrow('seed');
   });

@@ -7,7 +7,7 @@ export interface Seed {
 }
 
 /** Each part of the simulator draws from its own stream, so a change in one cannot shift the others. */
-export type Stream = 'network' | 'timers' | 'clients' | 'chaos';
+export type Stream = 'network' | 'timers' | 'clients' | 'chaos' | 'faults';
 
 export type RngState = readonly [number, number, number, number];
 
@@ -34,12 +34,13 @@ const TWO_POW_32 = 4294967296;
 // The generator repeats after 2^128 - 1 numbers. A jump moves a state 2^64
 // numbers ahead in a few steps. Streams start one jump apart, so no run that
 // fits in a browser can make one stream reach the start of the next.
-const JUMP = [0x8764000b, 0xf542d2d3, 0x6fa035c3, 0x77f2db5b];
+const JUMP: readonly number[] = [0x8764000b, 0xf542d2d3, 0x6fa035c3, 0x77f2db5b];
 const JUMPS_PER_STREAM: Readonly<Record<Stream, number>> = {
   network: 0,
   timers: 1,
   clients: 2,
   chaos: 3,
+  faults: 4,
 };
 
 const GOLDEN = 0x9e3779b9;
@@ -116,10 +117,6 @@ export function createRng(seed: Seed, stream: Stream): Rng {
     s3 = a3;
   }
 
-  for (let done = 0; done < JUMPS_PER_STREAM[stream]; done += 1) {
-    jump();
-  }
-
   function below(bound: number): number {
     assert(Number.isInteger(bound) && bound >= 1 && bound <= TWO_POW_32, 'a bound is 1 to 2^32');
     const limit = TWO_POW_32 - (TWO_POW_32 % bound);
@@ -132,14 +129,30 @@ export function createRng(seed: Seed, stream: Stream): Rng {
     assert(false, 'no draw under the limit in 64 tries');
   }
 
+  // At most four turns: the stream that starts furthest ahead.
+  for (let done = 0; done < JUMPS_PER_STREAM[stream]; done += 1) {
+    jump();
+  }
+
   return {
     uint32,
     below,
     between(low, high) {
-      assert(low <= high, 'a range runs from low to high');
+      assert(
+        Number.isInteger(low) && Number.isInteger(high) && low <= high,
+        'a range is two whole numbers, low first',
+      );
       return low + below(high - low + 1);
     },
     chance(numerator, denominator) {
+      assert(
+        Number.isInteger(numerator) &&
+          Number.isInteger(denominator) &&
+          denominator >= 1 &&
+          numerator >= 0 &&
+          numerator <= denominator,
+        'the odds are whole numbers, 0 to the denominator',
+      );
       return below(denominator) < numerator;
     },
     state() {
