@@ -297,8 +297,9 @@ function onAppendEntries(
   timer(effects, 'set-timer', 'election');
   const prev = message.prevLogIndex;
   if (prev > last || termAt(follower.log, prev) !== message.prevLogTerm) {
-    // Saying where its log ends lets the leader find the right position in one round when this log
-    // is shorter. On a term conflict the leader still steps back one position per round trip.
+    // Naming where this log ends lets the leader jump straight to that position when this log is
+    // shorter. From a position both logs have, a difference in terms still costs one step back per
+    // round.
     send(effects, from, {
       kind: 'append-result',
       term: follower.term,

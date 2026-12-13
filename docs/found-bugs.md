@@ -14,7 +14,7 @@ With the first wording put back in a copy of the engine, version 1, `node tools/
 seed 74 broke a rule at 65.116791 s: leader completeness: n1 leads term 123 without the committed entry at position 2416
 ```
 
-The trace of seed 74 shows how. n1 asks for votes in term 123 and is paused 6 ms later. All four other servers grant the vote, but the votes reach n1 only when it resumes, 0.68 s later. n5 wins term 124, appends its no-op at position 2416, and commits it once n4's answer makes a majority. When n1 resumes, the votes of n3 and n5 make it the leader of term 123, without that entry. In the same instant it handles the rest of what waited through the pause: the votes of n4 and n2, then four client requests, from c1, c4, c3 and c2, each appended to its log as leader of term 123. Only then does n5's append-entries #32502 reach it and make it a follower of term 124.
+The trace of seed 74 shows how. n1 asks for votes in term 123 and is paused 6 ms later. All four other servers grant the vote, but the votes reach n1 only when it resumes, 0.68 s later. n5 wins term 124, appends its no-op at position 2416, and commits it once n4's answer makes a majority. When n1 resumes, the votes of n3 and n5 make it the leader of term 123, without that entry. In the same instant it handles more of what waited through the pause: the votes of n4 and n2, then four client requests, from c1, c4, c3 and c2, each appended to its log as leader of term 123. Only then does n5's append-entries #32502 reach it and make it a follower of term 124.
 
 Only the lines that matter are shown; `...` marks where lines are left out.
 
