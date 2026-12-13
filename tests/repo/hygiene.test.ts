@@ -12,6 +12,12 @@ const manifest = JSON.parse(readFileSync('package.json', 'utf8')) as {
   dependencies?: Record<string, string>;
 };
 
+/** Whether `script` runs the folder `tests/<folder>`, and not merely one whose name begins so. */
+function runsFolder(script: string, folder: string): boolean {
+  const path = `tests/${folder}`;
+  return script.includes(`${path} `) || script.endsWith(path);
+}
+
 describe('repository hygiene', () => {
   it('tracks no environment or key files', () => {
     expect(tracked.filter((file) => secretName.test(file))).toEqual([]);
@@ -89,7 +95,8 @@ describe('repository hygiene', () => {
     ];
     const top = new Set(tracked.map((file) => file.split('/')[0] ?? ''));
     expect([...top].sort()).toEqual(expected.sort());
-    expect(tracked.filter((file) => /^docs\/(?!decisions\/)/.test(file))).toEqual([]);
+    const notOfDocs = /^docs\/(?!decisions\/|found-bugs\.md$)/;
+    expect(tracked.filter((file) => notOfDocs.test(file))).toEqual([]);
   });
 
   it('stores every text file with LF endings', () => {
@@ -113,6 +120,15 @@ describe('repository hygiene', () => {
     expect(manifest.scripts.check).toBe(parts.map((name) => manifest.scripts[name]).join(' && '));
   });
 
+  it('counts a folder of tests as run only when the script names that whole folder', () => {
+    expect(runsFolder('vitest run tests/engine', 'engine')).toBe(true);
+    expect(runsFolder('vitest run tests/engine tests/tools', 'engine')).toBe(true);
+    expect(runsFolder('vitest run tests/engine-old', 'engine')).toBe(false);
+    expect(runsFolder('vitest run tests/engine-old tests/tools', 'engine')).toBe(false);
+    expect(runsFolder('vitest run tests/engineering', 'engine')).toBe(false);
+    expect(runsFolder('vitest run tests/repo', 'rep')).toBe(false);
+  });
+
   it('runs every folder of tests from the script it belongs to', () => {
     const files = readdirSync('tests', { recursive: true, encoding: 'utf8' });
     const folders = new Set(
@@ -122,7 +138,7 @@ describe('repository hygiene', () => {
     const script = (folder: string): string =>
       folder === 'build' ? 'test:build' : folder === 'live' ? 'test:live' : 'test';
     const leftOut = [...folders].filter(
-      (folder) => !manifest.scripts[script(folder)]?.includes(`tests/${folder}`),
+      (folder) => !runsFolder(manifest.scripts[script(folder)] ?? '', folder),
     );
     expect(leftOut).toEqual([]);
   });
