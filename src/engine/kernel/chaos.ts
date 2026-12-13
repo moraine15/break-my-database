@@ -18,7 +18,8 @@ const SECOND = 1_000_000;
  *
  * Made before the run starts, on a stream of its own, so it is the same whatever the run does and
  * whatever faults a visitor adds (decision 0008). A fault that cuts or crashes is followed by the
- * fault that undoes it, so the cluster always gets a chance to recover.
+ * fault that undoes it, so the cluster gets a chance to recover, except where that follow-up would
+ * fall at or past the run's end: then it is left out.
  */
 export function chaosSchedule(seed: Seed, servers: number, until: Micros): readonly Intervention[] {
   assert(Number.isInteger(servers) && servers >= 2, 'chaos needs two servers or more');

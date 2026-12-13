@@ -105,7 +105,7 @@ export interface ServerNow {
 }
 export type ClusterView = readonly ServerNow[];
 
-/** Plan 5 adds the linearizability checker's result. */
+/** The linearizability checker, still to come, adds its result here. */
 export interface Verdict {
   readonly violations: readonly Violation[];
 }
