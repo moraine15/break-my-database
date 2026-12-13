@@ -1,8 +1,11 @@
-// Measures how fast the kernel runs: whole runs of the chatter, start to end, on this machine.
+// Measures how fast the database runs: whole runs with chaos on, start to end, on this machine.
 // Run i uses seed i, so every machine measures the same runs, and the first run's fingerprint
 // shows that plain Node computed the same run as the tests did.
 import { parseArgs } from 'node:util';
-import { createChatter, runToEnd } from '../tests/support/chatter.ts';
+import { MAX_RUN_MICROS } from '../src/engine/kernel/sim.ts';
+import { micros } from '../src/engine/kernel/units.ts';
+import { createRun, ENGINE_VERSION } from '../src/engine/run.ts';
+import { ownArguments, wholeNumber } from './arguments.ts';
 
 const USAGE = 'usage: node tools/bench.ts [--runs <1 to 1000>]';
 const DEFAULT_RUNS = 20;
@@ -21,15 +24,10 @@ function runsAsked(args: string[]): number | undefined {
     return DEFAULT_RUNS;
   }
   // Said twice is not an answer.
-  const [runs] = given;
-  if (given.length !== 1 || runs === undefined || !/^[1-9][0-9]*$/.test(runs)) {
-    return undefined;
-  }
-  const count = Number(runs);
-  return count <= MAX_RUNS ? count : undefined;
+  return given.length === 1 ? wholeNumber(given[0], 1, MAX_RUNS) : undefined;
 }
 
-const runs = runsAsked(process.argv.slice(2));
+const runs = runsAsked(ownArguments(process.argv.slice(2)));
 if (runs === undefined) {
   console.error(USAGE);
   process.exitCode = 2;
@@ -37,18 +35,17 @@ if (runs === undefined) {
   let events = 0;
   let firstPrint = 0;
   const started = performance.now();
-  for (let run = 1; run <= runs; run += 1) {
-    const chatter = createChatter({
-      seed: { high: 0, low: run },
+  for (let seed = 1; seed <= runs; seed += 1) {
+    const run = createRun({
+      engineVersion: ENGINE_VERSION,
       chaos: true,
+      seed: { high: 0, low: seed },
       interventions: [],
-      servers: 5,
-      clients: 4,
     });
-    runToEnd(chatter);
-    events += chatter.sim.events();
-    if (run === 1) {
-      firstPrint = chatter.sim.fingerprint();
+    run.runUntil(micros(MAX_RUN_MICROS));
+    events += run.events();
+    if (seed === 1) {
+      firstPrint = run.fingerprint();
     }
   }
   const milliseconds = performance.now() - started;

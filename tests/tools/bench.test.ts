@@ -1,6 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { createChatter, runToEnd } from '../support/chatter.ts';
+import { MAX_RUN_MICROS } from '../../src/engine/kernel/sim.ts';
+import { micros } from '../../src/engine/kernel/units.ts';
+import { createRun, ENGINE_VERSION } from '../../src/engine/run.ts';
 
 // Runs the tool the way a person does: plain Node, no test runner in between.
 function bench(...args: string[]) {
@@ -14,22 +16,25 @@ describe('the benchmark command', { timeout: 60_000 }, () => {
     expect(status).toBe(0);
     const lines = stdout.trimEnd().split('\n');
     expect(lines).toHaveLength(3);
-    expect(lines[0]).toMatch(/^2 runs, 120000 events, \d+ ms$/);
+    expect(lines[0]).toMatch(/^2 runs, \d+ events, \d+ ms$/);
     expect(lines[1]).toMatch(/^[1-9]\d* events per second$/);
     expect(lines[2]).toMatch(/^first run [0-9a-f]{8}$/);
   });
 
   it('computes the same run under plain Node as under the test runner', () => {
-    const chatter = createChatter({
-      seed: { high: 0, low: 1 },
+    const run = createRun({
+      engineVersion: ENGINE_VERSION,
       chaos: true,
+      seed: { high: 0, low: 1 },
       interventions: [],
-      servers: 5,
-      clients: 4,
     });
-    runToEnd(chatter);
-    const print = chatter.sim.fingerprint().toString(16).padStart(8, '0');
+    run.runUntil(micros(MAX_RUN_MICROS));
+    const print = run.fingerprint().toString(16).padStart(8, '0');
     expect(bench('--runs', '1').stdout).toContain(`first run ${print}`);
+  });
+
+  it('takes its arguments after a -- as well', () => {
+    expect(bench('--', '--runs', '1').status).toBe(0);
   });
 
   it.each([
@@ -40,6 +45,8 @@ describe('the benchmark command', { timeout: 60_000 }, () => {
     { args: ['--runs'] },
     { args: ['--speed', '9'] },
     { args: ['extra'] },
+    { args: ['--runs', '1', '--runs', '2'] },
+    { args: ['--runs', '007'] },
   ])('answers $args with one line of usage and exit code 2', ({ args }) => {
     const { status, stdout, stderr } = bench(...args);
     expect(status).toBe(2);
