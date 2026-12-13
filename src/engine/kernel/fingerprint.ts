@@ -18,16 +18,14 @@ export function createFingerprint(): Fingerprint {
 
   return {
     add(word) {
-      assert(
-        Number.isInteger(word) && word >= 0 && word < WORD_LIMIT,
-        'a word is an unsigned 32-bit number',
-      );
-      let rest = word;
-      for (let byte = 0; byte < 4; byte += 1) {
-        // Math.imul gives a signed result; `>>> 0` brings it back to unsigned.
-        hash = Math.imul(hash ^ (rest & 0xff), PRIME) >>> 0;
-        rest >>>= 8;
-      }
+      // Only an unsigned 32-bit number comes back unchanged from `>>> 0`.
+      assert(word >>> 0 === word, 'a word is an unsigned 32-bit number');
+      // The four bytes, low first. Math.imul reads its arguments as 32 bits, so the signed
+      // results in between give the same bits; `>>> 0` makes the last one unsigned.
+      let next = Math.imul(hash ^ (word & 0xff), PRIME);
+      next = Math.imul(next ^ ((word >>> 8) & 0xff), PRIME);
+      next = Math.imul(next ^ ((word >>> 16) & 0xff), PRIME);
+      hash = Math.imul(next ^ (word >>> 24), PRIME) >>> 0;
     },
     value() {
       return hash;
