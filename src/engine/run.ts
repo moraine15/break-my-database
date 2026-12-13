@@ -12,6 +12,7 @@ import {
 import type { Client, ClientStepped } from './clients/client.ts';
 import { createHistory } from './clients/history.ts';
 import type { HistorySnapshot, Operation } from './clients/history.ts';
+import { chaosSchedule } from './kernel/chaos.ts';
 import { checkInterventions } from './kernel/faults.ts';
 import type { Fault, Intervention, InterventionsProblem } from './kernel/faults.ts';
 import { createFingerprint } from './kernel/fingerprint.ts';
@@ -39,7 +40,7 @@ export const CLIENTS = 4;
 export const HEARTBEAT = 50_000;
 export const ELECTION_MIN = 150_000;
 export const ELECTION_MAX = 300_000;
-/** Faults a run takes from outside: the rest of the kernel's 256 is kept for the chaos schedule. */
+/** Faults a run takes from outside: the rest of the kernel's 256 is MAX_CHAOS_FAULTS, for chaos. */
 export const MAX_OUTSIDE_FAULTS = 160;
 
 export interface RunDescription {
@@ -163,11 +164,39 @@ const CLIENT_TIMER = 0;
 
 const NO_POSITIONS: readonly Index[] = [];
 
+/**
+ * The schedule and the faults from outside as one list in time order, the schedule's first at an
+ * equal time. The schedule is in the queue from the start in a live run and in its replay alike,
+ * so a fault injected at the instant of a scheduled one comes after it in both (decision 0008).
+ * At most MAX_INTERVENTIONS turns.
+ */
+function withSchedule(
+  schedule: readonly Intervention[],
+  outside: readonly Intervention[],
+): Intervention[] {
+  const merged: Intervention[] = [];
+  let fromSchedule = 0;
+  let fromOutside = 0;
+  for (let turn = 0; turn < schedule.length + outside.length; turn += 1) {
+    const scheduled = schedule[fromSchedule];
+    const given = outside[fromOutside];
+    if (scheduled !== undefined && (given === undefined || scheduled.at <= given.at)) {
+      merged.push(scheduled);
+      fromSchedule += 1;
+    } else if (given !== undefined) {
+      merged.push(given);
+      fromOutside += 1;
+    }
+  }
+  return merged;
+}
+
 /** Asserts that `checkDescription` accepts the description: check one from outside first. */
 export function createRun(description: RunDescription): Run {
   const checked = checkDescription(description);
   assert(checked.ok, 'a run is made from a description that was checked');
   const { chaos, seed } = description;
+  const schedule = chaos ? chaosSchedule(seed, SERVERS, micros(MAX_RUN_MICROS)) : [];
 
   // One fingerprint, set back to its start for each message, so a digest makes no new object.
   const words = createFingerprint();
@@ -185,7 +214,7 @@ export function createRun(description: RunDescription): Run {
       }
       return words.value();
     },
-    interventions: description.interventions,
+    interventions: withSchedule(schedule, description.interventions),
   });
   const trace = createTrace();
   const history = createHistory();
@@ -195,7 +224,8 @@ export function createRun(description: RunDescription): Run {
   let servers: (Server | null)[] = Array.from({ length: SERVERS }, () => null);
   // By node id minus SERVERS.
   let clients: Client[] = [];
-  // The faults from outside, with their times, in the order they take effect.
+  // The faults from outside, with their times, in the order they take effect. The kernel also
+  // holds the schedule's; a description lists only these.
   let recorded: Intervention[] = description.interventions.slice();
   let nextPacket = 1;
   // The log positions of the writes a server acknowledged in the step being carried out. One
