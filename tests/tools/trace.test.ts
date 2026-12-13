@@ -55,6 +55,7 @@ describe('the trace command', { timeout: 60_000 }, () => {
     { args: ['--seed', '1', '--until', '0'] },
     { args: ['--seed', '1', '--until', '121'] },
     { args: ['--seed', '1', '--loud'] },
+    { args: ['--seed', '1', '--calm', '--calm'] },
   ])('answers $args with one line of usage and exit code 2', ({ args }) => {
     const { status, stdout, stderr } = trace(...args);
     expect(status).toBe(2);

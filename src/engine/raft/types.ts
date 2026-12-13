@@ -13,12 +13,12 @@ export type Index = number & { readonly unit: 'index' };
 // becomes a unit.
 
 export function term(value: number): Term {
-  assert(Number.isInteger(value) && value >= 0, 'a term is a whole number from 0');
+  assert(Number.isSafeInteger(value) && value >= 0, 'a term is a whole number from 0');
   return value as Term;
 }
 
 export function index(value: number): Index {
-  assert(Number.isInteger(value) && value >= 0, 'a log position is a whole number from 0');
+  assert(Number.isSafeInteger(value) && value >= 0, 'a log position is a whole number from 0');
   return value as Index;
 }
 

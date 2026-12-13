@@ -7,7 +7,7 @@ describe('raft units', () => {
     expect(term(value)).toBe(value);
   });
 
-  it.each([-1, 0.5, Number.NaN])('refuses a term of %f', (value) => {
+  it.each([-1, 0.5, Number.NaN, 2 ** 54])('refuses a term of %f', (value) => {
     expect(() => term(value)).toThrow('a term is a whole number from 0');
   });
 
@@ -15,7 +15,7 @@ describe('raft units', () => {
     expect(index(value)).toBe(value);
   });
 
-  it.each([-1, 0.5, Number.NaN])('refuses a log position of %f', (value) => {
+  it.each([-1, 0.5, Number.NaN, 2 ** 54])('refuses a log position of %f', (value) => {
     expect(() => index(value)).toThrow('a log position is a whole number from 0');
   });
 });

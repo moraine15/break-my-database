@@ -323,4 +323,11 @@ describe('the text of a fault', () => {
       'fault: partition n3 n5 | n1 n2 n4',
     );
   });
+
+  it('refuses to write a partition of a cluster of more than 16 servers', () => {
+    const fault: Fault = { kind: 'partition', side: [n(0)] };
+    expect(() => traceLine({ kind: 'fault', at: at(1), fault, applied: true }, 17)).toThrow(
+      'a cluster has 16 servers at most',
+    );
+  });
 });

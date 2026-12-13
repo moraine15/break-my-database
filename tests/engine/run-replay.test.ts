@@ -97,6 +97,22 @@ describe('replaying a run', { timeout: 60_000 }, () => {
     expect(replay.operations()).toEqual(live.operations());
   });
 
+  it('keeps its own copy of each fault from outside', () => {
+    const given = [n(0), n(1)];
+    const run = createRun({
+      ...calm(5),
+      interventions: [{ at: micros(1_000_000), fault: { kind: 'partition', side: given } }],
+    });
+    given.push(n(2));
+    const injected = [n(3)];
+    expect(run.inject({ kind: 'partition', side: injected }).ok).toBe(true);
+    injected.push(n(4));
+    expect(run.description().interventions).toEqual([
+      { at: 1, fault: { kind: 'partition', side: [n(3)] } },
+      { at: 1_000_000, fault: { kind: 'partition', side: [n(0), n(1)] } },
+    ]);
+  });
+
   it('goes back in time, twice, and ends where it would have', () => {
     const run = createRun(calm(5));
     steps(run, 4_000);

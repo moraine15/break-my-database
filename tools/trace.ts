@@ -20,25 +20,26 @@ interface Asked {
 
 /** The run the command line asks for, or undefined if it asks for anything else. */
 function runAsked(args: string[]): Asked | undefined {
-  let values: { seed?: string[]; calm?: boolean; until?: string[] };
+  let values: { seed?: string[]; calm?: boolean[]; until?: string[] };
   try {
     // An unknown option, a missing value or a stray word.
     ({ values } = parseArgs({
       args,
       options: {
         seed: { type: 'string', multiple: true },
-        calm: { type: 'boolean' },
+        calm: { type: 'boolean', multiple: true },
         until: { type: 'string', multiple: true },
       },
     }));
   } catch {
     return undefined;
   }
-  const { seed: seeds = [], calm = false, until: untils = [String(LAST_SECOND)] } = values;
-  // A seed is required, and said twice is not an answer.
-  if (seeds.length !== 1 || untils.length !== 1) {
+  const { seed: seeds = [], calm: calms = [], until: untils = [String(LAST_SECOND)] } = values;
+  // A seed is required, and anything said twice is not an answer.
+  if (seeds.length !== 1 || untils.length !== 1 || calms.length > 1) {
     return undefined;
   }
+  const calm = calms.length === 1;
   const seed = wholeNumber(seeds[0], 0, LAST_SEED);
   const until = wholeNumber(untils[0], 1, LAST_SECOND);
   return seed === undefined || until === undefined ? undefined : { seed, calm, until };

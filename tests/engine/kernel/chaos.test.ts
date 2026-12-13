@@ -106,6 +106,10 @@ describe('the schedule of faults', () => {
   });
 
   it('refuses a cluster of one', () => {
-    expect(() => chaosSchedule(seedOf(1), 1, UNTIL)).toThrow('two servers or more');
+    expect(() => chaosSchedule(seedOf(1), 1, UNTIL)).toThrow('chaos needs 2 to 16 servers');
+  });
+
+  it('refuses a cluster of more than 16', () => {
+    expect(() => chaosSchedule(seedOf(1), 17, UNTIL)).toThrow('chaos needs 2 to 16 servers');
   });
 });

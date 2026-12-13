@@ -2,7 +2,7 @@ import { assert } from '../assert.ts';
 import type { Fault, Intervention } from './faults.ts';
 import { createRng } from './rng.ts';
 import type { Seed } from './rng.ts';
-import { micros, nodeId } from './units.ts';
+import { MAX_NODES, micros, nodeId } from './units.ts';
 import type { Micros, NodeId } from './units.ts';
 
 /**
@@ -22,7 +22,10 @@ const SECOND = 1_000_000;
  * fall at or past the run's end: then it is left out.
  */
 export function chaosSchedule(seed: Seed, servers: number, until: Micros): readonly Intervention[] {
-  assert(Number.isInteger(servers) && servers >= 2, 'chaos needs two servers or more');
+  assert(
+    Number.isInteger(servers) && servers >= 2 && servers <= MAX_NODES,
+    'chaos needs 2 to 16 servers',
+  );
   const draws = createRng(seed, 'faults');
   const made: Intervention[] = [];
 

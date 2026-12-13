@@ -75,6 +75,18 @@ describe('the history', () => {
     }).toThrow('no such invocation');
   });
 
+  it('refuses a second invocation while a client still waits on its first', () => {
+    const history = createHistory();
+    history.invoked(at(10), n(5), 1, write);
+    expect(() => {
+      history.invoked(at(11), n(5), 2, read);
+    }).toThrow('a client has one invocation at a time');
+    history.invoked(at(12), n(6), 1, read);
+    history.completed(at(13), n(5), 1, written);
+    history.invoked(at(14), n(5), 2, read);
+    expect(history.operations()).toHaveLength(3);
+  });
+
   it('goes back to a snapshot, twice', () => {
     const history = createHistory();
     history.invoked(at(10), n(5), 1, write);

@@ -42,6 +42,7 @@ export interface HistorySnapshot {
 
 /** Every invocation and every result of a run, in the order they happened. */
 export interface History {
+  /** Throws 'a client has one invocation at a time' while that client's last one is still open. */
   invoked(at: Micros, client: NodeId, number: number, op: Op): void;
   /** Throws 'no such invocation' unless that client's invocation with that number is still open. */
   completed(at: Micros, client: NodeId, number: number, result: Result): void;
@@ -62,6 +63,7 @@ export function createHistory(): History {
 
   return {
     invoked(at, client, number, op) {
+      assert(open[client] === null, 'a client has one invocation at a time');
       events.push({ kind: 'invoked', at, client, number, op });
       open[client] = number;
     },

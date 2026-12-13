@@ -46,6 +46,10 @@ describe('raft elections', () => {
     expect(effects).toEqual([{ kind: 'set-timer', timer: 'election' }]);
   });
 
+  it('refuses a cluster of more than 16 servers, since a vote is one bit per server', () => {
+    expect(() => boot(n(0), 17, blankSaved())).toThrow('a cluster has 16 servers at most');
+  });
+
   it('makes each empty disk its own', () => {
     const a = blankSaved();
     const b = blankSaved();

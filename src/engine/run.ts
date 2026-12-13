@@ -191,12 +191,19 @@ function withSchedule(
   return merged;
 }
 
+/** A fault from outside as a copy, so a caller that changes its own object later changes nothing here. */
+function copied(fault: Fault): Fault {
+  return fault.kind === 'partition' ? { ...fault, side: fault.side.slice() } : { ...fault };
+}
+
 /** Asserts that `checkDescription` accepts the description: check one from outside first. */
 export function createRun(description: RunDescription): Run {
   const checked = checkDescription(description);
   assert(checked.ok, 'a run is made from a description that was checked');
   const { chaos, seed } = description;
   const schedule = chaos ? chaosSchedule(seed, SERVERS, micros(MAX_RUN_MICROS)) : [];
+  // At most MAX_OUTSIDE_FAULTS turns.
+  const outside = description.interventions.map(({ at, fault }) => ({ at, fault: copied(fault) }));
 
   // One fingerprint, set back to its start for each message, so a digest makes no new object.
   const words = createFingerprint();
@@ -209,12 +216,13 @@ export function createRun(description: RunDescription): Run {
     blankDisk: blankSaved(),
     digest(packet) {
       words.restore(blankWords);
+      // Six words at most.
       for (const word of messageWords(packet.message)) {
         words.add(word);
       }
       return words.value();
     },
-    interventions: withSchedule(schedule, description.interventions),
+    interventions: withSchedule(schedule, outside),
   });
   const trace = createTrace();
   const history = createHistory();
@@ -226,7 +234,7 @@ export function createRun(description: RunDescription): Run {
   let clients: Client[] = [];
   // The faults from outside, with their times, in the order they take effect. The kernel also
   // holds the schedule's; a description lists only these.
-  let recorded: Intervention[] = description.interventions.slice();
+  let recorded: Intervention[] = outside.slice();
   let nextPacket = 1;
   // The log positions of the writes a server acknowledged in the step being carried out. One
   // array for the whole run: the invariants read it and keep nothing of it.
@@ -260,6 +268,7 @@ export function createRun(description: RunDescription): Run {
 
   function check(node: NodeId, positions: readonly Index[]): void {
     const at = sim.now();
+    // One violation per rule at most: five turns.
     for (const { invariant, detail } of invariants.check(at, node, view, positions)) {
       trace.add({ kind: 'violation', at, invariant, detail });
     }
@@ -426,6 +435,7 @@ export function createRun(description: RunDescription): Run {
             timer: timer === ELECTION_TIMER ? 'election' : 'heartbeat',
           });
         } else {
+          assert(timer === CLIENT_TIMER, 'a client has one timer');
           settleClient(node, stepClient(clientAt(node), { kind: 'timer' }, sim.random('clients')));
         }
         return true;
@@ -477,7 +487,8 @@ export function createRun(description: RunDescription): Run {
       if (recorded.length >= MAX_OUTSIDE_FAULTS) {
         return { ok: false, reason: 'too many faults' };
       }
-      const injected = sim.inject(fault);
+      const own = copied(fault);
+      const injected = sim.inject(own);
       if (injected.ok) {
         // After every recorded fault whose time is not later: the order the kernel runs them in.
         // At most MAX_OUTSIDE_FAULTS turns.
@@ -485,7 +496,7 @@ export function createRun(description: RunDescription): Run {
         while (place > 0 && (recorded[place - 1]?.at ?? 0) > injected.at) {
           place -= 1;
         }
-        recorded.splice(place, 0, { at: injected.at, fault });
+        recorded.splice(place, 0, { at: injected.at, fault: own });
       }
       return injected;
     },

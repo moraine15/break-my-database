@@ -77,7 +77,10 @@ export interface Invariants {
     view: (node: NodeId) => ServerView,
     acknowledged: readonly Index[],
   ): readonly Violation[];
-  /** The first violation of each rule, in the order they happened: five at most. */
+  /**
+   * The first violation of each rule, in the order they happened: five at most. The list is the
+   * checker's own and `restore` replaces it, so copy it to keep it.
+   */
   violations(): readonly Violation[];
   snapshot(): InvariantsSnapshot;
   restore(snapshot: InvariantsSnapshot): void;

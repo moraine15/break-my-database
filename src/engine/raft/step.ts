@@ -1,5 +1,5 @@
 import { assert, unreachable } from '../assert.ts';
-import { nodeId } from '../kernel/units.ts';
+import { MAX_NODES, nodeId } from '../kernel/units.ts';
 import type { NodeId } from '../kernel/units.ts';
 import { applyRequest, blankMachine } from '../kv/sessions.ts';
 import { append, emptyLog, entriesFrom, entryAt, keepUpTo, lastIndex, termAt } from './log.ts';
@@ -25,6 +25,8 @@ export function boot(id: NodeId, servers: number, saved: Saved): Stepped {
     Number.isInteger(servers) && servers >= 1 && id < servers,
     'a server is one of the cluster',
   );
+  // A candidate's votes are one bit per server.
+  assert(servers <= MAX_NODES, 'a cluster has 16 servers at most');
   return {
     server: {
       id,
@@ -99,6 +101,7 @@ function quorum(server: Server): number {
 
 function hasQuorum(candidate: Server): boolean {
   let granted = 0;
+  // One turn per server: 16 at most.
   for (let peer = 0; peer < candidate.servers; peer += 1) {
     granted += (candidate.votes >>> peer) & 1;
   }
@@ -125,7 +128,7 @@ function onElectionTimer(server: Server, effects: Effect[]): Server {
   };
   timer(effects, 'set-timer', 'election');
   const last = lastIndex(server.log);
-  // The other servers, in ascending order: sends go out in that order.
+  // The other servers, in ascending order: sends go out in that order. 16 turns at most.
   for (let peer = 0; peer < server.servers; peer += 1) {
     if (peer !== server.id) {
       send(effects, nodeId(peer), {
@@ -258,7 +261,7 @@ function appendEntriesFor(leader: Server, peer: NodeId): PeerMessage {
 
 /** `append-entries` to every other server. */
 function replicate(leader: Server, effects: Effect[]): void {
-  // The other servers, in ascending order: sends go out in that order.
+  // The other servers, in ascending order: sends go out in that order. 16 turns at most.
   for (let peer = 0; peer < leader.servers; peer += 1) {
     if (peer !== leader.id) {
       send(effects, nodeId(peer), appendEntriesFor(leader, nodeId(peer)));
@@ -392,6 +395,7 @@ function applyUpTo(server: Server, upTo: Index, effects: Effect[]): Server {
     return server;
   }
   let machine = server.machine;
+  // One turn per newly committed entry: no more than the log holds.
   for (let at = server.commitIndex + 1; at <= upTo; at += 1) {
     const entry = entryAt(server.log, index(at));
     if (entry.command.kind === 'noop') {

@@ -1,7 +1,7 @@
-import { unreachable } from '../assert.ts';
+import { assert, unreachable } from '../assert.ts';
 import type { InvariantName } from '../check/invariants.ts';
 import type { Fault } from '../kernel/faults.ts';
-import { nodeId } from '../kernel/units.ts';
+import { MAX_NODES, nodeId } from '../kernel/units.ts';
 import type { Micros, NodeId } from '../kernel/units.ts';
 import type { Op, Result } from '../kv/store.ts';
 import type { Message } from '../raft/messages.ts';
@@ -21,7 +21,7 @@ function name(node: NodeId, servers: number): string {
   return node < servers ? `n${String(node + 1)}` : `c${String(node - servers + 1)}`;
 }
 
-function opWords(op: Op): string {
+function opText(op: Op): string {
   switch (op.kind) {
     case 'read':
       return `read ${op.key}`;
@@ -34,7 +34,7 @@ function opWords(op: Op): string {
   }
 }
 
-function resultWords(result: Result): string {
+function resultText(result: Result): string {
   switch (result.kind) {
     case 'read':
       return result.value === null ? 'nothing written yet' : String(result.value);
@@ -47,7 +47,7 @@ function resultWords(result: Result): string {
   }
 }
 
-function messageWords(message: Message, servers: number): string {
+function messageText(message: Message, servers: number): string {
   switch (message.kind) {
     case 'request-vote':
       return `request-vote term ${String(message.term)}, log ends at ${String(message.lastLogIndex)} in term ${String(message.lastLogTerm)}`;
@@ -63,9 +63,9 @@ function messageWords(message: Message, servers: number): string {
         ? `append-result term ${String(message.term)} matches to ${String(message.index)}`
         : `append-result term ${String(message.term)} refused, log ends at ${String(message.index)}`;
     case 'request':
-      return `request ${String(message.number)}: ${opWords(message.op)}`;
+      return `request ${String(message.number)}: ${opText(message.op)}`;
     case 'result':
-      return `result ${String(message.number)}: ${resultWords(message.result)}`;
+      return `result ${String(message.number)}: ${resultText(message.result)}`;
     case 'not-leader':
       return message.leader === null
         ? 'not the leader'
@@ -92,7 +92,8 @@ function faultWords(fault: Fault, servers: number): string {
     case 'partition': {
       // The other side is whoever the given side leaves out.
       const rest: NodeId[] = [];
-      // A run has 16 servers at most.
+      assert(servers <= MAX_NODES, 'a cluster has 16 servers at most');
+      // One turn per server: 16 at most.
       for (let node = 0; node < servers; node += 1) {
         const id = nodeId(node);
         if (!fault.side.includes(id)) {
@@ -145,12 +146,28 @@ function describe(event: TraceEvent, servers: number): string {
       // -> sent, -x refused at the send, => arrived, =x lost on the way.
       const arrow = { sent: '->', dropped: '-x', delivered: '=>', lost: '=x' }[event.kind];
       const route = `${name(event.from, servers)} ${arrow} ${name(event.to, servers)}`;
-      const text = `#${String(event.id)} ${messageWords(event.message, servers)}`;
+      const text = `#${String(event.id)} ${messageText(event.message, servers)}`;
       if (event.kind === 'dropped') {
-        return `${route}  ${text} (${event.why === 'chaos' ? 'chaos' : 'link cut'})`;
+        const { why } = event;
+        switch (why) {
+          case 'chaos':
+            return `${route}  ${text} (chaos)`;
+          case 'link-cut':
+            return `${route}  ${text} (link cut)`;
+          default:
+            return unreachable(why);
+        }
       }
       if (event.kind === 'lost') {
-        return `${route}  ${text} (${event.why === 'server-down' ? 'server down' : 'link cut'})`;
+        const { why } = event;
+        switch (why) {
+          case 'server-down':
+            return `${route}  ${text} (server down)`;
+          case 'link-cut':
+            return `${route}  ${text} (link cut)`;
+          default:
+            return unreachable(why);
+        }
       }
       return `${route}  ${text}`;
     }
@@ -171,9 +188,9 @@ function describe(event: TraceEvent, servers: number): string {
     case 'fault':
       return `fault: ${faultWords(event.fault, servers)}${event.applied ? '' : ' (not applied)'}`;
     case 'invoked':
-      return `${name(event.client, servers)} asks ${String(event.number)}: ${opWords(event.op)}`;
+      return `${name(event.client, servers)} asks ${String(event.number)}: ${opText(event.op)}`;
     case 'completed':
-      return `${name(event.client, servers)} hears ${String(event.number)}: ${resultWords(event.result)}`;
+      return `${name(event.client, servers)} hears ${String(event.number)}: ${resultText(event.result)}`;
     case 'violation':
       return `VIOLATION ${invariantWords(event.invariant)}: ${event.detail}`;
     default:

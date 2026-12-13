@@ -46,8 +46,18 @@ function seedsAsked(args: string[]): Asked | undefined {
   return { seeds: count, from: first };
 }
 
-/** The run of one seed to its end, or the line that says what went wrong in it. */
-function runSeed(seed: number): { readonly run: Run } | { readonly found: string } {
+/** The line that says which rule a run broke first, if it broke one. */
+function brokenRule(name: string, run: Run): string | undefined {
+  const [violation] = run.verdict().violations;
+  if (violation === undefined) {
+    return undefined;
+  }
+  const rule = invariantWords(violation.invariant);
+  return `${name} broke a rule at ${seconds(violation.at)} s: ${rule}: ${violation.detail}`;
+}
+
+/** The run of one seed to its end, or the lines that say what went wrong in it. */
+function runSeed(seed: number): { readonly run: Run } | { readonly found: readonly string[] } {
   const name = `seed ${String(seed)}`;
   let run: Run | undefined;
   try {
@@ -60,17 +70,14 @@ function runSeed(seed: number): { readonly run: Run } | { readonly found: string
     run.runUntil(micros(MAX_RUN_MICROS));
   } catch (error) {
     // The engine never catches: an impossible state stops the run, and that is a finding too.
+    // A rule the run broke before it stopped is reported first: it is what went wrong first.
     const message = error instanceof Error ? error.message : String(error);
-    return { found: `${name} stopped after ${String(run?.events() ?? 0)} events: ${message}` };
+    const stopped = `${name} stopped after ${String(run?.events() ?? 0)} events: ${message}`;
+    const broken = run === undefined ? undefined : brokenRule(name, run);
+    return { found: broken === undefined ? [stopped] : [broken, stopped] };
   }
-  const [violation] = run.verdict().violations;
-  if (violation !== undefined) {
-    const rule = invariantWords(violation.invariant);
-    return {
-      found: `${name} broke a rule at ${seconds(violation.at)} s: ${rule}: ${violation.detail}`,
-    };
-  }
-  return { run };
+  const broken = brokenRule(name, run);
+  return broken === undefined ? { run } : { found: [broken] };
 }
 
 function fuzz({ seeds, from }: Asked): void {
@@ -79,7 +86,9 @@ function fuzz({ seeds, from }: Asked): void {
   for (let seed = from; seed < from + seeds; seed += 1) {
     const outcome = runSeed(seed);
     if ('found' in outcome) {
-      console.log(outcome.found);
+      for (const line of outcome.found) {
+        console.log(line);
+      }
       console.log(`see it with: node tools/trace.ts --seed ${String(seed)}`);
       process.exitCode = 1;
       return;
