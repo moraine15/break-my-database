@@ -134,16 +134,18 @@ describe('a simulated client', () => {
       { kind: 'set-timer', wait: 'think' },
     ]);
 
-    // A swap of x from 21 to 37 that succeeds, then one of y from 54 to 70 that does not.
+    // A swap of x from 21 to 37 that succeeds, then one of x from 37 to 53 that does not, each
+    // answered by a server other than the one it guessed.
     const wrote = run(waitingOnWrite(), [result(1, { kind: 'written' }, n(3))]);
     expect(wrote.client.seen.x).toBe(21);
+    expect(wrote.client.guess).toBe(n(3));
     const swapped = run(
       wrote,
       [timer, draws(8, 0)],
-      [result(2, { kind: 'cas', swapped: true }, n(3))],
+      [result(2, { kind: 'cas', swapped: true }, n(1))],
     );
     expect(swapped.client.seen.x).toBe(37);
-    expect(swapped.client.guess).toBe(n(3));
+    expect(swapped.client.guess).toBe(n(1));
     expect(swapped.effects).toEqual([
       { kind: 'completed', number: 2, result: { kind: 'cas', swapped: true } },
       { kind: 'set-timer', wait: 'think' },
@@ -151,9 +153,10 @@ describe('a simulated client', () => {
     const refused = run(
       swapped,
       [timer, draws(8, 0)],
-      [result(3, { kind: 'cas', swapped: false }, n(3))],
+      [result(3, { kind: 'cas', swapped: false }, n(2))],
     );
     expect(refused.client.seen.x).toBe(37);
+    expect(refused.client.guess).toBe(n(2));
     expect(refused.effects).toEqual([
       { kind: 'completed', number: 3, result: { kind: 'cas', swapped: false } },
       { kind: 'set-timer', wait: 'think' },

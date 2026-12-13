@@ -198,6 +198,8 @@ describe('the invariants', () => {
     // The candidate's last vote of term 5 arrived after term 6 had committed position 2.
     const late = append(keepUpTo(log, index(1)), noop(5));
     expect(touch(n(2), leader(5, late, 0))).toEqual([]);
+    // Rule 4(b) asks only leaders of a later term: term 5 need not hold what term 6 commits.
+    expect(touch(n(0), leader(6, append(log, noop(6)), 3))).toEqual([]);
     expect(invariants.violations()).toEqual([]);
   });
 

@@ -21,7 +21,7 @@ describe('raft units', () => {
 });
 
 describe('raft types file', () => {
-  it('imports the log and the messages as types only, so no three files load in a circle', () => {
+  it('imports the log and the messages as types only, so the three files do not load each other in a circle', () => {
     const source = readFileSync('src/engine/raft/types.ts', 'utf8');
     const imports = source.match(/^import[^;]*;/gm) ?? [];
     const ofSiblings = imports.filter((line) => /'\.\/(log|messages)\.ts'/.test(line));

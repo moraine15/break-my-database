@@ -4,7 +4,7 @@ import type { Fault } from '../../src/engine/kernel/faults.ts';
 import { MAX_RUN_MICROS } from '../../src/engine/kernel/sim.ts';
 import { micros } from '../../src/engine/kernel/units.ts';
 import { traceLine } from '../../src/engine/record/print.ts';
-import { createRun, ENGINE_VERSION, SERVERS } from '../../src/engine/run.ts';
+import { checkDescription, createRun, ENGINE_VERSION, SERVERS } from '../../src/engine/run.ts';
 import type { Run, RunDescription } from '../../src/engine/run.ts';
 import { n } from './kernel/world.ts';
 
@@ -118,9 +118,11 @@ describe('a run with chaos on', { timeout: 60_000 }, () => {
     }
     toEnd(live);
     expect(live.description().interventions).toHaveLength(6);
+    expect(checkDescription(live.description()).ok).toBe(true);
     const replay = finish(live.description());
     expect(replay.fingerprint()).toBe(live.fingerprint());
     expect(lines(replay)).toEqual(lines(live));
+    expect(replay.operations()).toEqual(live.operations());
   });
 
   it('still gives the runs it gave when this was written', () => {

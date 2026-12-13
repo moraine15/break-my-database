@@ -10,16 +10,20 @@ import { n } from '../kernel/world.ts';
 import { createCluster, diskOf, e, lead, sends, wireAt } from './cluster.ts';
 import type { Cluster } from './cluster.ts';
 
-// Every effect list a step gives in this file, for the last test.
-const seen: (readonly Effect[])[] = [];
+/** Figure 2: what a step saves is on disk before anything else it asks for. */
+const saveComesFirst = (effects: readonly Effect[]): boolean =>
+  effects.findIndex((effect) => effect.kind === 'save') <= 0;
 
+// Every step in this file is held to it, whatever the test looks at.
 function cluster(servers: number): Cluster {
-  return createCluster(servers, (effects) => seen.push(effects));
+  return createCluster(servers, (effects) => {
+    expect(saveComesFirst(effects)).toBe(true);
+  });
 }
 
 function stepped(server: Server, input: Input): Stepped {
   const result = step(server, input);
-  seen.push(result.effects);
+  expect(saveComesFirst(result.effects)).toBe(true);
   return result;
 }
 
@@ -234,7 +238,7 @@ describe('raft log replication', () => {
     ]);
   });
 
-  it('never moves a follower next index below what it matched', () => {
+  it("never moves a follower's next index below what it matched", () => {
     const leader = leaderOf(
       1,
       Array<number>(12).fill(1),
@@ -339,9 +343,18 @@ describe('raft log replication', () => {
   });
 
   it('stores safely before it answers', () => {
-    expect(seen.length).toBeGreaterThan(50);
-    expect(
-      seen.filter((effects) => effects.findIndex((effect) => effect.kind === 'save') > 0),
-    ).toEqual([]);
+    const seen: (readonly Effect[])[] = [];
+    const led = createCluster(5, (effects) => seen.push(effects));
+    lead(led, n(0));
+    led.request(n(0), n(5), 1, writeX(21));
+    led.request(n(0), n(6), 1, cas);
+    led.settle();
+    expect(seen.filter((effects) => !saveComesFirst(effects))).toEqual([]);
+    // Followers saved what they appended and then answered in the same step.
+    const savedAndAnswered = seen.filter(
+      (effects) => effects[0]?.kind === 'save' && effects.some((effect) => effect.kind === 'send'),
+    );
+    expect(savedAndAnswered.length).toBeGreaterThanOrEqual(4);
+    expect(led.replies.length).toBe(2);
   });
 });
