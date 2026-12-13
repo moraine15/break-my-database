@@ -94,6 +94,18 @@ function send(effects: Effect[], to: NodeId, message: PeerMessage): void {
   effects.push({ kind: 'send', to, message });
 }
 
+/** The other servers, in ascending order: sends go out in that order. */
+function others(server: Server): NodeId[] {
+  const ids: NodeId[] = [];
+  // One turn per server: 16 at most.
+  for (let peer = 0; peer < server.servers; peer += 1) {
+    if (peer !== server.id) {
+      ids.push(nodeId(peer));
+    }
+  }
+  return ids;
+}
+
 /** More than half of the servers. */
 function quorum(server: Server): number {
   return (server.servers - (server.servers % 2)) / 2 + 1;
@@ -128,16 +140,13 @@ function onElectionTimer(server: Server, effects: Effect[]): Server {
   };
   timer(effects, 'set-timer', 'election');
   const last = lastIndex(server.log);
-  // The other servers, in ascending order: sends go out in that order. 16 turns at most.
-  for (let peer = 0; peer < server.servers; peer += 1) {
-    if (peer !== server.id) {
-      send(effects, nodeId(peer), {
-        kind: 'request-vote',
-        term: candidate.term,
-        lastLogIndex: last,
-        lastLogTerm: termAt(server.log, last),
-      });
-    }
+  for (const peer of others(server)) {
+    send(effects, peer, {
+      kind: 'request-vote',
+      term: candidate.term,
+      lastLogIndex: last,
+      lastLogTerm: termAt(server.log, last),
+    });
   }
   return hasQuorum(candidate) ? becomeLeader(candidate, effects) : candidate;
 }
@@ -261,11 +270,8 @@ function appendEntriesFor(leader: Server, peer: NodeId): PeerMessage {
 
 /** `append-entries` to every other server. */
 function replicate(leader: Server, effects: Effect[]): void {
-  // The other servers, in ascending order: sends go out in that order. 16 turns at most.
-  for (let peer = 0; peer < leader.servers; peer += 1) {
-    if (peer !== leader.id) {
-      send(effects, nodeId(peer), appendEntriesFor(leader, nodeId(peer)));
-    }
+  for (const peer of others(leader)) {
+    send(effects, peer, appendEntriesFor(leader, peer));
   }
 }
 
@@ -333,22 +339,16 @@ function onAppendResult(
   if (server.role !== 'leader' || message.term !== server.term) {
     return server;
   }
+  const matchIndex = server.matchIndex.slice();
+  const nextIndex = server.nextIndex.slice();
   const matched = slot(server.matchIndex, from);
   if (message.success) {
     // A late answer can report less than an earlier one did: a match index never goes down.
     const now = index(Math.max(matched, message.index));
-    if (now === matched && slot(server.nextIndex, from) === now + 1) {
-      // Most answers are to a heartbeat and move nothing. The last change to the match indexes
-      // was followed by `commit`, so there is nothing new to commit either.
-      return server;
-    }
-    const matchIndex = server.matchIndex.slice();
-    const nextIndex = server.nextIndex.slice();
     matchIndex[from] = now;
     nextIndex[from] = index(now + 1);
     return commit({ ...server, matchIndex, nextIndex }, effects);
   }
-  const nextIndex = server.nextIndex.slice();
   // The follower said where its log ends: try from there, one step back at least, but never
   // below what it is known to hold.
   const next = slot(server.nextIndex, from);
@@ -361,21 +361,11 @@ function onAppendResult(
 /** A leader commits the highest position a quorum holds, if the entry there is of its term. */
 function commit(leader: Server, effects: Effect[]): Server {
   const own = lastIndex(leader.log);
-  const reached = (peer: number): Index =>
-    peer === leader.id ? own : slot(leader.matchIndex, nodeId(peer));
-  // The highest position a quorum has reached: the highest that at least a quorum of servers
-  // have reached or passed. servers x servers turns.
-  let highest = index(0);
-  for (let peer = 0; peer < leader.servers; peer += 1) {
-    const position = reached(peer);
-    let holders = 0;
-    for (let other = 0; other < leader.servers; other += 1) {
-      holders += reached(other) >= position ? 1 : 0;
-    }
-    if (position > highest && holders >= quorum(leader)) {
-      highest = position;
-    }
-  }
+  const reached = leader.matchIndex
+    .map((matched, peer) => (peer === leader.id ? own : matched))
+    .sort((a, b) => b - a);
+  const highest = reached[quorum(leader) - 1];
+  assert(highest !== undefined, 'a leader keeps an index for every server');
   // 5.4.2: an entry of an earlier term is never committed by counting copies of it. It commits
   // with the first entry of the leader's own term above it.
   if (highest <= leader.commitIndex || termAt(leader.log, highest) !== leader.term) {
