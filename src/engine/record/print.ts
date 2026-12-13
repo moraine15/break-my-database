@@ -118,7 +118,8 @@ function faultWords(fault: Fault, servers: number): string {
   }
 }
 
-function invariantWords(invariant: InvariantName): string {
+/** A rule's name in words: "one leader per term" for one-leader-per-term. */
+export function invariantWords(invariant: InvariantName): string {
   switch (invariant) {
     case 'one-leader-per-term':
       return 'one leader per term';

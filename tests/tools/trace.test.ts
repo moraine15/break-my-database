@@ -1,0 +1,66 @@
+import { spawnSync } from 'node:child_process';
+import { describe, expect, it } from 'vitest';
+import { MAX_RUN_MICROS } from '../../src/engine/kernel/sim.ts';
+import { micros } from '../../src/engine/kernel/units.ts';
+import { createRun, ENGINE_VERSION } from '../../src/engine/run.ts';
+
+// Runs the tool the way a person does: plain Node, no test runner in between. A whole run prints
+// far more than the default megabyte a spawned process may write.
+function trace(...args: string[]) {
+  return spawnSync(process.execPath, ['tools/trace.ts', ...args], {
+    encoding: 'utf8',
+    maxBuffer: 512 * 1024 * 1024,
+  });
+}
+
+const lastLine = (stdout: string): string => stdout.trimEnd().split('\n').at(-1) ?? '';
+
+describe('the trace command', { timeout: 60_000 }, () => {
+  it('prints a run as lines of text', () => {
+    const { status, stdout, stderr } = trace('--seed', '1', '--calm', '--until', '1');
+    expect(stderr).toBe('');
+    expect(status).toBe(0);
+    const lines = stdout.trimEnd().split('\n');
+    expect(lines[0]).toBe('  0.000000  n1 is a follower in term 0');
+    expect(lines.some((line) => line.endsWith('is the leader of term 1'))).toBe(true);
+    const events = lines.slice(0, -1);
+    expect(events.filter((line) => !/^ *\d+\.\d{6}$/.test(line.slice(0, 10)))).toEqual([]);
+    expect(lines.at(-1)).toMatch(/^\d+ events to \d+\.\d{6} s, fingerprint [0-9a-f]{8}$/);
+  });
+
+  it('prints the same run as the test runner computes', () => {
+    const run = createRun({
+      engineVersion: ENGINE_VERSION,
+      chaos: false,
+      seed: { high: 0, low: 1 },
+      interventions: [],
+    });
+    run.runUntil(micros(MAX_RUN_MICROS));
+    const print = run.fingerprint().toString(16).padStart(8, '0');
+    expect(lastLine(trace('--seed', '1', '--calm').stdout)).toMatch(
+      new RegExp(`, fingerprint ${print}$`),
+    );
+  });
+
+  it('runs with chaos unless told to be calm', () => {
+    const { stdout } = trace('--seed', '1', '--until', '30');
+    expect(stdout).toContain('fault: ');
+  });
+
+  it.each([
+    { args: [] },
+    { args: ['--seed'] },
+    { args: ['--seed', 'x'] },
+    { args: ['--seed', '4294967296'] },
+    { args: ['--seed', '1', '--until', '0'] },
+    { args: ['--seed', '1', '--until', '121'] },
+    { args: ['--seed', '1', '--loud'] },
+  ])('answers $args with one line of usage and exit code 2', ({ args }) => {
+    const { status, stdout, stderr } = trace(...args);
+    expect(status).toBe(2);
+    expect(stdout).toBe('');
+    expect(stderr).toBe(
+      'usage: node tools/trace.ts --seed <0 to 4294967295> [--calm] [--until <1 to 120>]\n',
+    );
+  });
+});
