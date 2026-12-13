@@ -151,7 +151,7 @@ const engineFiles = readdirSync('src/engine', { recursive: true, withFileTypes: 
 
 // The type-aware linter and the compiler each build a TypeScript program,
 // which takes several seconds from cold.
-describe('engine purity fence', { timeout: 60_000 }, () => {
+describe('engine purity fence', { timeout: 120_000 }, () => {
   it('reports everything the engine may not use', async () => {
     expect(await unreported(forbidden, `${fixtures}/allowed.ts`)).toEqual([]);
   });
