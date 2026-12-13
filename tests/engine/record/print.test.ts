@@ -117,10 +117,26 @@ describe('a line of the trace', () => {
           leaderCommit: index(4),
         },
         why: 'server-down',
+        held: false,
       }),
     ).toBe(
       '  9.800120  n3 =x n5  #88 append-entries term 2, after 4 in term 2, 1 entry, commit 4 (server down)',
     );
+  });
+
+  it('shows a message held by a pause and then lost to a crash', () => {
+    expect(
+      line({
+        kind: 'lost',
+        at: at(1_500_001),
+        id: 90,
+        from: n(1),
+        to: n(0),
+        message: { kind: 'vote', term: term(4), granted: true },
+        why: 'server-down',
+        held: true,
+      }),
+    ).toBe('  1.500001  n2 =x n1  #90 vote term 4 granted (server down, held since a pause)');
   });
 
   it('shows a message lost on a link that was cut in flight', () => {
@@ -133,6 +149,7 @@ describe('a line of the trace', () => {
         to: n(1),
         message: requestVote,
         why: 'link-cut',
+        held: false,
       }),
     ).toBe('  0.001000  n1 =x n2  #3 request-vote term 1, log ends at 0 in term 0 (link cut)');
   });

@@ -42,6 +42,7 @@ describe('faults in the simulation loop', () => {
       to: 1,
       message: 7,
       why: 'link-cut',
+      held: false,
     });
     expect(sim.send(n(0), n(1), 8)).toEqual(linkCut);
     expect(sim.send(n(1), n(0), 9)).toEqual(linkCut);
@@ -102,6 +103,7 @@ describe('faults in the simulation loop', () => {
       to: 0,
       message: 7,
       why: 'server-down',
+      held: false,
     });
     expect(sim.step()).toBeUndefined();
   });
@@ -228,6 +230,7 @@ describe('faults in the simulation loop', () => {
       to: 0,
       message: 7,
       why: 'server-down',
+      held: false,
     });
   });
 
@@ -248,6 +251,7 @@ describe('faults in the simulation loop', () => {
       to: 0,
       message: 7,
       why: 'server-down',
+      held: true,
     });
   });
 

@@ -422,8 +422,9 @@ export function createRun(description: RunDescription): Run {
         return true;
       }
       case 'lost': {
-        const { at, from, to, message: packet, why } = occurrence;
-        trace.add({ kind: 'lost', at, id: packet.id, from, to, message: packet.message, why });
+        const { at, from, to, message: packet, why, held } = occurrence;
+        const { id, message } = packet;
+        trace.add({ kind: 'lost', at, id, from, to, message, why, held });
         return true;
       }
       case 'timer': {

@@ -41,6 +41,8 @@ export type TraceEvent =
       readonly to: NodeId;
       readonly message: Message;
       readonly why: 'link-cut' | 'server-down';
+      /** It had been held at a paused server: see the kernel's `lost` occurrence. */
+      readonly held: boolean;
     }
   | {
       readonly kind: 'role';

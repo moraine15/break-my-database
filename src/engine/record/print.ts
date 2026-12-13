@@ -162,7 +162,8 @@ function describe(event: TraceEvent, servers: number): string {
         const { why } = event;
         switch (why) {
           case 'server-down':
-            return `${route}  ${text} (server down)`;
+            // A held message is lost when the pause ends, which may be long after the crash.
+            return `${route}  ${text} (server down${event.held ? ', held since a pause' : ''})`;
           case 'link-cut':
             return `${route}  ${text} (link cut)`;
           default:

@@ -71,6 +71,11 @@ export type Occurrence<M> =
       readonly to: NodeId;
       readonly message: M;
       readonly why: 'link-cut' | 'server-down';
+      /**
+       * It had reached a paused server and was held there, so it is lost at the end of the pause,
+       * which can be long after the crash that lost it. Only a crash loses a held message.
+       */
+      readonly held: boolean;
     }
   | { readonly kind: 'timer'; readonly at: Micros; readonly node: NodeId; readonly timer: number }
   | {
@@ -274,6 +279,7 @@ export function createSim<M, S>(config: SimConfig<M, S>): Sim<M, S> {
     to: NodeId,
     message: M,
     why: 'link-cut' | 'server-down',
+    held: boolean,
   ): Occurrence<M> {
     now = at;
     events += 1;
@@ -282,8 +288,9 @@ export function createSim<M, S>(config: SimConfig<M, S>): Sim<M, S> {
     print.add(from);
     print.add(to);
     print.add(digest(message));
+    // Whether it was held is not added: it follows from the events before it.
     print.add(why === 'link-cut' ? 0 : 1);
-    return { kind: 'lost', at, from, to, message, why };
+    return { kind: 'lost', at, from, to, message, why, held };
   }
 
   // The new rate holds from now on. Each pending timer gets a new entry for the same reading of the
@@ -416,10 +423,10 @@ export function createSim<M, S>(config: SimConfig<M, S>): Sim<M, S> {
           case 'delivery': {
             const { from, to, message, held } = item;
             if (!isUp(to) || (held && item.life !== lifeOf(to))) {
-              return lose(at, from, to, message, 'server-down');
+              return lose(at, from, to, message, 'server-down', held);
             }
             if (!held && !network.connected(from, to)) {
-              return lose(at, from, to, message, 'link-cut');
+              return lose(at, from, to, message, 'link-cut', false);
             }
             if (paused(to, at)) {
               // Holding is not an event, so the time stays where it was.
