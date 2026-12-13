@@ -93,10 +93,16 @@ describe('the schedule of faults', () => {
   });
 
   it('ends early for a short run', () => {
-    const schedule = chaosSchedule(seedOf(1), 5, micros(3 * SECOND));
-    for (const { at } of schedule) {
-      expect(at).toBeLessThan(3 * SECOND);
-    }
+    // Seed 0-16 crashes a server at 1.56 s and restarts it at 9.05 s: past the end of this run.
+    const schedule = chaosSchedule(seedOf(16), 5, micros(3 * SECOND));
+    expect(schedule.length).toBeGreaterThan(0);
+    expect(schedule.filter(({ at }) => at >= 3 * SECOND)).toEqual([]);
+    const crashed = schedule.flatMap(({ fault }) => (fault.kind === 'crash' ? [fault.node] : []));
+    expect(crashed).toHaveLength(1);
+    const restarted = (list: readonly Intervention[]): boolean =>
+      list.some(({ fault }) => fault.kind === 'restart' && fault.node === crashed[0]);
+    expect(restarted(chaosSchedule(seedOf(16), 5, UNTIL))).toBe(true);
+    expect(restarted(schedule)).toBe(false);
   });
 
   it('refuses a cluster of one', () => {
