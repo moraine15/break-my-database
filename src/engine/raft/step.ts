@@ -337,7 +337,8 @@ function onAppendEntries(
   for (const [offset, entry] of message.entries.entries()) {
     const at = index(prev + 1 + offset);
     if (at <= lastIndex(log)) {
-      if (termAt(log, at) === entry.term) {
+      // Planted bug "keep-the-wrong-tail" breaks 5.3: it keeps its own entry of another term too.
+      if (termAt(log, at) === entry.term || follower.bug === 'keep-the-wrong-tail') {
         continue;
       }
       log = keepUpTo(log, index(at - 1));
