@@ -1,0 +1,21 @@
+---
+// One block of the Lab screen: a heading that names it, anything that belongs beside the heading
+// (the trace's key), and the block's content. Its place on the screen's grid is `area`.
+
+interface Props {
+  /** The heading's id: tables and lists in the block take their name from it. */
+  id: string;
+  title: string;
+  area: 'trace' | 'cluster' | 'faults' | 'verdict' | 'events' | 'bug';
+}
+
+const { id, title, area } = Astro.props;
+---
+
+<section class={`panel panel--${area}`} aria-labelledby={id}>
+  <div class="panel-head">
+    <h2 id={id}>{title}</h2>
+    <slot name="head" />
+  </div>
+  <slot />
+</section>

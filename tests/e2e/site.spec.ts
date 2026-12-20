@@ -213,6 +213,73 @@ test.describe('the first screen', () => {
   }
 });
 
+test.describe('the Lab', () => {
+  test('holds the run, its finding and its panels with scripts turned off', async ({ browser }) => {
+    const run = recordedRun();
+    const called = (node: number) => `n${String(node + 1)}`;
+    const context = await browser.newContext({ javaScriptEnabled: false });
+    const page = await context.newPage();
+    await page.goto('/lab');
+
+    await expect(page.locator('h1')).toHaveCount(1);
+    await expect(page.getByText('No rule broken so far', { exact: true })).toBeVisible();
+    // The one finding names who led, the cut and who took over.
+    const finding = page.locator('.lab-finding');
+    await expect(finding).toContainText(`${called(run.oldLeader)} led term 1.`);
+    await expect(finding).toContainText('At 2.000001 s it was cut off');
+    await expect(finding).toContainText(`${called(run.newLeader)} won term 2`);
+
+    const trace = page.getByRole('img', { name: /^The trace of run/ });
+    await expect(trace).toHaveCount(1);
+    await expect(trace).toHaveAccessibleDescription(new RegExp(`^${called(run.oldLeader)} led`));
+
+    const cluster = page.getByRole('table', { name: 'Cluster now' });
+    await expect(cluster.locator('tbody tr')).toHaveCount(5);
+    const roles = await cluster.locator('tbody tr td:nth-child(2)').allTextContents();
+    expect(roles.filter((role) => role.trim() === 'leader')).toHaveLength(1);
+
+    await expect(page.getByRole('list', { name: 'Faults' }).getByRole('listitem')).toHaveCount(2);
+    const verdict = page.getByRole('list', { name: 'Verdict' }).getByRole('listitem');
+    await expect(verdict).toHaveCount(5);
+    for (const rule of await verdict.allTextContents()) {
+      expect(rule.trim()).toMatch(/held$/);
+    }
+    await expect(page.getByRole('table', { name: 'Events' }).locator('tbody tr')).toHaveCount(12);
+    await expect(page.getByRole('heading', { name: 'Planted bug' })).toBeVisible();
+
+    // A still screen: no control that does nothing.
+    await expect(page.locator('button')).toHaveCount(0);
+    await context.close();
+  });
+
+  for (const width of [320, 1440]) {
+    test(`fits ${String(width)} pixels with no sideways scroll`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto('/lab');
+      await page.evaluate(() => document.fonts.ready);
+      const scroll = await page.evaluate(() => ({
+        page: document.documentElement.scrollWidth,
+        view: document.documentElement.clientWidth,
+      }));
+      expect(scroll.page).toBeLessThanOrEqual(scroll.view);
+    });
+  }
+
+  test('has no detectable accessibility problem on a phone, where the trace runs downward', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      bypassCSP: true,
+      viewport: { width: 390, height: 844 },
+    });
+    const page = await context.newPage();
+    await page.goto('/lab');
+    await expect(page.getByRole('img', { name: /^The trace of run/ })).toHaveCount(1);
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    await context.close();
+  });
+});
+
 test('keyboard focus shows a ring that stands out from the page', async ({ page }) => {
   await page.goto('/');
   await page.keyboard.press('Tab');

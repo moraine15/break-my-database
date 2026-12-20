@@ -10,6 +10,7 @@ describe('every built page', () => {
       '404.html',
       'colophon.html',
       'index.html',
+      'lab.html',
     ]);
   });
 

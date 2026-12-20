@@ -13,9 +13,16 @@ interface Props {
   summary: string;
   /** Time runs downward instead of to the right: for a narrow screen. */
   tall?: boolean;
+  /** How long the time axis is, in pixels at the picture's natural size. */
+  length?: number;
+  /**
+   * Names each stretch as leader where it starts. Without the names, a key beside the picture
+   * has to say that a heavy lane is a leader.
+   */
+  roles?: boolean;
 }
 
-const { picture, title, summary, tall = false } = Astro.props;
+const { picture, title, summary, tall = false, length, roles = true } = Astro.props;
 const { from, to, lanes, lines, bars, marks } = picture;
 const servers = lanes.length;
 const clients = Math.max(0, ...bars.map((bar) => bar.client - servers + 1));
@@ -23,16 +30,31 @@ const id = `trace-${tall ? 'tall' : 'wide'}-${String(from)}-${String(to)}`;
 
 // The two directions share one model: "along" is time, "across" is the lane or the client.
 const SECOND = 1_000_000;
-const TICK = SECOND / 10;
 const size = tall
-  ? { width: 360, gutter: 50, top: 40, length: 980, laneGap: 34, clientGap: 30, opWidth: 16 }
-  : { width: 1200, gutter: 40, top: 68, length: 1160, laneGap: 40, clientGap: 30, opWidth: 22 };
+  ? { gutter: 50, top: 40, length: length ?? 980, laneGap: 32, clientGap: 28, opWidth: 16 }
+  : { gutter: 40, top: 68, length: length ?? 1160, laneGap: 40, clientGap: 30, opWidth: 22 };
+// The smallest step of time whose marks stand far enough apart for their words.
+const room = tall ? 40 : 64;
+const TICK =
+  [0.1, 0.2, 0.5, 1, 2, 5]
+    .map((step) => step * SECOND)
+    .find((step) => (step / (to - from)) * size.length >= room) ?? 10 * SECOND;
+/** About how wide a word over the drawing is at 14px, with its ground of paper. */
+const groundWidth = (text: string) => text.length * 7.2 + 8;
 const laneAt = (lane: number) => (tall ? 70 + lane * size.laneGap : size.top + lane * size.laneGap);
-const clientStart = laneAt(servers - 1) + (tall ? 40 : 52);
+const lastLane = laneAt(servers - 1);
+// Running downward, the faults are named in a column of their own between the servers and the
+// clients, where no message runs and no operation is drawn.
+const markRoom = Math.max(0, ...marks.map((mark) => groundWidth(mark.text)));
+const clientStart = tall
+  ? lastLane + (markRoom > 0 ? 10 + markRoom + 6 + size.opWidth / 2 : 40)
+  : lastLane + 52;
 const clientAt = (client: number) => clientStart + client * size.clientGap;
 const along = (time: number) =>
   (tall ? size.top : size.gutter) + ((time - from) / (to - from)) * size.length;
-const width = size.width;
+const width = Math.ceil(
+  tall ? clientAt(Math.max(clients, 1) - 1) + size.opWidth / 2 + 16 : size.gutter + size.length,
+);
 const height = tall
   ? size.top + size.length + 16
   : clientAt(Math.max(clients, 1) - 1) + size.opWidth / 2 + 14;
@@ -121,16 +143,17 @@ const tickText = (time: number) => `${(time / SECOND).toFixed(1)}\u00a0s`;
 
 // Each stretch as leader is named where it starts. The election before it shows in its dashed
 // vote requests.
-const roleLabels = tall
-  ? []
-  : lanes.flatMap((lane, place) =>
-      lane.spans
-        .filter((span) => span.state === 'leader')
-        .map((span) => {
-          const [x = 0, y = 0] = at(span.from, laneAt(place));
-          return { text: `leader, term ${String(span.term)}`, x: x + 6, y: y - 10 };
-        }),
-    );
+const roleLabels =
+  tall || !roles
+    ? []
+    : lanes.flatMap((lane, place) =>
+        lane.spans
+          .filter((span) => span.state === 'leader')
+          .map((span) => {
+            const [x = 0, y = 0] = at(span.from, laneAt(place));
+            return { text: `leader, term ${String(span.term)}`, x: x + 6, y: y - 10 };
+          }),
+      );
 
 // Words set over the drawing, each on a small ground of paper so no line runs through them.
 const labels = [
@@ -138,10 +161,10 @@ const labels = [
   ...marks.map((mark) => {
     const [x = 0, y = 0] = at(mark.at, 0);
     return tall
-      ? { text: mark.text, x: width, y: y - 8, anchor: 'end', strong: true }
+      ? { text: mark.text, x: lastLane + 14, y: y - 8, anchor: 'start', strong: true }
       : { text: mark.text, x: x + 8, y: 42, anchor: 'start', strong: true };
   }),
-].map((label) => ({ ...label, width: label.text.length * 7.2 + 8 }));
+].map((label) => ({ ...label, width: groundWidth(label.text) }));
 
 const names = [
   ...lanes.map((lane, place) => ({ text: lane.name, across: laneAt(place) })),
@@ -205,11 +228,6 @@ const names = [
       );
     })}
   </g>
-  <g class="trace-lanes">
-    {laneSegments.map((lane) => (
-      <line class={`lane lane--${lane.kind}`} x1={lane.x1} y1={lane.y1} x2={lane.x2} y2={lane.y2} />
-    ))}
-  </g>
   <g class="trace-messages">
     {messages.map((message) => (
       <line
@@ -219,6 +237,12 @@ const names = [
         x2={message.x2}
         y2={message.y2}
       />
+    ))}
+  </g>
+  {/* The lanes over the messages: where messages crowd, each server's line still runs unbroken. */}
+  <g class="trace-lanes">
+    {laneSegments.map((lane) => (
+      <line class={`lane lane--${lane.kind}`} x1={lane.x1} y1={lane.y1} x2={lane.x2} y2={lane.y2} />
     ))}
   </g>
   <g class="trace-operations">

@@ -19,9 +19,9 @@ describe('files for crawlers and researchers', () => {
     );
   });
 
-  it('the sitemap lists the home page and the colophon and nothing else', () => {
+  it('the sitemap lists the home page, the colophon and the Lab and nothing else', () => {
     const xml = readFileSync('dist/sitemap-0.xml', 'utf8');
     const addresses = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]).sort();
-    expect(addresses).toEqual([`${site.url}/`, `${site.url}/colophon`]);
+    expect(addresses).toEqual([`${site.url}/`, `${site.url}/colophon`, `${site.url}/lab`]);
   });
 });

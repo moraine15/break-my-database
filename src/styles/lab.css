@@ -1,0 +1,392 @@
+/* The Lab: a working screen, not a page to read. It is the front folder of the home page opened
+   out: one paper sheet on the cobalt, its tab at the top left, the title row, then the blocks on
+   one grid. The chrome is quiet (thin edges, small soft labels); the one ink goes on the trace.
+
+   The grid, at 1440 wide: the sheet stands 32px in from each side and has 32px of padding, so the
+   content is 1440 - 2 x 64 = 1312px. Two columns, 1fr and 22rem, 24px apart: 936 + 24 + 352 =
+   1312. The trace's block is 936 - 2 x 20 - 2 = 894px inside, its picture's own 820 a little
+   enlarged. Below 80rem the trace turns so that time runs downward, in a 23.5rem column. */
+
+/* The sheet takes most of the width, so the bar's words line up with the sheet's content. On a
+   very wide screen the screen stops growing at 100rem and stands in the middle. */
+body:has(.lab) {
+  --frame: max(var(--margin), (100vw - 100rem) / 2);
+}
+
+.lab {
+  /* The screen's own sizes: four, close together, as on a tool. */
+  --lab-small: 0.8125rem;
+  --lab-text: 0.9375rem;
+  --lab-lead: 1.125rem;
+  --lab-title: 1.75rem;
+  /* A block's edge and a row's rule: two steps of the paper, never a line of ink. */
+  --edge: var(--paper-4);
+  --rule: var(--paper-3);
+  --gap: var(--space-4);
+  --panel-pad: 1.25rem;
+  /* A ledger row and a log row: the log is read as a run of lines, so it sits closer. */
+  --row-pad: 0.625rem;
+  --log-pad: 0.1875rem;
+
+  position: relative;
+  /* The tab rises into the bar's row, in its empty left third, beside the site's name. */
+  margin: 0 var(--frame);
+  padding: var(--pad);
+  font-size: var(--lab-text);
+  line-height: 1.5;
+}
+
+/* The folder's tab, the same shape as on the home page. */
+.lab-tab {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: clamp(8rem, 20%, 16rem);
+  max-width: none;
+  height: var(--tab-height);
+  font-size: var(--lab-lead);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.lab-tab::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--paper);
+  clip-path: polygon(var(--tab-slope) 0, calc(100% - var(--tab-slope)) 0, 100% 100%, 0 100%);
+}
+
+/* The title row: the run and, beside it, the answer to the screen's one question so far. */
+.lab-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.lab-title {
+  font-size: var(--lab-title);
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A seed is one word: it is never broken at its hyphen. */
+.lab-seed {
+  white-space: nowrap;
+}
+
+.lab-verdict {
+  max-width: none;
+  padding: var(--space-1) var(--space-3);
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.lab-verdict.is-broken {
+  background: var(--signal);
+  color: var(--paper);
+}
+
+.lab .num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Under it, the finding; beside the finding, where the recording stops and what this screen is. */
+.lab-lines {
+  display: grid;
+  gap: var(--space-2) var(--gap);
+  margin-top: var(--space-3);
+}
+
+.lab-finding {
+  max-width: 80ch;
+  font-size: var(--lab-lead);
+  line-height: 1.45;
+}
+
+.lab-meta {
+  color: var(--ink-soft);
+  font-size: var(--lab-small);
+}
+
+.lab-meta p + p {
+  margin-top: 0;
+}
+
+/* The blocks. One column on a phone, the trace first and the rest beneath it. */
+.lab-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'trace' 'cluster' 'faults' 'verdict' 'events' 'bug';
+  gap: var(--gap);
+  margin-top: var(--space-4);
+}
+
+.panel {
+  min-width: 0;
+  padding: var(--space-3) var(--panel-pad) var(--panel-pad);
+  border: 1px solid var(--edge);
+}
+
+.panel--trace {
+  grid-area: trace;
+}
+
+.panel--cluster {
+  grid-area: cluster;
+}
+
+.panel--faults {
+  grid-area: faults;
+}
+
+.panel--verdict {
+  grid-area: verdict;
+}
+
+.panel--events {
+  grid-area: events;
+}
+
+.panel--bug {
+  grid-area: bug;
+}
+
+.panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-3);
+}
+
+.panel-head h2 {
+  font-size: var(--lab-lead);
+  line-height: 1.2;
+  letter-spacing: 0;
+}
+
+.panel-note {
+  color: var(--ink-soft);
+  font-size: var(--lab-small);
+}
+
+/* The trace's key: each swatch is the mark it explains. */
+.trace-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) 0.875rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--lab-small);
+}
+
+.trace-key li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.trace-key-swatch {
+  flex: none;
+}
+
+.lab-trace {
+  margin: 0;
+}
+
+.lab [data-ui].trace-picture--wide {
+  display: none;
+}
+
+.lab [data-ui].trace-picture--tall {
+  display: block;
+  width: 100%;
+  max-width: 26rem;
+  margin-inline: auto;
+}
+
+/* A whole run is many messages: drawn finer here, they read as the run's weave, and the lanes and
+   the crosses stay in front of them. */
+.lab [data-ui] .message--entries,
+.lab [data-ui] .message--entries-result,
+.lab [data-ui] .message--vote {
+  stroke-width: 0.75;
+}
+
+/* Tables and lists: rules between rows, labels small and soft, figures right-aligned. */
+.lab-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.lab-table th,
+.lab-table td {
+  padding: var(--row-pad) var(--space-3) var(--row-pad) 0;
+  text-align: left;
+  vertical-align: top;
+}
+
+.lab-table th:last-child,
+.lab-table td:last-child {
+  padding-right: 0;
+}
+
+.lab-table thead th {
+  padding-top: 0;
+  vertical-align: bottom;
+  color: var(--ink-soft);
+  font-size: var(--lab-small);
+  font-weight: 400;
+}
+
+.lab-table tbody th {
+  font-weight: 600;
+}
+
+.lab-table tbody tr {
+  border-top: 1px solid var(--rule);
+}
+
+.lab-table .num {
+  text-align: right;
+}
+
+.lab-table td.num {
+  white-space: nowrap;
+}
+
+.lab-table .is-leader td:nth-child(2) {
+  font-weight: 600;
+}
+
+.lab-events td {
+  padding-block: var(--log-pad);
+}
+
+.lab-events td:first-child {
+  width: 6rem;
+}
+
+.lab-events td:last-child {
+  text-wrap: pretty;
+}
+
+.lab-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lab-list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--rule);
+}
+
+.lab-list li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.lab-state {
+  font-weight: 600;
+}
+
+.lab-list .is-broken {
+  color: var(--signal);
+}
+
+/* A phone: the paper runs edge to edge, the blocks are separated by a rule and space, and the
+   trace takes the whole width. */
+@media (max-width: 39.99rem) {
+  body:has(.lab) {
+    --frame: 0px;
+  }
+
+  /* The tab would meet the site's name here: it stands on the sheet, below the bar. */
+  .lab {
+    --lab-title: 1.5rem;
+    --panel-pad: 0px;
+    margin-top: calc(var(--space-4) + var(--tab-height));
+  }
+
+  .lab-tab {
+    width: 33.333%;
+  }
+
+  .lab-events td:first-child {
+    width: 4.75rem;
+  }
+
+  .panel {
+    padding-top: var(--space-4);
+    border-width: 1px 0 0;
+  }
+}
+
+/* A tablet and a small laptop: the trace runs downward in a column of its own, and the blocks
+   that say where the run stands are beside it. */
+@media (min-width: 46rem) {
+  body:has(.lab) {
+    --pad: 1.25rem;
+  }
+
+  .lab-grid {
+    grid-template-columns: minmax(0, 23.5rem) minmax(0, 1fr);
+    grid-template-rows: auto auto auto 1fr auto;
+    grid-template-areas:
+      'trace cluster'
+      'trace faults'
+      'trace verdict'
+      'trace bug'
+      'events events';
+  }
+}
+
+/* A wide screen: the trace runs across, with the cluster and the faults beside it, and the
+   events, the verdict and the planted bug beneath. */
+@media (min-width: 80rem) {
+  body:has(.lab) {
+    --pad: var(--space-5);
+  }
+
+  .lab-lines,
+  .lab-grid {
+    grid-template-columns: minmax(0, 1fr) 22rem;
+  }
+
+  .lab-grid {
+    grid-template-rows: none;
+    grid-template-areas:
+      'trace cluster'
+      'trace faults'
+      'events verdict'
+      'events bug';
+    align-items: stretch;
+  }
+
+  .lab [data-ui].trace-picture--wide {
+    display: block;
+    width: 100%;
+  }
+
+  .lab [data-ui].trace-picture--tall {
+    display: none;
+  }
+}

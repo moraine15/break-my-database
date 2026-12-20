@@ -1,0 +1,51 @@
+---
+// The trace's key: each shape the picture uses, drawn small with the picture's own classes, so a
+// swatch is always the mark it explains.
+
+const lane = (kind: string) => ({ kind: `lane lane--${kind}`, x1: 2, y1: 7, x2: 26, y2: 7 });
+const message = (kind: string) => ({
+  kind: `message message--${kind}`,
+  x1: 2,
+  y1: 12,
+  x2: 26,
+  y2: 2,
+});
+
+const items = [
+  { text: 'leader', lines: [lane('leader')] },
+  { text: 'follower', lines: [lane('follower')] },
+  { text: 'candidate', lines: [lane('candidate')] },
+  { text: 'message', lines: [message('entries')] },
+  { text: 'vote request', lines: [message('vote-request')] },
+  {
+    text: 'lost or refused',
+    lines: [
+      { kind: 'message message--cross', x1: 9.5, y1: 2.5, x2: 18.5, y2: 11.5 },
+      { kind: 'message message--cross', x1: 9.5, y1: 11.5, x2: 18.5, y2: 2.5 },
+    ],
+  },
+  { text: 'client operation', lines: [] },
+];
+---
+
+<ul class="trace-key" aria-label="Key">
+  {items.map((item) => (
+    <li>
+      <svg
+        class="trace-key-swatch"
+        data-ui
+        aria-hidden="true"
+        viewBox="0 0 28 14"
+        width="28"
+        height="14"
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        {item.lines.map((line) => (
+          <line class={line.kind} x1={line.x1} y1={line.y1} x2={line.x2} y2={line.y2} />
+        ))}
+        {item.lines.length === 0 && <rect class="operation" x="2" y="2" width="24" height="10" />}
+      </svg>
+      {item.text}
+    </li>
+  ))}
+</ul>

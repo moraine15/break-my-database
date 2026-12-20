@@ -1,0 +1,190 @@
+---
+import { picture, summary } from '../build/picture.ts';
+import { recordedRun } from '../build/recorded-run.ts';
+import LabPanel from '../components/lab/LabPanel.astro';
+import TraceKey from '../components/lab/TraceKey.astro';
+import TracePicture from '../components/TracePicture.astro';
+import type { InvariantName } from '../engine/check/invariants.ts';
+import { micros } from '../engine/kernel/units.ts';
+import { invariantWords, seconds, traceLine } from '../engine/record/print.ts';
+import type { TraceEvent } from '../engine/record/trace.ts';
+import { createRun, SERVERS } from '../engine/run.ts';
+import Base from '../layouts/Base.astro';
+import '../styles/lab.css';
+
+// The Lab, still: the frame of the instrument filled with the one recorded run, as it stands
+// where the recording stops. Every figure and line on it comes from that run.
+
+const run = recordedRun();
+
+// The cluster where the recording stops: the run replayed from its description to the same event.
+const replay = createRun(run.description);
+while (replay.events() < run.events) {
+  replay.step();
+}
+if (replay.fingerprint() !== run.fingerprint) {
+  throw new Error('the replay of the recorded run did not reach the same state');
+}
+const stoppedAt = replay.now();
+const cluster = replay.cluster();
+
+const shown = picture(run.trace, SERVERS, { from: micros(0), to: stoppedAt, quiet: false });
+const said = summary(run);
+const hex = (word: number) => word.toString(16).padStart(8, '0');
+const seed = `${hex(run.description.seed.high)}-${hex(run.description.seed.low)}`;
+const title = `The trace of run ${seed}, from 0 s to ${seconds(stoppedAt)} s`;
+
+const name = (node: number) => `n${String(node + 1)}`;
+/** A trace line without its time, which the tables give a column of its own. */
+const text = (event: TraceEvent) =>
+  traceLine(event, SERVERS).slice(seconds(event.at).padStart(10).length).trim();
+
+const faults = run.trace
+  .filter((event) => event.kind === 'fault')
+  .map((event) => ({ at: seconds(event.at), text: text(event).replace(/^fault: /, '') }));
+const events = run.trace.slice(-12).map((event) => ({ at: seconds(event.at), text: text(event) }));
+
+// All five rules, by name: a rule added to the checker cannot be left off the verdict.
+const RULES: Record<InvariantName, null> = {
+  'one-leader-per-term': null,
+  'log-matching': null,
+  'state-machine-safety': null,
+  'leader-completeness': null,
+  'acknowledged-write-kept': null,
+};
+const broken = new Map<InvariantName, string>();
+for (const event of run.trace) {
+  if (event.kind === 'violation' && !broken.has(event.invariant)) {
+    broken.set(event.invariant, seconds(event.at));
+  }
+}
+const rules = (Object.keys(RULES) as InvariantName[]).map((rule) => {
+  const words = invariantWords(rule);
+  const at = broken.get(rule);
+  return {
+    name: `${words.charAt(0).toUpperCase()}${words.slice(1)}`,
+    state: at === undefined ? 'held' : `broken at ${at} s`,
+    broken: at !== undefined,
+  };
+});
+const verdict = broken.size === 0 ? 'No rule broken so far' : 'A rule is broken';
+---
+
+<Base
+  title="The Lab · Break My Database"
+  description="One recorded run of a five-server replicated database: its trace, the cluster where it stops, the faults put into it and the checker's verdict."
+  path="/lab"
+  layout="own"
+>
+  <div class="lab paper">
+    <p class="lab-tab">Lab</p>
+    <header class="lab-head">
+      <div class="lab-title-row">
+        <h1 class="lab-title">
+          Run <span class="lab-seed">{seed}</span>
+        </h1>
+        <p class:list={['lab-verdict', { 'is-broken': broken.size > 0 }]}>{verdict}</p>
+      </div>
+      <div class="lab-lines">
+        <p class="lab-finding">{said}</p>
+        <div class="lab-meta">
+          <p>
+            Stopped at <span class="num">{seconds(stoppedAt)}&nbsp;s</span>, after
+            <span class="num">{run.events.toLocaleString('en')}</span> events.
+          </p>
+          <p>
+            This screen shows a recorded run, held still; the controls to break it live are being
+            built.
+          </p>
+        </div>
+      </div>
+    </header>
+
+    <div class="lab-grid">
+      <LabPanel id="trace" title="Trace" area="trace">
+        <TraceKey slot="head" />
+        <figure class="lab-trace">
+          <TracePicture picture={shown} title={title} summary={said} length={780} roles={false} />
+          <TracePicture picture={shown} title={title} summary={said} tall />
+        </figure>
+      </LabPanel>
+
+      <LabPanel id="cluster" title="Cluster now" area="cluster">
+        <table class="lab-table" aria-labelledby="cluster">
+          <thead>
+            <tr>
+              <th scope="col">Node</th>
+              <th scope="col">Role</th>
+              <th scope="col" class="num">
+                Term
+              </th>
+              <th scope="col" class="num">
+                Log length
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {cluster.map((server) => (
+              <tr class:list={{ 'is-leader': server.state === 'leader' }}>
+                <th scope="row">{name(server.node)}</th>
+                <td>{server.state}</td>
+                <td class="num">{server.term}</td>
+                <td class="num">{server.logLength}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </LabPanel>
+
+      <LabPanel id="faults" title="Faults" area="faults">
+        <ul class="lab-list" aria-labelledby="faults">
+          {faults.map((fault) => (
+            <li>
+              <span>{fault.text}</span>
+              <span class="num">{fault.at}&nbsp;s</span>
+            </li>
+          ))}
+        </ul>
+      </LabPanel>
+
+      <LabPanel id="verdict" title="Verdict" area="verdict">
+        <ul class="lab-list" aria-labelledby="verdict">
+          {rules.map((rule) => (
+            <li class:list={{ 'is-broken': rule.broken }}>
+              <span>{rule.name}</span>
+              <span class="lab-state">{rule.state}</span>
+            </li>
+          ))}
+        </ul>
+      </LabPanel>
+
+      <LabPanel id="events" title="Events" area="events">
+        <p class="panel-note" slot="head">
+          The last {events.length} before the recording stops
+        </p>
+        <table class="lab-table lab-events" aria-labelledby="events">
+          <thead>
+            <tr>
+              <th scope="col" class="num">
+                Time, s
+              </th>
+              <th scope="col">What happened</th>
+            </tr>
+          </thead>
+          <tbody>
+            {events.map((event) => (
+              <tr>
+                <td class="num">{event.at}</td>
+                <td>{event.text}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </LabPanel>
+
+      <LabPanel id="bug" title="Planted bug" area="bug">
+        <p>None is switched on; the eight planted bugs come to the Lab in a later version.</p>
+      </LabPanel>
+    </div>
+  </div>
+</Base>
