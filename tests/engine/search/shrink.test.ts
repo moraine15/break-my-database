@@ -42,14 +42,6 @@ function shrunk(description: RunDescription, failure: Failure, budget: number): 
   return shrink.best();
 }
 
-/** The latest of the times a sentence names, "2.324101 s", in microseconds. */
-function lastTimeIn(sentence: string): number {
-  const times = [...sentence.matchAll(/(\d+)\.(\d{6}) s/g)].map(
-    ([, whole, fraction]) => Number(whole) * 1_000_000 + Number(fraction),
-  );
-  return Math.max(...times);
-}
-
 // Each test is a handful of whole runs: a few seconds alone, longer beside the other files.
 describe('shrinking a failing run', { timeout: 60_000 }, () => {
   it('with a budget of no runs, gives the run with its schedule listed and nothing dropped', () => {
@@ -66,7 +58,7 @@ describe('shrinking a failing run', { timeout: 60_000 }, () => {
       },
       failure,
       faults: schedule.length,
-      failsBy: failure.kind === 'rule' ? failure.at : -1,
+      failsBy: failure.at,
       runs: 0,
     });
     shrink.next();
@@ -99,7 +91,7 @@ describe('shrinking a failing run', { timeout: 60_000 }, () => {
     if (failure.kind !== 'not-linearizable') {
       throw new Error('the checker refuses it');
     }
-    expect(createShrink(description, failure, 0).best().failsBy).toBe(lastTimeIn(failure.sentence));
+    expect(createShrink(description, failure, 0).best().failsBy).toBe(failure.at);
     const best = shrunk(description, failure, 2);
     expect(best.faults).toBeLessThanOrEqual(
       chaosSchedule(description.seed, SERVERS, micros(MAX_RUN_MICROS)).length,
@@ -108,7 +100,7 @@ describe('shrinking a failing run', { timeout: 60_000 }, () => {
     if (best.failure.kind !== 'not-linearizable') {
       throw new Error('the checker refuses it');
     }
-    expect(best.failsBy).toBe(lastTimeIn(best.failure.sentence));
+    expect(best.failsBy).toBe(best.failure.at);
     expect(failureOf(best.description)).toEqual(best.failure);
   });
 });

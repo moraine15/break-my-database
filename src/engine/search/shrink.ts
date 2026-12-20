@@ -46,21 +46,9 @@ export function sameFailure(was: Failure, now: Failure): boolean {
   return now.kind === 'not-linearizable';
 }
 
-/** A time as the explanation prints it, "2.324101 s"; each is the time a client heard an answer. */
-const TIME_IN_SENTENCE = /(\d+)\.(\d{6}) s/g;
-
-/** The time a failure is seen by: the rule's report, or the last answer the sentence names. */
+/** The time a failure is seen by: the rule's report, or the latest answer the sentence names. */
 export function failsBy(failure: Failure): Micros {
-  if (failure.kind === 'rule') {
-    return failure.at;
-  }
-  let last = -1;
-  // One turn per time the sentence names: a handful.
-  for (const [, whole = '', fraction = ''] of failure.sentence.matchAll(TIME_IN_SENTENCE)) {
-    last = Math.max(last, Number.parseInt(whole, 10) * 1_000_000 + Number.parseInt(fraction, 10));
-  }
-  assert(last >= 0, 'an explanation names the time of at least one answer');
-  return micros(last);
+  return failure.at;
 }
 
 /**

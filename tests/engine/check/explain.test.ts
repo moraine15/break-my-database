@@ -62,6 +62,7 @@ describe('a linearizability violation in one sentence', () => {
       shape: 'stale-read',
       sentence:
         "c2 read x = 21 at 3.204500 s, after c1's write of x = 37 had been acknowledged at 3.101200 s.",
+      at: micros(3_204_500),
     });
   });
 
@@ -76,12 +77,14 @@ describe('a linearizability violation in one sentence', () => {
       shape: 'lost-write',
       sentence:
         "c1's write of x = 37, which was never answered, took effect and was then lost: c2 read x = 21 at 3.204500 s, and no later read saw 37.",
+      at: micros(3_204_500),
     });
     const seenLater = [...history, op(C3, 2, read('x'), 3_300_000, 3_400_000, saw(37))];
     expect(explained(seenLater)).toEqual({
       shape: 'stale-read',
       sentence:
         "c2 read x = 21 at 3.204500 s, after c1's write of x = 37, which was never answered, had taken effect.",
+      at: micros(3_204_500),
     });
   });
 
@@ -104,6 +107,7 @@ describe('a linearizability violation in one sentence', () => {
       shape: 'stale-read',
       sentence:
         "c2 read x = 37 at 3.204500 s, after c1's write of x = 50 had been acknowledged at 3.101200 s.",
+      at: micros(3_204_500),
     });
   });
 
@@ -122,6 +126,7 @@ describe('a linearizability violation in one sentence', () => {
       shape: 'stale-read',
       sentence:
         "c2 read x = 21 at 3.204500 s, after c1's write of x = 37 had been acknowledged at 3.101200 s.",
+      at: micros(3_204_500),
     });
   });
 
@@ -139,6 +144,7 @@ describe('a linearizability violation in one sentence', () => {
       shape: 'impossible-value',
       sentence:
         "c2 read x as never written at 3.204500 s, after c1's write of x = 37 had been acknowledged at 3.101200 s.",
+      at: micros(3_204_500),
     });
   });
 
@@ -152,6 +158,7 @@ describe('a linearizability violation in one sentence', () => {
       shape: 'lost-write',
       sentence:
         "c1's write of x = 37 was acknowledged at 3.101200 s and then lost: c2 read x = 21 at 3.204500 s, and no later read saw 37.",
+      at: micros(3_204_500),
     });
   });
 
@@ -165,6 +172,7 @@ describe('a linearizability violation in one sentence', () => {
       shape: 'lost-write',
       sentence:
         "c1's change of x to 37 was acknowledged at 3.101200 s and then lost: c2 read x = 21 at 3.204500 s, and no later read saw 37.",
+      at: micros(3_204_500),
     });
   });
 
@@ -179,6 +187,7 @@ describe('a linearizability violation in one sentence', () => {
       shape: 'failed-change-happened',
       sentence:
         'c3 was told at 2.500000 s that its change of x from 21 to 37 did not happen, but c2 read x = 37 at 3.204500 s.',
+      at: micros(3_204_500),
     });
   });
 
@@ -198,6 +207,7 @@ describe('a linearizability violation in one sentence', () => {
       shape: 'failed-change-happened',
       sentence:
         'c3 was told at 2.500000 s that its change of x from 21 to 37 did not happen, but c2 read x = 37 at 2.300000 s.',
+      at: micros(2_500_000),
     });
   });
 
@@ -209,6 +219,7 @@ describe('a linearizability violation in one sentence', () => {
     expect(explained(history)).toEqual({
       shape: 'impossible-value',
       sentence: 'c2 read x = 99 at 3.204500 s, a value nobody wrote.',
+      at: micros(3_204_500),
     });
   });
 
@@ -221,6 +232,7 @@ describe('a linearizability violation in one sentence', () => {
       shape: 'impossible-value',
       sentence:
         "c2 read x as never written at 3.204500 s, after c1's write of x = 37 had been acknowledged at 3.101200 s.",
+      at: micros(3_204_500),
     });
   });
 
@@ -234,6 +246,7 @@ describe('a linearizability violation in one sentence', () => {
     expect(explained(history)).toEqual({
       shape: 'unexplained',
       sentence: "No order of the operations on x explains c2's read of x = 21 at 3.204500 s.",
+      at: micros(3_204_500),
     });
   });
 
@@ -248,6 +261,7 @@ describe('a linearizability violation in one sentence', () => {
     const UNEXPLAINED: Explanation = {
       shape: 'unexplained',
       sentence: "No order of the operations on x explains c3's read of x = 21 at 0.500000 s.",
+      at: micros(500_000),
     };
 
     it('does not call 37 lost when three later changes from 21 are told they did not happen', () => {
@@ -284,11 +298,13 @@ describe('a linearizability violation in one sentence', () => {
       shape: 'stale-read',
       sentence:
         "c2 read x = 21 at 3.204500 s, after c4's write of x = 37 had been acknowledged at 3.101200 s.",
+      at: micros(3_204_500),
     };
     const LOST: Explanation = {
       shape: 'lost-write',
       sentence:
         "c4's write of x = 37 was acknowledged at 3.101200 s and then lost: c2 read x = 21 at 3.204500 s, and no later read saw 37.",
+      at: micros(3_204_500),
     };
     const acknowledgedFirst = [
       op(C1, 1, write('x', 21), 1_000_000, 1_100_000, WRITTEN),
@@ -353,6 +369,7 @@ describe('a linearizability violation in one sentence', () => {
       shape: 'unexplained',
       sentence:
         "No order of the operations on y explains c2's change of y from 21 to 37 at 3.204500 s.",
+      at: micros(3_204_500),
     });
   });
 });

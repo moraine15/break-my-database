@@ -10,7 +10,10 @@ import type { Chaos, PlantedBug, Run, RunDescription } from '../run.ts';
 // The hunt: run seed after seed, each to its end without a trace, until one fails. A step object,
 // so a tool or a worker decides how many seeds to run at a time and can stop between any two.
 
-/** Why a run failed: the first internal rule it broke, or the checker's violation. */
+/**
+ * Why a run failed: the first internal rule it broke, or the checker's violation. `at` is when it
+ * is seen: the rule's report, or the latest answer the explanation names.
+ */
 export type Failure =
   | {
       readonly kind: 'rule';
@@ -18,7 +21,12 @@ export type Failure =
       readonly at: Micros;
       readonly detail: string;
     }
-  | { readonly kind: 'not-linearizable'; readonly shape: Shape; readonly sentence: string };
+  | {
+      readonly kind: 'not-linearizable';
+      readonly shape: Shape;
+      readonly sentence: string;
+      readonly at: Micros;
+    };
 
 /** The last seed: a seed's low half is an unsigned 32-bit number, and the hunt keeps the high half 0. */
 const LAST_SEED = 0xffff_ffff;
@@ -37,7 +45,8 @@ export function failureIn(run: Run): Failure | undefined {
     return undefined;
   }
   assert(explanation !== null, 'a violation of linearizability comes with its explanation');
-  return { kind: 'not-linearizable', shape: explanation.shape, sentence: explanation.sentence };
+  const { shape, sentence, at } = explanation;
+  return { kind: 'not-linearizable', shape, sentence, at };
 }
 
 /** Runs a description to its end without a trace and says how it failed, or undefined. */

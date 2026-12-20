@@ -1,6 +1,6 @@
 import { assert, unreachable } from '../assert.ts';
 import type { Operation } from '../clients/history.ts';
-import type { NodeId } from '../kernel/units.ts';
+import type { Micros, NodeId } from '../kernel/units.ts';
 import { applyOp, emptyStore } from '../kv/store.ts';
 import type { Key, Op, Store } from '../kv/store.ts';
 import { seconds } from '../record/print.ts';
@@ -18,8 +18,8 @@ import type { Blocked } from './linearizable.ts';
 // A sentence says only what the history shows: a read is "after" a write only if the write was
 // acknowledged before the read was asked for, and a value is older than another only if the
 // history shows it was set first (`shownOlder`). When in doubt the plain sentence, which is
-// always true, is the answer. Every time is when the client heard its answer, as
-// the trace prints it ("c2 hears ...").
+// always true, is the answer. Every time is when the client heard its answer, as the trace
+// prints it ("c2 hears ..."), and an explanation carries the latest of them as its own.
 //
 // Bounds: each loop below is one turn per operation of the history or of the order, and a
 // history holds at most 60,000 operations.
@@ -29,6 +29,8 @@ export type Shape =
 export interface Explanation {
   readonly shape: Shape;
   readonly sentence: string;
+  /** The latest of the answers the sentence names: by then the history shows the violation. */
+  readonly at: Micros;
 }
 
 /** A client, whose id comes after the servers': c1, c2, .... */
@@ -47,6 +49,20 @@ function at(history: readonly Operation[], position: number): Operation {
 function heard(operation: Operation): string {
   assert(operation.completedAt !== null, 'an operation in a sentence was answered');
   return `${seconds(operation.completedAt)} s`;
+}
+
+/** The latest answer of the operations a sentence names, each of which was answered. */
+function lastHeard(...named: readonly Operation[]): Micros {
+  let last: Micros | null = null;
+  // One turn per operation the sentence names: two at most.
+  for (const { completedAt } of named) {
+    assert(completedAt !== null, 'an operation in a sentence was answered');
+    if (last === null || completedAt > last) {
+      last = completedAt;
+    }
+  }
+  assert(last !== null, 'a sentence names at least one answer');
+  return last;
 }
 
 /** What set a value: "write of x = 37", "change of x to 37". */
@@ -200,6 +216,7 @@ export function explain(
   const unexplained: Explanation = {
     shape: 'unexplained',
     sentence: `No order of the operations on ${key} explains ${who}'s ${doing(witness)} at ${heard(witness)}.`,
+    at: lastHeard(witness),
   };
   if (witness.result?.kind !== 'read') {
     return unexplained;
@@ -214,6 +231,7 @@ export function explain(
       return {
         shape: 'failed-change-happened',
         sentence: `${clientName(operation.client, servers)} was told at ${heard(operation)} that its change of ${key} from ${String(op.from)} to ${String(op.to)} did not happen, but ${who} read ${key} = ${String(seen)} at ${heard(witness)}.`,
+        at: lastHeard(operation, witness),
       };
     }
   }
@@ -226,6 +244,7 @@ export function explain(
     return {
       shape: 'impossible-value',
       sentence: `${who} read ${key} = ${String(seen)} at ${heard(witness)}, a value nobody wrote.`,
+      at: lastHeard(witness),
     };
   }
 
@@ -243,11 +262,13 @@ export function explain(
     ? {
         after: `after ${writer} had been acknowledged at ${heard(newest)}`,
         lost: `${writer} was acknowledged at ${heard(newest)} and then lost`,
+        named: [newest],
       }
     : newest.completedAt === null && seenBy(history, key, value, witness.invokedAt)
       ? {
           after: `after ${writer}, which was never answered, had taken effect`,
           lost: `${writer}, which was never answered, took effect and was then lost`,
+          named: [],
         }
       : undefined;
 
@@ -262,6 +283,7 @@ export function explain(
       return {
         shape: 'impossible-value',
         sentence: `${who} read ${key} as never written at ${heard(witness)}, after ${clientName(earlier.client, servers)}'s ${setting(earlier.op)} had been acknowledged at ${heard(earlier)}.`,
+        at: lastHeard(earlier, witness),
       };
     }
     return tookEffect === undefined
@@ -269,6 +291,7 @@ export function explain(
       : {
           shape: 'impossible-value',
           sentence: `${who} read ${key} as never written at ${heard(witness)}, ${tookEffect.after}.`,
+          at: lastHeard(witness, ...tookEffect.named),
         };
   }
   if (tookEffect === undefined) {
@@ -310,10 +333,12 @@ export function explain(
     return {
       shape: 'lost-write',
       sentence: `${tookEffect.lost}: ${who} read ${key} = ${String(seen)} at ${heard(witness)}, and no later read saw ${String(value)}.`,
+      at: lastHeard(witness, ...tookEffect.named),
     };
   }
   return {
     shape: 'stale-read',
     sentence: `${who} read ${key} = ${String(seen)} at ${heard(witness)}, ${tookEffect.after}.`,
+    at: lastHeard(witness, ...tookEffect.named),
   };
 }
