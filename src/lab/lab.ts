@@ -810,6 +810,11 @@ if (
         plantedBug = message.description.plantedBug;
         started = message.description;
         opened = message.opened;
+        // Another run than the address's: the address no longer names it, so that a reload, a
+        // restart or a shared address bar does not bring back the old run.
+        if (message.opened !== 'link' && linkIn(location.hash) !== null) {
+          history.replaceState(null, '', `${location.pathname}${location.search}`);
+        }
         forget();
         replaying = message.opened === 'link';
         showBug();

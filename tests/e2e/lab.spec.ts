@@ -1136,3 +1136,22 @@ test('a link put into the address of an open Lab opens that run', async ({ page 
     'restart n2',
   ]);
 });
+
+test('another run drops the old link from the address: a reload shows a fresh run', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await liveLab(page);
+  await copyLink(page);
+  const copied = await page.locator('#lab-seed').textContent();
+  await tabTo(page, page.getByRole('button', { name: 'New run' }));
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#lab-seed')).not.toHaveText(copied ?? 'no run');
+  await expect(page.locator('#lab-status')).toHaveText(RUN);
+  await expect.poll(() => page.url()).not.toContain('#r=');
+  const now = await page.locator('#lab-seed').textContent();
+  await page.reload();
+  await expect(page.locator('#lab-status')).toHaveText(RUN, { timeout: 5_000 });
+  await expect(page.locator('#lab-seed')).not.toHaveText(copied ?? 'no run');
+  await expect(page.locator('#lab-seed')).not.toHaveText(now ?? 'no run');
+});
