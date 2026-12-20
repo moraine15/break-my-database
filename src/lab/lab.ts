@@ -291,6 +291,8 @@ if (
   // The description of the run as it started, and how it was opened.
   let started: RunDescription | null = null;
   let opened: Extract<FromWorker, { kind: 'started' }>['opened'] = 'fresh';
+  // The run reopened after a lost stretch of trace was a known run.
+  let keepKnown = false;
   // Every trace entry of this timeline the page has been sent, by index.
   let trace: TraceEvent[] = [];
   // The faults up to the moment shown, and what they were worked out for.
@@ -448,6 +450,12 @@ if (
     ask();
   };
 
+  /** Hides Run to the failure or shows it; hidden under the keyboard's focus, it hands it to Play. */
+  const hideToFailure = (hidden: boolean): void => {
+    if (hidden && document.activeElement === toFailure) play.focus();
+    toFailure.hidden = hidden;
+  };
+
   /** The verdict beside the run's name: in words, and in the red with a word when it failed. */
   const showVerdict = (): void => {
     if (!isLive()) return;
@@ -467,7 +475,7 @@ if (
       report.setAttribute('href', address);
     }
     // The known run has failed: there is nothing left to run to.
-    toFailure.hidden = opened !== 'known' || said.failed;
+    hideToFailure(opened !== 'known' || said.failed);
   };
 
   /** Says the verdict in the live region when it changes, and only then. */
@@ -528,7 +536,7 @@ if (
     bugMistake.textContent = plantedBug === null ? '' : PLANTED_BUG_MISTAKES[plantedBug];
     bugMistake.hidden = plantedBug === null;
     bugKnown.hidden = opened !== 'known';
-    toFailure.hidden = opened !== 'known' || verdictSaid(verdict).failed;
+    hideToFailure(opened !== 'known' || verdictSaid(verdict).failed);
     bugChoice.hidden = false;
     // The choice shows the run's own bug, whoever chose it: a link, a restart or the visitor.
     bugSelect.value = plantedBug ?? '';
@@ -747,7 +755,7 @@ if (
       bugSaid.textContent = 'Waiting for the run';
       bugMistake.hidden = true;
       bugKnown.hidden = true;
-      toFailure.hidden = true;
+      hideToFailure(true);
       realBug.hidden = true;
       timeSaid.textContent = '0.00 s';
       caption.textContent = 'Waiting for the run';
@@ -757,6 +765,12 @@ if (
     copySaid.textContent = '';
     linkLabel.hidden = true;
     linkField.value = '';
+    // The engine's answers beside the forms were about the run that was.
+    for (const form of faultForms) {
+      const line = form.querySelector('.lab-refused');
+      if (line !== null) line.textContent = '';
+    }
+    askedFrom = null;
     showControls();
   };
 
@@ -786,6 +800,8 @@ if (
     }
     const link = state?.link ?? null;
     reopening = true;
+    // A known run comes back from its link: it is still the run known to fail.
+    keepKnown = opened === 'known' && link !== null;
     const said = link === null ? REFRESHED : REOPENED;
     // A fresh run in its place has no replay to wait for: its first state is the run back whole.
     freshAfterGap = link === null;
@@ -811,6 +827,7 @@ if (
           carried = `This link could not be read (${message.reason ?? 'no reason given'}). Here is a fresh run instead.`;
           history.replaceState(null, '', `${location.pathname}${location.search}`);
           forget();
+          speed.value = 'twentieth';
           lab.send({ kind: 'start', description: fresh() });
           if (!reduced.matches) lab.send({ kind: 'play', speed: 'twentieth' });
           reopening = true;
@@ -819,7 +836,8 @@ if (
         run = seedText(message.description.seed);
         plantedBug = message.description.plantedBug;
         started = message.description;
-        opened = message.opened;
+        opened = keepKnown && message.opened === 'link' ? 'known' : message.opened;
+        keepKnown = false;
         // Another run than the address's: the address no longer names it, so that a reload, a
         // restart or a shared address bar does not bring back the old run.
         if (message.opened !== 'link' && linkIn(location.hash) !== null) {
@@ -940,8 +958,10 @@ if (
     seekLater.drop();
     carried = said;
     say('');
+    // A run starts at the default speed, whatever the last one ran at, and the select says so.
+    speed.value = 'twentieth';
     lab.send({ kind: 'start', description });
-    if (!reduced.matches) lab.send({ kind: 'play', speed: speed.value as Speed });
+    if (!reduced.matches) lab.send({ kind: 'play', speed: 'twentieth' });
   };
 
   newButton.addEventListener('click', () => {
@@ -951,11 +971,16 @@ if (
   chaosButton.addEventListener('click', () => {
     if (replaying || started === null) return;
     const switched = chaosSwitched(started);
+    // The faults the run had: its own planned ones, and the visitor's, which are in its link.
+    const decoded = state === null ? null : decodeRunLink(state.link);
+    const had =
+      started.interventions.length > 0 ||
+      (decoded?.ok === true && decoded.link.description.interventions.length > 0);
     // Pressed at once: the run that answers says the same.
     showChaos(hasChaos(switched.chaos));
     startRun(
       switched,
-      `Chaos is ${hasChaos(switched.chaos) ? 'on' : 'off'}: the same seed starts again from the beginning.`,
+      `Chaos is ${hasChaos(switched.chaos) ? 'on' : 'off'}: the same seed starts again from the beginning${had ? ', without the faults it had' : ''}.`,
     );
   });
   bugSelect.addEventListener('change', () => {
@@ -969,6 +994,7 @@ if (
     seekLater.drop();
     carried = '';
     say('');
+    speed.value = 'twentieth';
     lab.send({ kind: 'known', plantedBug: bug });
   });
   toFailure.addEventListener('click', () => {
@@ -980,6 +1006,8 @@ if (
     const address = runAddress(location.href, state.link);
     // The address bar follows the run when its link is copied, and only then.
     history.replaceState(null, '', `#r=${state.link}`);
+    // A new link in the address: no restart so far has been about it.
+    restarts = 0;
     linkLabel.hidden = true;
     copySaid.textContent = '';
     const showField = (): void => {

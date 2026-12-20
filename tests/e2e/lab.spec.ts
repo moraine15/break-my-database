@@ -1164,10 +1164,6 @@ test('chaos on and off differ in visible words, and the button keeps its name', 
   const chaos = page.getByRole('button', { name: 'Chaos', exact: true });
   await expect(chaos).toHaveAttribute('aria-pressed', 'false');
   const off = await chaos.innerText();
-  await page.screenshot({
-    path: 'F:/Backup/X/docs/superpowers/plans/plan-6-work/look/faults-2/chaos-off.png',
-    clip: (await page.locator('#lab-run').boundingBox()) ?? undefined,
-  });
   await tabTo(page, chaos);
   await page.keyboard.press('Enter');
   await expect(chaos).toHaveAttribute('aria-pressed', 'true');
@@ -1175,8 +1171,31 @@ test('chaos on and off differ in visible words, and the button keeps its name', 
   await expect(chaos).toHaveAccessibleName('Chaos');
   expect(await chaos.innerText()).toMatch(/\bon\b/);
   expect(off).toMatch(/\boff\b/);
-  await page.screenshot({
-    path: 'F:/Backup/X/docs/superpowers/plans/plan-6-work/look/faults-2/chaos-on.png',
-    clip: (await page.locator('#lab-run').boundingBox()) ?? undefined,
+});
+
+test('after running to a failure: focus goes to Play, and a new run starts at 1/20 with no old answers', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await liveLab(page);
+  const form = page.getByRole('group', { name: 'Cut a link', exact: true });
+  await form.getByRole('combobox', { name: 'and' }).selectOption('0');
+  await sendForm(page, 'Cut a link', 'Cut the link');
+  const refused = page.locator('form[data-fault="cut-link"] .lab-refused');
+  await expect(refused).not.toBeEmpty();
+  await chooseBug(page, 'forget-the-vote');
+  await expect(refused).toBeEmpty();
+  await tabTo(page, page.getByRole('button', { name: 'Run to the failure' }));
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#lab-note')).toHaveText('Paused: the run has just failed.', {
+    timeout: 30_000,
   });
+  await expect(page.locator('#lab-play')).toBeFocused();
+  const speed = page.getByRole('combobox', { name: 'Speed' });
+  await expect(speed).toHaveValue('full');
+  await tabTo(page, page.getByRole('button', { name: 'New run' }));
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#lab-seed')).not.toHaveText('0000-000E');
+  await expect(speed).toHaveValue('twentieth');
 });
