@@ -643,6 +643,94 @@ describe('the session that drives a run', { timeout: 60_000 }, () => {
     });
   });
 
+  describe('a failure already there when a timeline begins', () => {
+    const FAILS_AT = 168_318;
+
+    /** States from this place on in what the page took in. */
+    const statesFrom = (page: Page, from: number): State[] => ofKind(page.all.slice(from), 'state');
+
+    it('is not paused for after a link opened past it, with play sent during the replay', () => {
+      const run = createRun(KNOWN_RUNS['forget-the-vote'].description);
+      for (let event = 0; event < 6_000; event += 1) {
+        run.step();
+      }
+      const link = encodeRunLink({
+        description: KNOWN_RUNS['forget-the-vote'].description,
+        events: run.events(),
+        fingerprint: run.fingerprint(),
+      });
+      const page = open();
+      take(page, { kind: 'open', link });
+      work(page);
+      expect(ofKind(page.all, 'replayed')).toEqual([]);
+      take(page, { kind: 'play', speed: 'full' });
+      for (let call = 0; call < MOST_CALLS && page.session.busy(); call += 1) {
+        work(page);
+      }
+      expect(ofKind(page.all, 'replayed')).toEqual([{ kind: 'replayed', matches: true }]);
+      const after = statesFrom(page, places(page, 'replayed').first);
+      expect(after.some((state) => state.playing)).toBe(true);
+      expect(Math.min(...after.map((state) => state.events))).toBeGreaterThanOrEqual(6_000);
+      expect(ofKind(page.all, 'state').filter((state) => state.pausedBy === 'failure')).toEqual([]);
+      expect(lastState(page).events).toBeGreaterThan(6_000);
+    });
+
+    it('is not paused for after an inject in the past, sent with play in one call', () => {
+      const page = open();
+      take(page, { kind: 'known', plantedBug: 'forget-the-vote' }, { kind: 'play', speed: 'full' });
+      settle(page);
+      expect(lastState(page).pausedBy).toBe('failure');
+      take(page, { kind: 'play', speed: 'full' });
+      for (let call = 0; call < MOST_CALLS && lastState(page).events < 4_000; call += 1) {
+        work(page);
+      }
+      take(page, { kind: 'pause' });
+      settle(page);
+      const from = page.all.length;
+      take(
+        page,
+        { kind: 'inject', fault: { kind: 'heal-all' }, atEvents: 3_000 },
+        { kind: 'play', speed: 'full' },
+      );
+      for (let call = 0; call < MOST_CALLS && page.session.busy(); call += 1) {
+        work(page);
+      }
+      const after = statesFrom(page, from);
+      expect(after[0]?.events).toBe(3_000);
+      expect(Math.min(...after.map((state) => state.events))).toBeGreaterThanOrEqual(3_000);
+      expect(after.filter((state) => state.pausedBy === 'failure')).toEqual([]);
+      expect(lastState(page).ending).not.toBeNull();
+    });
+
+    it('is still paused for when it comes after the moment the timeline began', () => {
+      const page = open();
+      take(page, { kind: 'known', plantedBug: 'forget-the-vote' }, { kind: 'play', speed: 'full' });
+      settle(page);
+      expect(lastState(page).now).toBe(FAILS_AT);
+      take(page, { kind: 'play', speed: 'full' });
+      for (let call = 0; call < MOST_CALLS && lastState(page).events < 4_000; call += 1) {
+        work(page);
+      }
+      take(page, { kind: 'pause' });
+      settle(page);
+      // A heal with nothing to heal, before the failure: the run still fails, on a new timeline.
+      const from = page.all.length;
+      take(
+        page,
+        { kind: 'inject', fault: { kind: 'heal-all' }, atEvents: 20 },
+        { kind: 'play', speed: 'full' },
+      );
+      settle(page);
+      const paused = lastState(page);
+      expect(paused.pausedBy).toBe('failure');
+      expect(paused.now).toBe(FAILS_AT);
+      expect(statesFrom(page, from)[0]?.events).toBe(20);
+      expect(decoded(paused.link).description.interventions).toHaveLength(
+        KNOWN_RUNS['forget-the-vote'].description.interventions.length + 1,
+      );
+    });
+  });
+
   describe('a fault injected, then the run gone back past it', () => {
     it('keeps the fault when the run plays through its moment again', () => {
       const page = started(calm(1));

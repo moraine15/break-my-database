@@ -306,6 +306,9 @@ export function createSession(): Session {
   let pausedBy: 'failure' | null = null;
   // Whether the session will pause the next time a failure shows on this timeline.
   let watching = true;
+  // The run's time when this timeline began: a failure at or before it was there already, and is
+  // never paused for, whichever call takes the timeline's first verdict.
+  let began = 0;
   // A verdict is owed: the checker runs in the next call that has room for it.
   let verdictDue = false;
   // Real time since the last verdict, in milliseconds, and how many rules it said were broken.
@@ -315,6 +318,12 @@ export function createSession(): Session {
   let opening: RunLink | null = null;
   // A failure being come to rest at.
   let rest: Rest | null = null;
+
+  /** A timeline begins at the run's moment now: it pauses for a failure that comes after it. */
+  function beginTimeline(): void {
+    watching = true;
+    began = run.now();
+  }
 
   function post(message: FromWorker): void {
     outbox.push(message);
@@ -453,10 +462,11 @@ export function createSession(): Session {
     const verdict = run.verdict();
     noteVerdict(verdict);
     if (watching && failed(verdict)) {
+      // Seen: once a timeline. One that was there when the timeline began is only posted.
       watching = false;
-      if (playing) {
+      const failing = failingOf(verdict);
+      if (playing && (failing === null || failing.at > began)) {
         playing = false;
-        const failing = failingOf(verdict);
         if (failing !== null && run.now() > failing.at) {
           // Noticed after its moment: nothing is posted until the run rests there.
           rest = { phase: 'back', failing, noticed: run.events(), verdict };
@@ -537,7 +547,7 @@ export function createSession(): Session {
     pageHolds = 0;
     playing = false;
     pausedBy = null;
-    watching = true;
+    beginTimeline();
     verdictDue = false;
     sinceVerdict = 0;
     shownViolations = 0;
@@ -624,8 +634,9 @@ export function createSession(): Session {
     opening = null;
     const matches = run.events() === goal.events && run.fingerprint() === goal.fingerprint;
     post({ kind: 'replayed', matches });
-    // The link says where to stop, so nothing paused on the way. From here the timeline is one
-    // on which a failure the verdict shows already has been seen.
+    // The link says where to stop, so nothing paused on the way. The timeline begins here: a
+    // failure the run shows already has been seen.
+    beginTimeline();
     report(null);
     verdictDue = true;
   }
@@ -636,8 +647,9 @@ export function createSession(): Session {
       return;
     }
     // A replay that was stopped is not a mismatch: no `replayed` is posted for it. The run stays
-    // paused where the replay got to.
+    // paused where the replay got to, and a timeline begins there.
     opening = null;
+    beginTimeline();
     report(null);
     verdictDue = true;
   }
@@ -743,8 +755,8 @@ export function createSession(): Session {
     // The run changed: it no longer rests where a failure paused it.
     pausedBy = null;
     if (past) {
-      // A new timeline: it pauses at its first failure, unless the verdict shows one already.
-      watching = true;
+      // A new timeline, from this moment: it pauses at its first failure after it.
+      beginTimeline();
     }
     report(null);
     if (moved || past) {
