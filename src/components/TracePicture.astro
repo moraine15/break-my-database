@@ -1,0 +1,267 @@
+---
+import type { Picture } from '../build/picture.ts';
+
+// A trace drawn as one inline SVG: a lane per server, a line per message between servers, a bar per
+// client operation. Meaning is carried by shape: a leader is a heavy lane, a follower a light one,
+// a candidate dashed; a vote request is a dashed line; a dropped or lost message ends in a cross.
+// Everything is placed by its own geometry and styled by class, so the content policy holds.
+
+interface Props {
+  picture: Picture;
+  title: string;
+  /** Says in words what the picture shows; it is the picture's description. */
+  summary: string;
+  /** Time runs downward instead of to the right: for a narrow screen. */
+  tall?: boolean;
+}
+
+const { picture, title, summary, tall = false } = Astro.props;
+const { from, to, lanes, lines, bars, marks } = picture;
+const servers = lanes.length;
+const clients = Math.max(0, ...bars.map((bar) => bar.client - servers + 1));
+const id = `trace-${tall ? 'tall' : 'wide'}-${String(from)}-${String(to)}`;
+
+// The two directions share one model: "along" is time, "across" is the lane or the client.
+const SECOND = 1_000_000;
+const TICK = SECOND / 10;
+const size = tall
+  ? { width: 360, gutter: 50, top: 40, length: 980, laneGap: 34, clientGap: 30, opWidth: 16 }
+  : { width: 1200, gutter: 40, top: 68, length: 1160, laneGap: 40, clientGap: 30, opWidth: 22 };
+const laneAt = (lane: number) => (tall ? 70 + lane * size.laneGap : size.top + lane * size.laneGap);
+const clientStart = laneAt(servers - 1) + (tall ? 40 : 52);
+const clientAt = (client: number) => clientStart + client * size.clientGap;
+const along = (time: number) =>
+  (tall ? size.top : size.gutter) + ((time - from) / (to - from)) * size.length;
+const width = size.width;
+const height = tall
+  ? size.top + size.length + 16
+  : clientAt(Math.max(clients, 1) - 1) + size.opWidth / 2 + 14;
+/** A point at a moment and a place across, in the picture's own coordinates. */
+const at = (time: number, across: number) => (tall ? [across, along(time)] : [along(time), across]);
+const point = (time: number, across: number) => at(time, across).map((n) => n.toFixed(1));
+
+interface Segment {
+  readonly x1: string;
+  readonly y1: string;
+  readonly x2: string;
+  readonly y2: string;
+  readonly kind: string;
+}
+const segment = (a: string[], b: string[], kind: string): Segment => ({
+  x1: a[0] ?? '0',
+  y1: a[1] ?? '0',
+  x2: b[0] ?? '0',
+  y2: b[1] ?? '0',
+  kind,
+});
+
+const laneSegments = lanes.flatMap((lane, place) =>
+  lane.spans
+    .filter((span) => span.state !== 'crashed')
+    .map((span) =>
+      segment(point(span.from, laneAt(place)), point(span.to, laneAt(place)), span.state),
+    ),
+);
+
+// A cross of two short strokes, for a message that never arrived.
+const CROSS = 4.5;
+const cross = (time: number, across: number): Segment[] => {
+  const [x = 0, y = 0] = at(time, across);
+  return [
+    segment([`${x - CROSS}`, `${y - CROSS}`], [`${x + CROSS}`, `${y + CROSS}`], 'cross'),
+    segment([`${x - CROSS}`, `${y + CROSS}`], [`${x + CROSS}`, `${y - CROSS}`], 'cross'),
+  ];
+};
+
+// Only the messages between servers are drawn; a client's request and its answer are its bar.
+const messages = lines
+  .filter((line) => line.from < servers && line.to < servers)
+  .flatMap((line) => {
+    const start = laneAt(line.from);
+    const end = laneAt(line.to);
+    const between = (share: number) => start + (end - start) * share;
+    // A line that goes on past the window's edge runs to that edge, half way across, with no
+    // mark at the edge: nothing happened to it there.
+    const begin = point(line.sentAt, line.startsBefore ? between(0.5) : start);
+    if (line.endsAfter) {
+      return [segment(begin, point(line.endedAt, between(0.5)), line.kind)];
+    }
+    if (line.outcome === 'dropped') {
+      const stub = start + Math.sign(end - start) * 12;
+      return [segment(begin, point(line.sentAt, stub), line.kind), ...cross(line.sentAt, stub)];
+    }
+    if (line.outcome === 'lost') {
+      return [
+        segment(begin, point(line.endedAt, between(0.6)), line.kind),
+        ...cross(line.endedAt, between(0.6)),
+      ];
+    }
+    return [segment(begin, point(line.endedAt, end), line.kind)];
+  });
+
+// About how wide a label of the text face is at 14px, to write it only inside a bar it fits.
+const labelWidth = (text: string) => text.length * 7.8 + 16;
+const operations = bars.map((bar) => {
+  const across = clientAt(bar.client - servers);
+  const [x1 = 0, y1 = 0] = at(bar.from, across);
+  const [x2 = 0, y2 = 0] = at(bar.to ?? to, across);
+  const half = size.opWidth / 2;
+  const box = tall
+    ? { x: x1 - half, y: y1, width: size.opWidth, height: Math.max(2, y2 - y1) }
+    : { x: x1, y: y1 - half, width: Math.max(2, x2 - x1), height: size.opWidth };
+  const labelled = !tall && box.width >= labelWidth(bar.label);
+  return { ...bar, box, labelled, labelAt: [x1 + 8, y1 + 5] };
+});
+
+const ticks: number[] = [];
+for (let tick = Math.ceil(from / TICK) * TICK; tick <= to; tick += TICK) {
+  ticks.push(tick);
+}
+const tickText = (time: number) => `${(time / SECOND).toFixed(1)}\u00a0s`;
+
+// Each stretch as leader is named where it starts. The election before it shows in its dashed
+// vote requests.
+const roleLabels = tall
+  ? []
+  : lanes.flatMap((lane, place) =>
+      lane.spans
+        .filter((span) => span.state === 'leader')
+        .map((span) => {
+          const [x = 0, y = 0] = at(span.from, laneAt(place));
+          return { text: `leader, term ${String(span.term)}`, x: x + 6, y: y - 10 };
+        }),
+    );
+
+// Words set over the drawing, each on a small ground of paper so no line runs through them.
+const labels = [
+  ...roleLabels.map((label) => ({ ...label, anchor: 'start', strong: false })),
+  ...marks.map((mark) => {
+    const [x = 0, y = 0] = at(mark.at, 0);
+    return tall
+      ? { text: mark.text, x: width, y: y - 8, anchor: 'end', strong: true }
+      : { text: mark.text, x: x + 8, y: 42, anchor: 'start', strong: true };
+  }),
+].map((label) => ({ ...label, width: label.text.length * 7.2 + 8 }));
+
+const names = [
+  ...lanes.map((lane, place) => ({ text: lane.name, across: laneAt(place) })),
+  ...Array.from({ length: clients }, (_, client) => ({
+    text: `c${String(client + 1)}`,
+    across: clientAt(client),
+  })),
+];
+---
+
+<svg
+  class:list={['trace-picture', tall ? 'trace-picture--tall' : 'trace-picture--wide']}
+  data-ui
+  role="img"
+  viewBox={`0 0 ${String(width)} ${height.toFixed(0)}`}
+  width={width}
+  height={height.toFixed(0)}
+  aria-labelledby={`${id}-title`}
+  aria-describedby={`${id}-desc`}
+  xmlns="http://www.w3.org/2000/svg"
+>
+  <title id={`${id}-title`}>{title}</title>
+  <desc id={`${id}-desc`}>{summary}</desc>
+  <g class="trace-ticks">
+    {ticks.map((tick) =>
+      tall ? (
+        <text x={size.gutter - 8} y={(along(tick) + 5).toFixed(1)} text-anchor="end">
+          {tickText(tick)}
+        </text>
+      ) : (
+        <text
+          x={along(tick).toFixed(1)}
+          y="14"
+          text-anchor={along(tick) > width - 24 ? 'end' : 'middle'}
+        >
+          {tickText(tick)}
+        </text>
+      ),
+    )}
+  </g>
+  <g class="trace-names">
+    {names.map((name) =>
+      tall ? (
+        <text x={name.across} y="16" text-anchor="middle">
+          {name.text}
+        </text>
+      ) : (
+        <text x="0" y={name.across + 5}>
+          {name.text}
+        </text>
+      ),
+    )}
+  </g>
+  <g class="trace-marks">
+    {marks.map((mark) => {
+      const [x = 0, y = 0] = at(mark.at, 0);
+      return tall ? (
+        <line class="mark" x1={size.gutter} y1={y.toFixed(1)} x2={width} y2={y.toFixed(1)} />
+      ) : (
+        <line class="mark" x1={x.toFixed(1)} y1="24" x2={x.toFixed(1)} y2={height.toFixed(0)} />
+      );
+    })}
+  </g>
+  <g class="trace-lanes">
+    {laneSegments.map((lane) => (
+      <line class={`lane lane--${lane.kind}`} x1={lane.x1} y1={lane.y1} x2={lane.x2} y2={lane.y2} />
+    ))}
+  </g>
+  <g class="trace-messages">
+    {messages.map((message) => (
+      <line
+        class={`message message--${message.kind}`}
+        x1={message.x1}
+        y1={message.y1}
+        x2={message.x2}
+        y2={message.y2}
+      />
+    ))}
+  </g>
+  <g class="trace-operations">
+    {operations.map((operation) => (
+      <rect
+        class:list={['operation', { 'operation--open': operation.to === null }]}
+        x={operation.box.x.toFixed(1)}
+        y={operation.box.y.toFixed(1)}
+        width={operation.box.width.toFixed(1)}
+        height={operation.box.height.toFixed(1)}
+      />
+    ))}
+    {operations
+      .filter((operation) => operation.labelled)
+      .map((operation) => (
+        <text
+          class="operation-label"
+          x={(operation.labelAt[0] ?? 0).toFixed(1)}
+          y={(operation.labelAt[1] ?? 0).toFixed(1)}
+        >
+          {operation.label}
+        </text>
+      ))}
+  </g>
+  <g class="trace-labels">
+    {labels.map((label) => (
+      <rect
+        class="label-ground"
+        x={(label.anchor === 'end' ? label.x - label.width + 4 : label.x - 4).toFixed(1)}
+        y={(label.y - 14).toFixed(1)}
+        width={label.width.toFixed(1)}
+        height="18"
+      />
+    ))}
+    {labels.map((label) => (
+      <text
+        class:list={{ 'mark-label': label.strong }}
+        x={label.x.toFixed(1)}
+        y={label.y.toFixed(1)}
+        text-anchor={label.anchor}
+      >
+        {label.text}
+      </text>
+    ))}
+  </g>
+</svg>

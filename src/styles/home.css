@@ -1,0 +1,273 @@
+/* The first screen: the name in one heavy line on the cobalt, one sentence, and five folders
+   stacked from mid-screen down. The front one is open and holds the action and a real trace. */
+
+.hero {
+  padding: var(--space-6) calc(var(--frame) + var(--pad)) 0;
+  text-align: center;
+}
+
+.hero h1 {
+  font-size: var(--step-display);
+  line-height: 0.95;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+.hero-line {
+  max-width: 46ch;
+  margin: var(--space-5) auto 0;
+  font-size: var(--step-lead);
+  line-height: 1.35;
+}
+
+/* The stack. Each closed folder shows a strip of itself; its tab rises from its top edge, at its
+   own fifth of the width, over the strip of the folder behind. */
+.stack {
+  --ring: var(--ring-on-paper);
+  width: calc(100% - 2 * var(--frame));
+  margin: var(--space-5) auto 0;
+  padding-top: var(--tab-height);
+}
+
+.closed-folders {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.folder {
+  position: relative;
+  background: var(--tone);
+  color: var(--ink);
+}
+
+/* Each closed folder runs on behind the one in front of it, as a real one does. */
+.closed-folders .folder {
+  height: calc(var(--fold) + var(--space-7));
+  margin-bottom: calc(var(--space-7) * -1);
+}
+
+.folder--numbers {
+  --tone: var(--paper-5);
+  --slot: 4;
+  --order: 0;
+}
+
+.folder--cases {
+  --tone: var(--paper-4);
+  --slot: 3;
+  --order: 1;
+}
+
+.folder--method {
+  --tone: var(--paper-3);
+  --slot: 2;
+  --order: 2;
+}
+
+.folder--runs {
+  --tone: var(--paper-2);
+  --slot: 1;
+  --order: 3;
+}
+
+.folder--lab {
+  --tone: var(--paper);
+  --slot: 0;
+  --order: 4;
+}
+
+.folder-tab {
+  position: absolute;
+  bottom: 100%;
+  left: calc(var(--slot) * 20%);
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20%;
+  height: var(--tab-height);
+  margin: 0;
+  font-family: var(--font-text);
+  font-size: var(--step-body);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+}
+
+.folder-tab::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--tone);
+  clip-path: polygon(var(--tab-slope) 0, calc(100% - var(--tab-slope)) 0, 100% 100%, 0 100%);
+}
+
+.folder-tab a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  text-decoration: none;
+}
+
+.folder-tab a:hover {
+  text-decoration: underline;
+}
+
+/* The tab stands on the folder's edge, which is the screen's edge on a phone: its ring is drawn
+   inside it, on paper, never out on the cobalt. */
+.folder-tab a:focus-visible {
+  outline-offset: calc(var(--ring-width) * -1);
+}
+
+/* The open folder's tab: pointing at it pulls the folder up a little, pressing pushes it back. */
+.folder--lab .folder-tab::before {
+  transition: inset var(--duration-hover) var(--ease-out);
+}
+
+.folder--lab .folder-tab:hover::before {
+  inset: calc(var(--space-1) * -1) 0 0;
+}
+
+.folder--lab .folder-tab:active::before {
+  inset: 0;
+}
+
+/* The open folder runs on past the bottom of the screen. */
+.folder--lab {
+  padding: var(--pad) var(--pad) var(--space-6);
+}
+
+.folder-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-5);
+}
+
+.run-seed {
+  font-size: var(--step-small);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The picture keeps its own size and, where the folder is narrower, is cut by the folder's right
+   edge as it is cut by the bottom of the screen. */
+.trace {
+  margin: var(--space-4) 0 0;
+  overflow: hidden;
+}
+
+.trace-summary {
+  max-width: var(--measure);
+  margin-top: var(--space-5);
+}
+
+[data-ui].trace-picture--wide {
+  display: block;
+  width: max(100%, 72rem);
+}
+
+[data-ui].trace-picture--tall {
+  display: none;
+  width: 100%;
+}
+
+/* Arrival, once, in a second and a half: the name rises out of its line, the folders settle onto
+   the stack from the back, and the trace is drawn the way its time runs. Only what moves is
+   transformed or clipped; nothing is ever hidden from a reader whose system asks for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .hero h1 {
+    overflow: clip;
+    padding-bottom: 0.2em;
+    margin-bottom: -0.2em;
+  }
+
+  .hero-title {
+    display: inline-block;
+    animation: rise-out-of-line 900ms var(--ease-out) 100ms both;
+  }
+
+  .hero-line {
+    animation: settle 700ms var(--ease-out) 300ms both;
+  }
+
+  .folder {
+    animation: settle var(--duration-enter) var(--ease-out) both;
+    animation-delay: calc(350ms + var(--order) * var(--stagger));
+  }
+
+  .trace [data-ui] {
+    animation: draw-across 1100ms var(--ease-out) 800ms both;
+  }
+
+  .trace [data-ui].trace-picture--tall {
+    animation-name: draw-down;
+  }
+}
+
+@keyframes rise-out-of-line {
+  from {
+    transform: translateY(110%);
+  }
+}
+
+@keyframes settle {
+  from {
+    transform: translateY(var(--space-6));
+  }
+}
+
+@keyframes draw-across {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+
+@keyframes draw-down {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+}
+
+/* A phone: the name on two lines, the folders edge to edge, tabs left, centre and right. */
+@media (max-width: 39.99rem) {
+  .folder-tab {
+    width: 33.333%;
+    left: calc(var(--phone-slot) * 33.333%);
+  }
+
+  /* From the front: left, centre, right, and round again, as the desktop's fifths run. */
+  .folder--lab,
+  .folder--cases {
+    --phone-slot: 0;
+  }
+
+  .folder--runs,
+  .folder--numbers {
+    --phone-slot: 1;
+  }
+
+  .folder--method {
+    --phone-slot: 2;
+  }
+
+  .hero-line {
+    font-size: var(--step-body);
+  }
+
+  .folder-head .button {
+    flex: 1 1 100%;
+  }
+
+  [data-ui].trace-picture--wide {
+    display: none;
+  }
+
+  [data-ui].trace-picture--tall {
+    display: block;
+  }
+}

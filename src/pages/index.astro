@@ -1,16 +1,66 @@
 ---
+import { picture, summary } from '../build/picture.ts';
+import { recordedRun } from '../build/recorded-run.ts';
+import TracePicture from '../components/TracePicture.astro';
+import { micros } from '../engine/kernel/units.ts';
+import { SERVERS } from '../engine/run.ts';
 import Base from '../layouts/Base.astro';
+import '../styles/home.css';
 import { site } from '../site.config';
+
+const run = recordedRun();
+
+// The window that holds the cut, the election and the first answers after it: from the tenth of a
+// second before the cut, for seven tenths.
+const TENTH = 100_000;
+const from = micros(Math.floor((run.cutAt - TENTH) / TENTH) * TENTH);
+const to = micros(from + 7 * TENTH);
+const shown = picture(run.trace, SERVERS, { from, to, quiet: false });
+const said = summary(run);
+
+const hex = (word: number) => word.toString(16).padStart(8, '0');
+const seed = `${hex(run.description.seed.high)}-${hex(run.description.seed.low)}`;
+const tenths = (time: number) => (time / (10 * TENTH)).toFixed(1);
+const title = `The trace of run ${seed}, from ${tenths(from)} s to ${tenths(to)} s`;
+
+// Back to front. Only the Lab exists yet; the others are tabs with no link until they do.
+const closed = ['Numbers', 'Cases', 'Method', 'Runs'];
 ---
 
-<Base title="Break My Database" description={site.description} path="/">
-  <h1>Break my database</h1>
-  <p>
-    A replicated database running in your browser. Cut its network, crash its servers, and see
-    whether it loses your data.
-  </p>
-  <p>
-    It is being built now. The code is public as it grows:
-    <a href={site.repository}>moraine15/break-my-database</a>
-  </p>
+<Base title="Break My Database" description={site.description} path="/" layout="own">
+  <section class="hero" aria-labelledby="title">
+    <h1 id="title">
+      <span class="hero-title">Break my database</span>
+    </h1>
+    <p class="hero-line">
+      A replicated database running in your browser. Cut its network, crash its servers, see whether
+      it loses your data.
+    </p>
+  </section>
+
+  <div class="stack">
+    <ul class="closed-folders" aria-label="Sections">
+      {closed.map((name) => (
+        <li class={`folder folder--${name.toLowerCase()}`}>
+          <span class="folder-tab">{name}</span>
+        </li>
+      ))}
+    </ul>
+    <section class="folder folder--lab paper" aria-labelledby="lab">
+      <h2 class="folder-tab" id="lab">
+        <a href="/lab">Lab</a>
+      </h2>
+      <div class="folder-head">
+        <a class="button" href="/lab">
+          Break it
+        </a>
+        <p class="run-seed">run {seed}</p>
+      </div>
+      <figure class="trace">
+        <TracePicture picture={shown} title={title} summary={said} />
+        <TracePicture picture={shown} title={title} summary={said} tall />
+        <figcaption class="trace-summary">{said}</figcaption>
+      </figure>
+    </section>
+  </div>
 </Base>

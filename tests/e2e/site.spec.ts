@@ -1,6 +1,7 @@
 import { request as send } from 'node:http';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { recordedRun } from '../../src/build/recorded-run.ts';
 import { EXPECTED_CSP, EXPECTED_HEADERS, parseCsp } from '../support/expected-headers';
 import { pages } from '../support/pages';
 
@@ -139,6 +140,77 @@ test('the page reads with scripts turned off', async ({ browser }) => {
   await expect(page.locator('h1')).toHaveText('Break my database');
   await expect(page.locator('footer')).toContainText('Made by Pierce Josse');
   await context.close();
+});
+
+test.describe('the first screen', () => {
+  test('holds the title, the action and the trace with scripts turned off', async ({ browser }) => {
+    const run = recordedRun();
+    const oldLeader = `n${String(run.oldLeader + 1)}`;
+    const context = await browser.newContext({ javaScriptEnabled: false });
+    const page = await context.newPage();
+    await page.goto('/');
+
+    await expect(page.locator('h1')).toHaveCount(1);
+    await expect(page.locator('h1')).toHaveText('Break my database');
+    const action = page.getByRole('link', { name: 'Break it', exact: true });
+    await expect(action).toHaveCount(1);
+    await expect(action).toHaveAttribute('href', '/lab');
+
+    const trace = page.locator('svg[role="img"]').and(page.getByRole('img'));
+    await expect(trace).toHaveCount(1);
+    await expect(trace).toHaveAccessibleDescription(new RegExp(`^${oldLeader} led term`));
+    await expect(trace).toHaveAccessibleDescription(/no rule was broken\.$/);
+    // The same facts in words beside the picture, for whoever cannot see it.
+    const said = await trace.evaluate((svg) => svg.querySelector('desc')?.textContent ?? '');
+    await expect(page.locator('figure figcaption')).toHaveText(said);
+    await expect(page.locator('figure figcaption')).toBeVisible();
+    await context.close();
+  });
+
+  test('has a tab for each of the five sections, and links only to the one that exists', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await expect(page.locator('.folder-tab')).toHaveText([
+      'Numbers',
+      'Cases',
+      'Method',
+      'Runs',
+      'Lab',
+    ]);
+    await expect(page.locator('.folder-tab').getByRole('link')).toHaveCount(1);
+    await expect(page.locator('.folder-tab').getByRole('link')).toHaveAttribute('href', '/lab');
+    for (const name of ['Numbers', 'Cases', 'Method', 'Runs']) {
+      await expect(page.getByRole('link', { name, exact: true })).toHaveCount(0);
+    }
+  });
+
+  for (const width of [320, 768, 1440]) {
+    test(`fits ${String(width)} pixels with no sideways scroll and a headline of two lines at most`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto('/');
+      await page.evaluate(() => document.fonts.ready);
+      const measured = await page.evaluate(() => {
+        const title = document.querySelector('h1');
+        if (title === null) return null;
+        const style = getComputedStyle(title);
+        const padding =
+          Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom);
+        return {
+          page: document.documentElement.scrollWidth,
+          view: document.documentElement.clientWidth,
+          // The lines alone, without the room kept around them.
+          height: title.getBoundingClientRect().height - padding,
+          line: Number.parseFloat(style.lineHeight),
+        };
+      });
+      expect(measured).not.toBeNull();
+      expect(measured?.page).toBeLessThanOrEqual(measured?.view ?? 0);
+      expect(measured?.height).toBeLessThanOrEqual((measured?.line ?? 0) * 2 + 1);
+    });
+  }
 });
 
 test('keyboard focus shows a ring that stands out from the page', async ({ page }) => {
