@@ -27,6 +27,7 @@ describe('the issue form for a violation', () => {
     expect(text).toMatch(/^name: I found a violation with no planted bug$/m);
     expect(text).toMatch(/^description: \S.*$/m);
     expect(text).toMatch(/^title: 'Violation: '$/m);
+    expect(text).toMatch(/^body:$/m);
   });
 
   it('asks for the run link in a required field named run, which the Lab fills in', () => {
