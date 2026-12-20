@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { geometry } from '../../src/picture/geometry.ts';
-import type { Drawing, Label } from '../../src/picture/geometry.ts';
+import { geometry, labelBox } from '../../src/picture/geometry.ts';
+import type { Drawing, Form, Label } from '../../src/picture/geometry.ts';
+import { recordedRun } from '../../src/build/recorded-run.ts';
 import { picture } from '../../src/picture/model.ts';
 import type { Fault } from '../../src/engine/kernel/faults.ts';
 import { micros, nodeId } from '../../src/engine/kernel/units.ts';
@@ -476,4 +477,61 @@ describe('the geometry of a picture', () => {
     // The axis starts at the 32 wide gutter and is 300 long.
     expect(drawing.marked).toMatchObject({ x: 152, width: 60 });
   });
+});
+
+describe('the names of faults close together', () => {
+  // The forget-the-vote run: n4 crashes and restarts 1.4 ms later, in a picture of one second.
+  const close = [
+    ...booted,
+    fault(159_012, { kind: 'crash', node: n(3) }),
+    fault(160_456, { kind: 'restart', node: n(3) }),
+    role(170_000, 0, 'follower', 0),
+  ];
+  const forms: [Form, number][] = [
+    ['wide', 780],
+    ['tall', 640],
+    ['strip', 300],
+  ];
+
+  it.each(forms)(
+    'do not print over each other, and stay inside the drawing, %s',
+    (form, length) => {
+      const drawing = geometry(drawn(close, 0, 1_000_000), { form, length });
+      const named = drawing.labels.filter((label) => label.strong);
+      expect(named.map((label) => label.text).join(' ')).toContain('crash n4');
+      expect(named.map((label) => label.text).join(' ')).toContain('restart n4');
+      const boxes = named.map(labelBox);
+      for (const [place, one] of boxes.entries()) {
+        expect(one.x).toBeGreaterThanOrEqual(0);
+        expect(one.x + one.width).toBeLessThanOrEqual(drawing.width);
+        for (const other of boxes.slice(place + 1)) {
+          const apart =
+            one.x + one.width <= other.x ||
+            other.x + other.width <= one.x ||
+            one.y + one.height <= other.y ||
+            other.y + other.height <= one.y;
+          expect(apart).toBe(true);
+        }
+      }
+    },
+  );
+
+  it.each(forms)(
+    'are drawn one to a fault when they are far apart, as the recorded run, %s',
+    (form, length) => {
+      const run = recordedRun();
+      const whole = picture(run.trace, SERVERS, {
+        from: at(0),
+        to: run.stoppedAt,
+        heartbeats: false,
+      });
+      const named = geometry(whole, { form, length }).labels.filter((label) => label.strong);
+      const said = whole.marks.map((mark) => mark.text);
+      if (form === 'tall') {
+        expect(named.map((label) => label.text).join(' ')).toBe(said.join(' '));
+      } else {
+        expect(named.map((label) => label.text)).toEqual(said);
+      }
+    },
+  );
 });

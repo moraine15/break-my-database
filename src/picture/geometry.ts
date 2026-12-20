@@ -121,6 +121,21 @@ const textWidth = (said: string): number => said.length * 7.2;
 /** About how wide an operation's label is, with room on either side, to write it only where it fits. */
 const labelWidth = (said: string): number => said.length * 7.8 + 16;
 
+/**
+ * About where a label's words fall: their width as drawn (at their scale), from where their anchor
+ * puts them, one line high, the baseline 12 below its top. For checking that labels stay apart.
+ */
+export function labelBox(label: Label): Box {
+  const width = textWidth(label.text) * label.scale;
+  const x =
+    label.anchor === 'start'
+      ? label.x
+      : label.anchor === 'end'
+        ? label.x - width
+        : label.x - width / 2;
+  return { x, y: label.y - 12, width, height: LINE };
+}
+
 /** The words of a fault's name, in lines no wider than `room`; a word wider than that has its own line. */
 function wrap(said: string, room: number): string[] {
   const lines: string[] = [];
@@ -297,11 +312,30 @@ export function geometry(picture: Picture, layout: Layout): Drawing {
   // A fault's name: over the drawing above the lanes, beside its mark; or, running downward, in the
   // tick gutter on its own lines under the fault's time, where it costs no width.
   const labels: Label[] = [];
+  // Faults whose names would print over each other are named together, in time order, from the
+  // first one's place: "crash n4, restart n4". One line beside the marks reads as one event in the
+  // wide and strip forms, and wraps in the tall form's gutter like any long name; stacked lines
+  // would run into the lanes above or below them. Each fault keeps its own mark.
+  const room = gutter - 8;
+  const named: { at: number; text: string }[] = [];
   for (const mark of marks) {
+    const last = named.at(-1);
+    const meets =
+      last !== undefined &&
+      (tall
+        ? along(mark.at) + 24 <
+          along(last.at) + 24 + (wrap(last.text, room).length - 1) * LINE + LINE
+        : along(mark.at) + 4 < along(last.at) + 8 + textWidth(last.text) + 4);
+    if (last !== undefined && meets) {
+      last.text = `${last.text}, ${mark.text}`;
+    } else {
+      named.push({ at: mark.at, text: mark.text });
+    }
+  }
+  for (const mark of named) {
     const [x, y] = at(mark.at, 0);
     if (tall) {
       // A single word longer than the gutter is drawn smaller to fit it.
-      const room = gutter - 8;
       wrap(mark.text, room).forEach((line, place) => {
         labels.push({
           ...words(room, y + 24 + place * LINE, line, 'end'),
