@@ -20,6 +20,18 @@ import { n } from './kernel/world.ts';
 
 const SECOND = 1_000_000;
 
+/** A copy of `list` with a hole at `place`. */
+function withHole<T>(list: readonly T[], place: number): T[] {
+  const copy: T[] = [];
+  for (const [index, item] of list.entries()) {
+    if (index !== place) {
+      copy[index] = item;
+    }
+  }
+  copy.length = list.length;
+  return copy;
+}
+
 const calm = (seedLow: number): RunDescription => ({
   engineVersion: ENGINE_VERSION,
   plantedBug: null,
@@ -276,6 +288,32 @@ describe('a run of the database', { timeout: 60_000 }, () => {
       { ok: false, reason: 'no such server' },
       { ok: false, reason: 'faults are listed in time order' },
     ]);
+  });
+
+  it('refuses a list of faults with a hole, or with an entry that is not a fault, without throwing', () => {
+    const heal: Intervention = { at: micros(1), fault: { kind: 'heal-all' } };
+    // A structured clone keeps holes, so a description from a page can hold one.
+    const holed = withHole([heal, heal, heal], 1);
+    const notEntries = [null, 7, { at: micros(2) }, { at: micros(2), fault: null }];
+    const partition = (side: unknown): Intervention[] => [
+      { at: micros(1), fault: { kind: 'partition', side: side as NodeId[] } },
+    ];
+    const timeReason = 'a fault happens at a whole microsecond inside the run';
+    expect(checkDescription({ ...calm(1), interventions: holed })).toEqual({
+      ok: false,
+      reason: timeReason,
+    });
+    for (const entry of notEntries) {
+      expect(
+        checkDescription({ ...calm(1), interventions: [heal, entry as Intervention] }),
+      ).toEqual({ ok: false, reason: timeReason });
+    }
+    for (const side of [withHole([0, 1, 2], 0), [0, 'x'], [0, -1]]) {
+      expect(checkDescription({ ...calm(1), interventions: partition(side) })).toEqual({
+        ok: false,
+        reason: 'no such server',
+      });
+    }
   });
 
   it('accepts 256 faults from outside with the schedule off, and every planted bug', () => {

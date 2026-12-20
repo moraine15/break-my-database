@@ -15,6 +15,7 @@ import type {
 import { MAX_RATE, MIN_RATE } from '../../../src/engine/kernel/clock.ts';
 import { MAX_EXTRA_DELAY } from '../../../src/engine/kernel/network.ts';
 import { micros, nodeId } from '../../../src/engine/kernel/units.ts';
+import type { NodeId } from '../../../src/engine/kernel/units.ts';
 
 const n = nodeId;
 
@@ -77,6 +78,30 @@ describe('checking a fault that comes from outside', () => {
     ],
   ])('refuses %o: %s', (fault, reason) => {
     expect(checkFault(fault, 5)).toEqual(no(reason));
+  });
+
+  it('refuses a server id that is not one, wherever it stands, and a side with a hole', () => {
+    // From outside anything can stand where a server id should: a structured clone keeps holes.
+    const holed = [n(0), n(1), n(2)];
+    // eslint-disable-next-line @typescript-eslint/no-array-delete
+    delete holed[0];
+    const notIds = [-1, 1.5, Number.NaN, '1', null] as unknown as NodeId[];
+    const faults: Fault[] = [
+      { kind: 'partition', side: holed },
+      ...notIds.map((member): Fault => ({ kind: 'partition', side: [n(0), member] })),
+      ...notIds.map((node): Fault => ({ kind: 'crash', node })),
+      ...notIds.map((a): Fault => ({ kind: 'cut-link', a, b: n(1) })),
+    ];
+    for (const fault of faults) {
+      expect(checkFault(fault, 5)).toEqual(no('no such server'));
+    }
+  });
+
+  it('looks at no more of a side than the servers there are', () => {
+    const long = Array.from({ length: 1_000 }, () => n(1));
+    expect(checkFault({ kind: 'partition', side: long }, 5)).toEqual(
+      no('a partition names each server once'),
+    );
   });
 });
 

@@ -119,6 +119,19 @@ function isChaos(value: unknown): boolean {
   );
 }
 
+/** An object with a time and a fault object; checkInterventions looks at the fault itself. */
+function isIntervention(value: unknown): value is Intervention {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'at' in value &&
+    'fault' in value &&
+    typeof value.at === 'number' &&
+    typeof value.fault === 'object' &&
+    value.fault !== null
+  );
+}
+
 /** The most faults a run takes from outside: the schedule's room is theirs when it is off. */
 function outsideLimit(chaos: Chaos): number {
   return chaos.schedule ? MAX_OUTSIDE_FAULTS : MAX_INTERVENTIONS;
@@ -142,8 +155,14 @@ export function checkDescription(description: RunDescription): DescriptionCheck 
   if (interventions.length > outsideLimit(chaos)) {
     return refuse('a run takes 160 faults from outside with the schedule on, 256 with it off');
   }
-  // The kernel trusts a fault's time; at most MAX_INTERVENTIONS turns.
-  for (const { at } of interventions) {
+  // The kernel trusts a fault's time. A for..of gives a hole in the list as undefined (a
+  // structured clone keeps holes), and an entry that is not a fault at a time is refused with it.
+  // At most MAX_INTERVENTIONS turns: the list's length was checked above.
+  for (const intervention of interventions as readonly unknown[]) {
+    if (!isIntervention(intervention)) {
+      return refuse('a fault happens at a whole microsecond inside the run');
+    }
+    const { at } = intervention;
     if (!Number.isSafeInteger(at) || at < 0 || at >= MAX_RUN_MICROS) {
       return refuse('a fault happens at a whole microsecond inside the run');
     }

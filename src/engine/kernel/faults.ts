@@ -53,12 +53,20 @@ function refuse(reason: FaultProblem): FaultCheck {
   return { ok: false, reason };
 }
 
+/**
+ * A server of this run. From outside anything can stand where a server id should, a hole in an
+ * array included (a structured clone keeps holes), so this looks at the value itself.
+ */
+function isServer(value: unknown, servers: number): boolean {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < servers;
+}
+
 /** For a fault that comes from outside: the Lab's controls or a run link. Never throws. */
 export function checkFault(fault: Fault, servers: number): FaultCheck {
   switch (fault.kind) {
     case 'cut-link':
     case 'slow-link': {
-      if (fault.a >= servers || fault.b >= servers) {
+      if (!isServer(fault.a, servers) || !isServer(fault.b, servers)) {
         return refuse('no such server');
       }
       if (fault.a === fault.b) {
@@ -70,13 +78,18 @@ export function checkFault(fault: Fault, servers: number): FaultCheck {
       return fine;
     }
     case 'partition': {
-      if (fault.side.some((member) => member >= servers)) {
-        return refuse('no such server');
+      const { side } = fault;
+      // By index, so a hole is looked at too. At most servers + 1 turns: a longer side names some
+      // server twice, or one that does not exist.
+      for (let place = 0; place < side.length && place <= servers; place += 1) {
+        if (!isServer(side[place], servers)) {
+          return refuse('no such server');
+        }
       }
-      if (new Set(fault.side).size !== fault.side.length) {
+      if (side.length > servers || new Set(side).size !== side.length) {
         return refuse('a partition names each server once');
       }
-      if (fault.side.length === 0 || fault.side.length === servers) {
+      if (side.length === 0 || side.length === servers) {
         return refuse('a partition leaves servers on both sides');
       }
       return fine;
@@ -84,16 +97,16 @@ export function checkFault(fault: Fault, servers: number): FaultCheck {
     case 'isolate':
     case 'crash':
     case 'restart':
-      return fault.node >= servers ? refuse('no such server') : fine;
+      return isServer(fault.node, servers) ? fine : refuse('no such server');
     case 'pause':
-      if (fault.node >= servers) {
+      if (!isServer(fault.node, servers)) {
         return refuse('no such server');
       }
       return fault.forMicros >= 1 && fault.forMicros <= MAX_PAUSE
         ? fine
         : refuse('a pause lasts between 1 microsecond and 30 seconds');
     case 'clock-rate':
-      if (fault.node >= servers) {
+      if (!isServer(fault.node, servers)) {
         return refuse('no such server');
       }
       return Number.isInteger(fault.partsPerMillion) &&
