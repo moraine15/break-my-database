@@ -3,7 +3,7 @@
 import { parseArgs } from 'node:util';
 import { micros } from '../src/engine/kernel/units.ts';
 import { seconds, traceLine } from '../src/engine/record/print.ts';
-import { createRun, ENGINE_VERSION, SERVERS } from '../src/engine/run.ts';
+import { CALM, CHAOS, createRun, ENGINE_VERSION, SERVERS } from '../src/engine/run.ts';
 import type { Run } from '../src/engine/run.ts';
 import { ownArguments, wholeNumber } from './arguments.ts';
 
@@ -51,7 +51,8 @@ function trace({ seed, calm, until }: Asked): void {
   try {
     run = createRun({
       engineVersion: ENGINE_VERSION,
-      chaos: !calm,
+      plantedBug: null,
+      chaos: calm ? CALM : CHAOS,
       seed: { high: 0, low: seed },
       interventions: [],
     });

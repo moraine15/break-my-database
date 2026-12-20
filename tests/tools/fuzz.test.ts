@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { MAX_RUN_MICROS } from '../../src/engine/kernel/sim.ts';
 import { micros } from '../../src/engine/kernel/units.ts';
-import { createRun, ENGINE_VERSION } from '../../src/engine/run.ts';
+import { CHAOS, createRun, ENGINE_VERSION } from '../../src/engine/run.ts';
 
 // Runs the tool the way a person does: plain Node, no test runner in between.
 function fuzz(...args: string[]) {
@@ -23,7 +23,8 @@ describe('the fuzz command', { timeout: 60_000 }, () => {
   it('computes the same runs as the test runner', () => {
     const run = createRun({
       engineVersion: ENGINE_VERSION,
-      chaos: true,
+      plantedBug: null,
+      chaos: CHAOS,
       seed: { high: 0, low: 7 },
       interventions: [],
     });

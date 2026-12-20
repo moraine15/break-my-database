@@ -4,18 +4,26 @@ import type { Fault } from '../../src/engine/kernel/faults.ts';
 import { MAX_RUN_MICROS } from '../../src/engine/kernel/sim.ts';
 import { micros } from '../../src/engine/kernel/units.ts';
 import { traceLine } from '../../src/engine/record/print.ts';
-import { checkDescription, createRun, ENGINE_VERSION, SERVERS } from '../../src/engine/run.ts';
+import {
+  CALM,
+  CHAOS,
+  checkDescription,
+  createRun,
+  ENGINE_VERSION,
+  SERVERS,
+} from '../../src/engine/run.ts';
 import type { Run, RunDescription } from '../../src/engine/run.ts';
 import { n } from './kernel/world.ts';
 
 const calm = (seedLow: number): RunDescription => ({
   engineVersion: ENGINE_VERSION,
-  chaos: false,
+  plantedBug: null,
+  chaos: CALM,
   seed: { high: 0, low: seedLow },
   interventions: [],
 });
 
-const stormy = (seedLow: number): RunDescription => ({ ...calm(seedLow), chaos: true });
+const stormy = (seedLow: number): RunDescription => ({ ...calm(seedLow), chaos: CHAOS });
 
 const toEnd = (run: Run): void => {
   run.runUntil(micros(MAX_RUN_MICROS));
@@ -73,6 +81,22 @@ describe('a run with chaos on', { timeout: 60_000 }, () => {
       answered += run.operations().filter((operation) => operation.result !== null).length;
     }
     expect(answered).toBeGreaterThan(2_000);
+  });
+
+  it('gives the same run with the schedule off and its faults listed from outside', () => {
+    const description = stormy(1);
+    const scheduled = finish(description);
+    const schedule = chaosSchedule(description.seed, SERVERS, micros(MAX_RUN_MICROS));
+    const listed = {
+      ...description,
+      chaos: { messages: true, schedule: false },
+      interventions: schedule,
+    };
+    expect(checkDescription(listed)).toEqual({ ok: true });
+    const run = finish(listed);
+    expect(run.fingerprint()).toBe(scheduled.fingerprint());
+    expect(lines(run)).toEqual(lines(scheduled));
+    expect(run.operations()).toEqual(scheduled.operations());
   });
 
   it('replays a fault injected at the instant of a scheduled one', () => {

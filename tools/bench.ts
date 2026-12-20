@@ -4,7 +4,7 @@
 import { parseArgs } from 'node:util';
 import { MAX_RUN_MICROS } from '../src/engine/kernel/sim.ts';
 import { micros } from '../src/engine/kernel/units.ts';
-import { createRun, ENGINE_VERSION } from '../src/engine/run.ts';
+import { CHAOS, createRun, ENGINE_VERSION } from '../src/engine/run.ts';
 import { ownArguments, wholeNumber } from './arguments.ts';
 
 const USAGE = 'usage: node tools/bench.ts [--runs <1 to 1000>]';
@@ -38,7 +38,8 @@ if (runs === undefined) {
   for (let seed = 1; seed <= runs; seed += 1) {
     const run = createRun({
       engineVersion: ENGINE_VERSION,
-      chaos: true,
+      plantedBug: null,
+      chaos: CHAOS,
       seed: { high: 0, low: seed },
       interventions: [],
     });

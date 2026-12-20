@@ -3,7 +3,7 @@ import { micros } from '../engine/kernel/units.ts';
 import type { Micros, NodeId } from '../engine/kernel/units.ts';
 import type { Role } from '../engine/raft/types.ts';
 import type { TraceEvent } from '../engine/record/trace.ts';
-import { createRun, ENGINE_VERSION } from '../engine/run.ts';
+import { CALM, createRun, ENGINE_VERSION } from '../engine/run.ts';
 import type { ClusterView, RunDescription } from '../engine/run.ts';
 
 // The one run the pages show. It is computed in every build, so a change in the engine's
@@ -40,7 +40,8 @@ export interface RecordedRun {
 
 const calm = (interventions: RunDescription['interventions']): RunDescription => ({
   engineVersion: ENGINE_VERSION,
-  chaos: false,
+  plantedBug: null,
+  chaos: CALM,
   seed: SEED,
   interventions,
 });

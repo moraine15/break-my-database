@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { MAX_RUN_MICROS } from '../../src/engine/kernel/sim.ts';
 import { micros } from '../../src/engine/kernel/units.ts';
-import { createRun, ENGINE_VERSION } from '../../src/engine/run.ts';
+import { CALM, createRun, ENGINE_VERSION } from '../../src/engine/run.ts';
 
 // Runs the tool the way a person does: plain Node, no test runner in between. A whole run prints
 // far more than the default megabyte a spawned process may write.
@@ -31,7 +31,8 @@ describe('the trace command', { timeout: 60_000 }, () => {
   it('prints the same run as the test runner computes', () => {
     const run = createRun({
       engineVersion: ENGINE_VERSION,
-      chaos: false,
+      plantedBug: null,
+      chaos: CALM,
       seed: { high: 0, low: 1 },
       interventions: [],
     });

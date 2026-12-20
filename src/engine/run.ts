@@ -13,7 +13,7 @@ import type { Client, ClientStepped } from './clients/client.ts';
 import { createHistory } from './clients/history.ts';
 import type { HistorySnapshot, Operation } from './clients/history.ts';
 import { chaosSchedule } from './kernel/chaos.ts';
-import { checkInterventions } from './kernel/faults.ts';
+import { checkInterventions, MAX_INTERVENTIONS } from './kernel/faults.ts';
 import type { Fault, Intervention, InterventionsProblem } from './kernel/faults.ts';
 import { createFingerprint } from './kernel/fingerprint.ts';
 import type { Seed } from './kernel/rng.ts';
@@ -40,12 +40,50 @@ export const CLIENTS = 4;
 export const HEARTBEAT = 50_000;
 export const ELECTION_MIN = 150_000;
 export const ELECTION_MAX = 300_000;
-/** Faults a run takes from outside: the rest of the kernel's 256 is MAX_CHAOS_FAULTS, for chaos. */
+/**
+ * Faults a run takes from outside with the schedule on: the rest of the kernel's 256 is
+ * MAX_CHAOS_FAULTS, for the schedule. With the schedule off a run takes all 256.
+ */
 export const MAX_OUTSIDE_FAULTS = 160;
+
+export type PlantedBug =
+  | 'vote-for-anyone'
+  | 'count-old-terms'
+  | 'forget-the-vote'
+  | 'answer-before-saving'
+  | 'read-from-memory'
+  | 'trust-the-clock'
+  | 'apply-twice'
+  | 'keep-the-wrong-tail';
+
+export const PLANTED_BUGS: readonly PlantedBug[] = [
+  'vote-for-anyone',
+  'count-old-terms',
+  'forget-the-vote',
+  'answer-before-saving',
+  'read-from-memory',
+  'trust-the-clock',
+  'apply-twice',
+  'keep-the-wrong-tail',
+];
+
+/**
+ * The two kinds of chaos. `messages`: the network loses, doubles and delays messages at random.
+ * `schedule`: the faults `chaosSchedule` makes from the seed alone are in the run from its start.
+ */
+export interface Chaos {
+  readonly messages: boolean;
+  readonly schedule: boolean;
+}
+
+export const CALM: Chaos = { messages: false, schedule: false };
+export const CHAOS: Chaos = { messages: true, schedule: true };
 
 export interface RunDescription {
   readonly engineVersion: number;
-  readonly chaos: boolean;
+  /** A planted bug is named and checked, but no code consults it yet: every run is correct. */
+  readonly plantedBug: PlantedBug | null;
+  readonly chaos: Chaos;
   readonly seed: Seed;
   readonly interventions: readonly Intervention[];
 }
@@ -54,8 +92,10 @@ export type DescriptionProblem =
   | InterventionsProblem
   | 'a seed is two unsigned 32-bit numbers'
   | 'an engine version is a whole number from 1'
+  | 'no such planted bug'
+  | 'chaos is two switches, messages and schedule'
   | 'a fault happens at a whole microsecond inside the run'
-  | 'a run takes 160 faults from outside at most';
+  | 'a run takes 160 faults from outside with the schedule on, 256 with it off';
 
 type DescriptionCheck =
   { readonly ok: true } | { readonly ok: false; readonly reason: DescriptionProblem };
@@ -70,19 +110,46 @@ function refuse(reason: DescriptionProblem): DescriptionCheck {
   return { ok: false, reason };
 }
 
+// A description from outside may hold anything where its type promises these.
+function isPlantedBug(value: unknown): boolean {
+  return value === null || PLANTED_BUGS.some((name) => name === value);
+}
+
+function isChaos(value: unknown): boolean {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'messages' in value &&
+    'schedule' in value &&
+    typeof value.messages === 'boolean' &&
+    typeof value.schedule === 'boolean'
+  );
+}
+
+/** The most faults a run takes from outside: the schedule's room is theirs when it is off. */
+function outsideLimit(chaos: Chaos): number {
+  return chaos.schedule ? MAX_OUTSIDE_FAULTS : MAX_INTERVENTIONS;
+}
+
 /** For a description from outside, such as a run link. Never throws. */
 export function checkDescription(description: RunDescription): DescriptionCheck {
-  const { seed, engineVersion, interventions } = description;
+  const { seed, engineVersion, plantedBug, chaos, interventions } = description;
   if (!isWord(seed.high) || !isWord(seed.low)) {
     return refuse('a seed is two unsigned 32-bit numbers');
   }
   if (!Number.isSafeInteger(engineVersion) || engineVersion < 1) {
     return refuse('an engine version is a whole number from 1');
   }
-  if (interventions.length > MAX_OUTSIDE_FAULTS) {
-    return refuse('a run takes 160 faults from outside at most');
+  if (!isPlantedBug(plantedBug)) {
+    return refuse('no such planted bug');
   }
-  // The kernel trusts a fault's time; at most MAX_OUTSIDE_FAULTS turns.
+  if (!isChaos(chaos)) {
+    return refuse('chaos is two switches, messages and schedule');
+  }
+  if (interventions.length > outsideLimit(chaos)) {
+    return refuse('a run takes 160 faults from outside with the schedule on, 256 with it off');
+  }
+  // The kernel trusts a fault's time; at most MAX_INTERVENTIONS turns.
   for (const { at } of interventions) {
     if (!Number.isSafeInteger(at) || at < 0 || at >= MAX_RUN_MICROS) {
       return refuse('a fault happens at a whole microsecond inside the run');
@@ -200,9 +267,15 @@ function copied(fault: Fault): Fault {
 export function createRun(description: RunDescription): Run {
   const checked = checkDescription(description);
   assert(checked.ok, 'a run is made from a description that was checked');
-  const { chaos, seed } = description;
-  const schedule = chaos ? chaosSchedule(seed, SERVERS, micros(MAX_RUN_MICROS)) : [];
-  // At most MAX_OUTSIDE_FAULTS turns.
+  const { plantedBug, seed } = description;
+  // A copy, so a caller that changes its own object later changes nothing here.
+  const chaos: Chaos = {
+    messages: description.chaos.messages,
+    schedule: description.chaos.schedule,
+  };
+  const schedule = chaos.schedule ? chaosSchedule(seed, SERVERS, micros(MAX_RUN_MICROS)) : [];
+  const outsideMost = outsideLimit(chaos);
+  // At most MAX_INTERVENTIONS turns.
   const outside = description.interventions.map(({ at, fault }) => ({ at, fault: copied(fault) }));
 
   // One fingerprint, set back to its start for each message, so a digest makes no new object.
@@ -212,7 +285,7 @@ export function createRun(description: RunDescription): Run {
     seed,
     servers: SERVERS,
     clients: CLIENTS,
-    chaos,
+    chaos: chaos.messages,
     blankDisk: blankSaved(),
     digest(packet) {
       words.restore(blankWords);
@@ -485,14 +558,14 @@ export function createRun(description: RunDescription): Run {
       }
     },
     inject(fault) {
-      if (recorded.length >= MAX_OUTSIDE_FAULTS) {
+      if (recorded.length >= outsideMost) {
         return { ok: false, reason: 'too many faults' };
       }
       const own = copied(fault);
       const injected = sim.inject(own);
       if (injected.ok) {
         // After every recorded fault whose time is not later: the order the kernel runs them in.
-        // At most MAX_OUTSIDE_FAULTS turns.
+        // At most MAX_INTERVENTIONS turns.
         let place = recorded.length;
         while (place > 0 && (recorded[place - 1]?.at ?? 0) > injected.at) {
           place -= 1;
@@ -503,7 +576,8 @@ export function createRun(description: RunDescription): Run {
     },
     description: () => ({
       engineVersion: ENGINE_VERSION,
-      chaos,
+      plantedBug,
+      chaos: { ...chaos },
       seed,
       interventions: recorded.slice(),
     }),

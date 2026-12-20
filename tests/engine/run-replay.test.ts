@@ -4,18 +4,26 @@ import { MAX_RUN_MICROS } from '../../src/engine/kernel/sim.ts';
 import { micros } from '../../src/engine/kernel/units.ts';
 import type { NodeId } from '../../src/engine/kernel/units.ts';
 import { traceLine } from '../../src/engine/record/print.ts';
-import { checkDescription, createRun, ENGINE_VERSION, SERVERS } from '../../src/engine/run.ts';
+import {
+  CALM,
+  CHAOS,
+  checkDescription,
+  createRun,
+  ENGINE_VERSION,
+  SERVERS,
+} from '../../src/engine/run.ts';
 import type { Run, RunDescription } from '../../src/engine/run.ts';
 import { n } from './kernel/world.ts';
 
 const calm = (seedLow: number): RunDescription => ({
   engineVersion: ENGINE_VERSION,
-  chaos: false,
+  plantedBug: null,
+  chaos: CALM,
   seed: { high: 0, low: seedLow },
   interventions: [],
 });
 
-const stormy = (seedLow: number): RunDescription => ({ ...calm(seedLow), chaos: true });
+const stormy = (seedLow: number): RunDescription => ({ ...calm(seedLow), chaos: CHAOS });
 
 /** The one server that calls itself leader with the highest term. */
 function leader(run: Run): NodeId {

@@ -3,7 +3,7 @@ import { recordedRun } from '../../src/build/recorded-run.ts';
 import type { RecordedRun } from '../../src/build/recorded-run.ts';
 import { micros } from '../../src/engine/kernel/units.ts';
 import type { NodeId } from '../../src/engine/kernel/units.ts';
-import { createRun, SERVERS } from '../../src/engine/run.ts';
+import { CALM, createRun, SERVERS } from '../../src/engine/run.ts';
 import type { Role } from '../../src/engine/raft/types.ts';
 
 // Moves whenever the engine's behaviour does, and the pictures on the site move with it: when it
@@ -47,9 +47,10 @@ describe('the recorded run', { timeout: 60_000 }, () => {
     expect(replay.trace()).toEqual(run.trace);
   });
 
-  it('runs the seed 9C41-07E2, without chaos', () => {
+  it('runs the seed 9C41-07E2, without chaos or a planted bug', () => {
     expect(run.description.seed).toEqual({ high: 0, low: 0x9c4107e2 });
-    expect(run.description.chaos).toBe(false);
+    expect(run.description.chaos).toEqual(CALM);
+    expect(run.description.plantedBug).toBeNull();
   });
 
   it('is computed once and remembered', () => {

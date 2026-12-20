@@ -3,7 +3,7 @@ import type { Fault } from '../../src/engine/kernel/faults.ts';
 import { MAX_RUN_MICROS } from '../../src/engine/kernel/sim.ts';
 import { micros } from '../../src/engine/kernel/units.ts';
 import type { NodeId } from '../../src/engine/kernel/units.ts';
-import { createRun, ENGINE_VERSION } from '../../src/engine/run.ts';
+import { CALM, CHAOS, createRun, ENGINE_VERSION } from '../../src/engine/run.ts';
 import type { Run, RunDescription, ServerNow } from '../../src/engine/run.ts';
 import { n } from './kernel/world.ts';
 
@@ -11,7 +11,8 @@ const MS = 1_000;
 
 const calm = (seedLow: number): RunDescription => ({
   engineVersion: ENGINE_VERSION,
-  chaos: false,
+  plantedBug: null,
+  chaos: CALM,
   seed: { high: 0, low: seedLow },
   interventions: [],
 });
@@ -184,12 +185,17 @@ describe('a run with faults', { timeout: 60_000 }, () => {
     expect(run.verdict().violations).toEqual([]);
   });
 
-  it('refuses the 161st fault from outside', () => {
-    const run = createRun(calm(1));
-    for (let count = 0; count < 160; count += 1) {
-      expect(run.inject({ kind: 'heal-all' })).toMatchObject({ ok: true });
-      run.step();
+  it('refuses the 161st fault from outside with the schedule on, the 257th with it off', () => {
+    for (const [chaos, limit] of [
+      [CHAOS, 160],
+      [CALM, 256],
+    ] as const) {
+      const run = createRun({ ...calm(1), chaos });
+      for (let count = 0; count < limit; count += 1) {
+        expect(run.inject({ kind: 'heal-all' })).toMatchObject({ ok: true });
+        run.step();
+      }
+      expect(run.inject({ kind: 'heal-all' })).toEqual({ ok: false, reason: 'too many faults' });
     }
-    expect(run.inject({ kind: 'heal-all' })).toEqual({ ok: false, reason: 'too many faults' });
   });
 });

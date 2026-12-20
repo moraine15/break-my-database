@@ -1,10 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import type { Intervention } from '../../src/engine/kernel/faults.ts';
+import { chaosSchedule } from '../../src/engine/kernel/chaos.ts';
+import type { Fault, Intervention } from '../../src/engine/kernel/faults.ts';
 import { MAX_EVENTS, MAX_RUN_MICROS } from '../../src/engine/kernel/sim.ts';
 import { micros } from '../../src/engine/kernel/units.ts';
 import type { Micros, NodeId } from '../../src/engine/kernel/units.ts';
 import { traceLine } from '../../src/engine/record/print.ts';
-import { checkDescription, createRun, ENGINE_VERSION, SERVERS } from '../../src/engine/run.ts';
+import {
+  CALM,
+  CHAOS,
+  checkDescription,
+  createRun,
+  ENGINE_VERSION,
+  PLANTED_BUGS,
+  SERVERS,
+} from '../../src/engine/run.ts';
 import type { Run, RunDescription } from '../../src/engine/run.ts';
 import { n } from './kernel/world.ts';
 
@@ -12,7 +21,8 @@ const SECOND = 1_000_000;
 
 const calm = (seedLow: number): RunDescription => ({
   engineVersion: ENGINE_VERSION,
-  chaos: false,
+  plantedBug: null,
+  chaos: CALM,
   seed: { high: 0, low: seedLow },
   interventions: [],
 });
@@ -30,6 +40,11 @@ function leader(run: Run): NodeId {
 const toEnd = (run: Run): void => {
   run.runUntil(micros(MAX_RUN_MICROS));
 };
+
+const faultsIn = (run: Run): { at: number; fault: Fault }[] =>
+  run
+    .trace()
+    .flatMap((event) => (event.kind === 'fault' ? [{ at: event.at, fault: event.fault }] : []));
 
 describe('a run of the database', { timeout: 60_000 }, () => {
   it('elects one leader within two seconds', () => {
@@ -173,6 +188,8 @@ describe('a run of the database', { timeout: 60_000 }, () => {
 
   it('refuses a description that is wrong, by name', () => {
     const heal = (at: number): Intervention => ({ at: at as Micros, fault: { kind: 'heal-all' } });
+    const heals = (count: number): Intervention[] =>
+      Array.from({ length: count }, (_, at) => heal(at));
     const wrong: RunDescription[] = [
       { ...calm(1), seed: { high: -1, low: 0 } },
       { ...calm(1), seed: { high: 0, low: 2 ** 32 } },
@@ -181,7 +198,11 @@ describe('a run of the database', { timeout: 60_000 }, () => {
       { ...calm(1), interventions: [heal(-1)] },
       { ...calm(1), interventions: [heal(0.5)] },
       { ...calm(1), interventions: [heal(120_000_000)] },
-      { ...calm(1), interventions: Array.from({ length: 161 }, (_, at) => heal(at)) },
+      { ...calm(1), chaos: CHAOS, interventions: heals(161) },
+      { ...calm(1), interventions: heals(257) },
+      { ...calm(1), plantedBug: 'no-such' as never },
+      { ...calm(1), chaos: true as never },
+      { ...calm(1), chaos: { messages: true } as never },
       {
         ...calm(1),
         interventions: [{ at: micros(1), fault: { kind: 'crash', node: n(9) } }],
@@ -190,6 +211,8 @@ describe('a run of the database', { timeout: 60_000 }, () => {
     ];
     const seedReason = 'a seed is two unsigned 32-bit numbers';
     const timeReason = 'a fault happens at a whole microsecond inside the run';
+    const countReason = 'a run takes 160 faults from outside with the schedule on, 256 with it off';
+    const chaosReason = 'chaos is two switches, messages and schedule';
     expect(wrong.map((description) => checkDescription(description))).toEqual([
       { ok: false, reason: seedReason },
       { ok: false, reason: seedReason },
@@ -198,10 +221,51 @@ describe('a run of the database', { timeout: 60_000 }, () => {
       { ok: false, reason: timeReason },
       { ok: false, reason: timeReason },
       { ok: false, reason: timeReason },
-      { ok: false, reason: 'a run takes 160 faults from outside at most' },
+      { ok: false, reason: countReason },
+      { ok: false, reason: countReason },
+      { ok: false, reason: 'no such planted bug' },
+      { ok: false, reason: chaosReason },
+      { ok: false, reason: chaosReason },
       { ok: false, reason: 'no such server' },
       { ok: false, reason: 'faults are listed in time order' },
     ]);
+  });
+
+  it('accepts 256 faults from outside with the schedule off, and every planted bug', () => {
+    const heals = Array.from({ length: 256 }, (_, at) => ({
+      at: micros(at),
+      fault: { kind: 'heal-all' } as const,
+    }));
+    expect(checkDescription({ ...calm(1), interventions: heals })).toEqual({ ok: true });
+    expect(checkDescription({ ...calm(1), chaos: CHAOS, interventions: heals.slice(96) })).toEqual({
+      ok: true,
+    });
+    for (const plantedBug of PLANTED_BUGS) {
+      expect(checkDescription({ ...calm(1), plantedBug })).toEqual({ ok: true });
+    }
+  });
+
+  it('disturbs messages without a schedule of faults', () => {
+    const calmRun = createRun(calm(1));
+    toEnd(calmRun);
+    const run = createRun({ ...calm(1), chaos: { messages: true, schedule: false } });
+    toEnd(run);
+    expect(faultsIn(run)).toEqual([]);
+    expect(run.fingerprint()).not.toBe(calmRun.fingerprint());
+  });
+
+  it('runs the schedule of faults without disturbing messages', () => {
+    const description = { ...calm(1), chaos: { messages: false, schedule: true } };
+    const run = createRun(description);
+    toEnd(run);
+    const scheduled = chaosSchedule(description.seed, SERVERS, micros(MAX_RUN_MICROS)).filter(
+      ({ at }) => at <= run.now(),
+    );
+    expect(scheduled.length).toBeGreaterThan(0);
+    expect(faultsIn(run)).toEqual(scheduled);
+    expect(run.trace().some((event) => event.kind === 'dropped' && event.why === 'chaos')).toBe(
+      false,
+    );
   });
 
   it('accepts a description of another engine version', () => {

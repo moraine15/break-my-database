@@ -5,7 +5,7 @@ import { parseArgs } from 'node:util';
 import { MAX_RUN_MICROS } from '../src/engine/kernel/sim.ts';
 import { micros } from '../src/engine/kernel/units.ts';
 import { invariantWords, seconds } from '../src/engine/record/print.ts';
-import { createRun, ENGINE_VERSION } from '../src/engine/run.ts';
+import { CHAOS, createRun, ENGINE_VERSION } from '../src/engine/run.ts';
 import type { Run } from '../src/engine/run.ts';
 import { ownArguments, wholeNumber } from './arguments.ts';
 
@@ -63,7 +63,8 @@ function runSeed(seed: number): { readonly run: Run } | { readonly found: readon
   try {
     run = createRun({
       engineVersion: ENGINE_VERSION,
-      chaos: true,
+      plantedBug: null,
+      chaos: CHAOS,
       seed: { high: 0, low: seed },
       interventions: [],
     });
