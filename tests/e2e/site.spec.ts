@@ -275,11 +275,16 @@ test.describe('the Lab', () => {
     expect(roles.filter((role) => role.trim() === 'leader')).toHaveLength(1);
 
     await expect(page.getByRole('list', { name: 'Faults' }).getByRole('listitem')).toHaveCount(2);
+    // The five rules, then the checker's answer with the number of operations it checked.
     const rules = page.getByRole('list', { name: 'Verdict' }).getByRole('listitem');
-    await expect(rules).toHaveCount(5);
+    await expect(rules).toHaveCount(6);
     for (const rule of await rules.allTextContents()) {
       expect(rule.trim()).toMatch(/held$/);
     }
+    const answered = run.operations.filter((operation) => operation.result !== null).length;
+    await expect(rules.last()).toHaveText(
+      new RegExp(`^\\s*Answers linearizable\\s+${String(answered)} checked\\s+held\\s*$`),
+    );
     await expect(page.getByRole('table', { name: 'Events' }).locator('tbody tr')).toHaveCount(12);
     await expect(page.getByRole('heading', { name: 'Planted bug' })).toBeVisible();
 

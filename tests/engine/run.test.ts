@@ -111,6 +111,40 @@ describe('a run of the database', { timeout: 60_000 }, () => {
     }
   });
 
+  it('finds the answers of a calm run linearizable, with nothing to explain', () => {
+    const run = createRun(calm(1));
+    toEnd(run);
+    const { linearizable, explanation } = run.verdict();
+    const answered = run.operations().filter((operation) => operation.result !== null).length;
+    expect(linearizable).toMatchObject({ kind: 'linearizable', operations: answered });
+    expect(answered).toBeGreaterThan(0);
+    expect(explanation).toBeNull();
+  });
+
+  it('checks the answers again only when the history has grown', () => {
+    const run = createRun(calm(1));
+    run.runUntil(micros(2 * SECOND));
+    const first = run.verdict().linearizable;
+    expect(run.verdict().linearizable).toBe(first);
+    run.runUntil(micros(3 * SECOND));
+    const later = run.verdict().linearizable;
+    expect(later).not.toBe(first);
+    expect(run.verdict().linearizable).toBe(later);
+  });
+
+  it('checks the answers again after a restore', () => {
+    const run = createRun(calm(1));
+    run.runUntil(micros(2 * SECOND));
+    const saved = run.snapshot();
+    const before = run.verdict().linearizable;
+    run.runUntil(micros(3 * SECOND));
+    // Back to the same length of history: only forgetting can make the answer new.
+    run.restore(saved);
+    const after = run.verdict().linearizable;
+    expect(after).not.toBe(before);
+    expect(after).toEqual(before);
+  });
+
   it("keeps every server's log and commit index close together", () => {
     const run = createRun(calm(2));
     toEnd(run);

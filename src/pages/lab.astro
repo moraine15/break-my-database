@@ -4,6 +4,7 @@ import { recordedRun } from '../build/recorded-run.ts';
 import LabPanel from '../components/lab/LabPanel.astro';
 import TraceKey from '../components/lab/TraceKey.astro';
 import TracePicture from '../components/TracePicture.astro';
+import { explain } from '../engine/check/explain.ts';
 import type { InvariantName } from '../engine/check/invariants.ts';
 import { micros } from '../engine/kernel/units.ts';
 import { eventText, invariantWords, seconds, seedText } from '../engine/record/print.ts';
@@ -62,8 +63,22 @@ const rules = (Object.keys(RULES) as InvariantName[]).map((rule) => {
     broken: at !== undefined,
   };
 });
+// After the rules, the checker's answer: whether one order of the operations explains every
+// answer the clients heard, with how many it checked, or why not in one sentence.
+const { linearizable } = run;
+const answers =
+  linearizable.kind === 'linearizable'
+    ? { checked: linearizable.operations, state: 'held', broken: false }
+    : linearizable.kind === 'violation'
+      ? {
+          checked: null,
+          state: explain(run.operations, linearizable.blocked, SERVERS).sentence,
+          broken: true,
+        }
+      : { checked: null, state: 'not decided within the budget', broken: false };
 // The recording has stopped, so the verdict is for the whole run.
-const verdict = broken.size === 0 ? 'No rule broken in this run' : 'A rule was broken in this run';
+const anyBroken = broken.size > 0 || answers.broken;
+const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in this run';
 ---
 
 <Base
@@ -81,7 +96,7 @@ const verdict = broken.size === 0 ? 'No rule broken in this run' : 'A rule was b
         <h1 class="lab-title">
           Run <span class="lab-seed">{seed}</span>
         </h1>
-        <p class:list={['lab-verdict', { 'is-broken': broken.size > 0 }]}>{verdict}</p>
+        <p class:list={['lab-verdict', { 'is-broken': anyBroken }]}>{verdict}</p>
       </div>
       <div class="lab-lines">
         <div class="lab-said">
@@ -192,6 +207,17 @@ const verdict = broken.size === 0 ? 'No rule broken in this run' : 'A rule was b
               <span class="lab-state">{rule.state}</span>
             </li>
           ))}
+          <li class:list={{ 'is-broken': answers.broken }}>
+            <span>Answers linearizable</span>
+            <span class="lab-state">
+              {answers.checked !== null && (
+                <span class="lab-checked">
+                  <span class="num">{answers.checked}</span> checked
+                </span>
+              )}
+              {answers.state}
+            </span>
+          </li>
         </ul>
       </LabPanel>
 

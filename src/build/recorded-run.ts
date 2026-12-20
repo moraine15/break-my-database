@@ -1,3 +1,4 @@
+import type { Linearizability } from '../engine/check/linearizable.ts';
 import type { Operation } from '../engine/clients/history.ts';
 import { micros } from '../engine/kernel/units.ts';
 import type { Micros, NodeId } from '../engine/kernel/units.ts';
@@ -34,6 +35,8 @@ export interface RecordedRun {
   readonly events: number;
   readonly trace: readonly TraceEvent[];
   readonly operations: readonly Operation[];
+  /** The checker's answer for those operations: whether one order explains every answer. */
+  readonly linearizable: Linearizability;
   /** The cluster where the recording stops. */
   readonly cluster: ClusterView;
 }
@@ -106,6 +109,7 @@ function record(): RecordedRun {
     events: run.events(),
     trace,
     operations: run.operations(),
+    linearizable: run.verdict().linearizable,
     cluster: run.cluster(),
   };
 }

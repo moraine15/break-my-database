@@ -1,6 +1,10 @@
 import { assert, unreachable } from './assert.ts';
+import { explain } from './check/explain.ts';
+import type { Explanation } from './check/explain.ts';
 import { createInvariants } from './check/invariants.ts';
 import type { InvariantsSnapshot, ServerView, Violation } from './check/invariants.ts';
+import { checkLinearizable } from './check/linearizable.ts';
+import type { Linearizability } from './check/linearizable.ts';
 import {
   BACKOFF,
   REQUEST_TIMEOUT,
@@ -177,9 +181,19 @@ export interface ServerNow {
 }
 export type ClusterView = readonly ServerNow[];
 
-/** The linearizability checker, still to come, adds its result here. */
+/** What the invariants saw broken, and whether one order of the operations explains every answer. */
 export interface Verdict {
   readonly violations: readonly Violation[];
+  readonly linearizable: Linearizability;
+  /** Exactly when `linearizable` is a violation: it in one sentence. */
+  readonly explanation: Explanation | null;
+}
+
+/** The checker's answer for a history of `length` events. */
+interface Checked {
+  readonly length: number;
+  readonly linearizable: Linearizability;
+  readonly explanation: Explanation | null;
 }
 
 /** What the kernel carries: a message, numbered from 1 in the order it was sent. */
@@ -223,6 +237,7 @@ export interface Run {
   trace(): readonly TraceEvent[];
   operations(): readonly Operation[];
   cluster(): ClusterView;
+  /** Runs the checker if the history has grown since the last call; otherwise its answer then. */
   verdict(): Verdict;
   fingerprint(): number;
   snapshot(): RunSnapshot;
@@ -315,6 +330,8 @@ export function createRun(description: RunDescription, options: RunOptions = { t
   // holds the schedule's; a description lists only these.
   let recorded: Intervention[] = outside.slice();
   let nextPacket = 1;
+  // The checker's last answer, kept until the history grows; a restore forgets it.
+  let answered: Checked | null = null;
   // The log positions of the writes a server acknowledged in the step being carried out. One
   // array for the whole run: the invariants read it and keep nothing of it.
   const acknowledged: Index[] = [];
@@ -635,7 +652,23 @@ export function createRun(description: RunDescription, options: RunOptions = { t
       }
       return view;
     },
-    verdict: () => ({ violations: invariants.violations().slice() }),
+    verdict() {
+      const length = history.events().length;
+      if (answered?.length !== length) {
+        const operations = history.operations();
+        const linearizable = checkLinearizable(operations);
+        answered = {
+          length,
+          linearizable,
+          explanation:
+            linearizable.kind === 'violation'
+              ? explain(operations, linearizable.blocked, SERVERS)
+              : null,
+        };
+      }
+      const { linearizable, explanation } = answered;
+      return { violations: invariants.violations().slice(), linearizable, explanation };
+    },
     fingerprint: () => sim.fingerprint(),
     snapshot: () => ({
       sim: sim.snapshot(),
@@ -656,6 +689,7 @@ export function createRun(description: RunDescription, options: RunOptions = { t
       invariants.restore(snapshot.invariants);
       recorded = snapshot.recorded.slice();
       nextPacket = snapshot.nextPacket;
+      answered = null;
     },
   };
 }

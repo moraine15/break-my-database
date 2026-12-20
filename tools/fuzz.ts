@@ -1,6 +1,7 @@
 // Runs many seeds of the database with chaos on, each to its end, and stops at the first one that
-// breaks a rule or stops the engine with an assertion. A seed it names is one
-// `node tools/trace.ts --seed n` prints.
+// breaks a rule, whose answers no one order explains, or that stops the engine with an assertion.
+// A seed whose history the checker cannot decide within its budget is named, and the run goes on.
+// A seed it names is one `node tools/trace.ts --seed n` prints.
 import { parseArgs } from 'node:util';
 import { MAX_RUN_MICROS } from '../src/engine/kernel/sim.ts';
 import { micros } from '../src/engine/kernel/units.ts';
@@ -73,12 +74,19 @@ function runSeed(seed: number): { readonly run: Run } | { readonly found: readon
     return { found: broken === undefined ? [stopped] : [broken, stopped] };
   }
   const broken = brokenRule(name, run);
-  return broken === undefined ? { run } : { found: [broken] };
+  if (broken !== undefined) {
+    return { found: [broken] };
+  }
+  const { explanation } = run.verdict();
+  return explanation === null
+    ? { run }
+    : { found: [`${name} is not linearizable: ${explanation.sentence}`] };
 }
 
 function fuzz({ seeds, from }: Asked): void {
   let events = 0;
   let answered = 0;
+  let undecided = 0;
   for (let seed = from; seed < from + seeds; seed += 1) {
     const outcome = runSeed(seed);
     if ('found' in outcome) {
@@ -89,6 +97,10 @@ function fuzz({ seeds, from }: Asked): void {
       process.exitCode = 1;
       return;
     }
+    if (outcome.run.verdict().linearizable.kind === 'undecided') {
+      console.log(`seed ${seedInBothForms(seed)} could not be decided within the budget`);
+      undecided += 1;
+    }
     events += outcome.run.events();
     answered += outcome.run.operations().filter((operation) => operation.result !== null).length;
   }
@@ -96,6 +108,11 @@ function fuzz({ seeds, from }: Asked): void {
     `${String(seeds)} seeds from ${seedInBothForms(from)}, ${String(events)} events, ${String(answered)} operations answered`,
   );
   console.log('no rule broken');
+  console.log(
+    undecided === 0
+      ? 'every history linearizable'
+      : `${String(seeds - undecided)} histories linearizable, ${String(undecided)} undecided`,
+  );
 }
 
 const asked = seedsAsked(ownArguments(process.argv.slice(2)));

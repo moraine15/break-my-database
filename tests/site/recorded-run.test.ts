@@ -124,6 +124,16 @@ describe('the recorded run', { timeout: 60_000 }, () => {
     expect(leaders).toEqual([run.newLeader]);
   });
 
+  it("keeps the checker's answer: every answered operation explained by one order", () => {
+    const answered = run.operations.filter((operation) => operation.result !== null).length;
+    expect(run.linearizable).toMatchObject({ kind: 'linearizable', operations: answered });
+    const replay = createRun(run.description);
+    while (replay.events() < run.events) {
+      replay.step();
+    }
+    expect(run.linearizable).toEqual(replay.verdict().linearizable);
+  });
+
   it('counts its events and keeps its operations', () => {
     expect(run.events).toBeGreaterThan(1_000);
     expect(run.operations.length).toBeGreaterThan(0);

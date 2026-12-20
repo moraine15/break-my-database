@@ -1,10 +1,12 @@
-// Prints one run of the database as text, one line per event of its trace, and then how far it
-// got and its fingerprint. Seed n is the same seed the fuzz command names.
+// Prints one run of the database as text, one line per event of its trace, then how far it got
+// and its fingerprint, and last whether one order of its operations explains every answer. Seed n
+// is the same seed the fuzz command names.
 import { parseArgs } from 'node:util';
+import { unreachable } from '../src/engine/assert.ts';
 import { micros } from '../src/engine/kernel/units.ts';
 import { seconds, traceLine } from '../src/engine/record/print.ts';
 import { CALM, CHAOS, createRun, SERVERS } from '../src/engine/run.ts';
-import type { Run } from '../src/engine/run.ts';
+import type { Run, Verdict } from '../src/engine/run.ts';
 import { ownArguments, wholeNumber } from './arguments.ts';
 import { describeSeed, fingerprintText, parseSeed } from './seeds.ts';
 
@@ -46,6 +48,20 @@ function runAsked(args: string[]): Asked | undefined {
   return seed === undefined || until === undefined ? undefined : { seed, calm, until };
 }
 
+/** The checker's answer as the last line: "linearizable", or why not in one sentence. */
+function linearizability({ linearizable, explanation }: Verdict): string {
+  switch (linearizable.kind) {
+    case 'linearizable':
+      return 'linearizable';
+    case 'violation':
+      return explanation?.sentence ?? 'not linearizable';
+    case 'undecided':
+      return 'could not be decided within the budget';
+    default:
+      return unreachable(linearizable);
+  }
+}
+
 function trace({ seed, calm, until }: Asked): void {
   let run: Run | undefined;
   let stopped: string | undefined;
@@ -63,6 +79,7 @@ function trace({ seed, calm, until }: Asked): void {
   } else if (run !== undefined) {
     const print = fingerprintText(run.fingerprint());
     lines.push(`${String(run.events())} events to ${seconds(run.now())} s, fingerprint ${print}`);
+    lines.push(linearizability(run.verdict()));
   }
   // One write: a whole run is over a hundred thousand lines.
   console.log(lines.join('\n'));

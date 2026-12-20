@@ -13,7 +13,8 @@ function trace(...args: string[]) {
   });
 }
 
-const lastLine = (stdout: string): string => stdout.trimEnd().split('\n').at(-1) ?? '';
+/** The line before the checker's answer: how far the run got and its fingerprint. */
+const endLine = (stdout: string): string => stdout.trimEnd().split('\n').at(-2) ?? '';
 
 describe('the trace command', { timeout: 60_000 }, () => {
   it('prints a run as lines of text', () => {
@@ -23,9 +24,10 @@ describe('the trace command', { timeout: 60_000 }, () => {
     const lines = stdout.trimEnd().split('\n');
     expect(lines[0]).toBe('  0.000000  n1 is a follower in term 0');
     expect(lines.some((line) => line.endsWith('is the leader of term 1'))).toBe(true);
-    const events = lines.slice(0, -1);
+    const events = lines.slice(0, -2);
     expect(events.filter((line) => !/^ *\d+\.\d{6}$/.test(line.slice(0, 10)))).toEqual([]);
-    expect(lines.at(-1)).toMatch(/^\d+ events to \d+\.\d{6} s, fingerprint [0-9a-f]{8}$/);
+    expect(lines.at(-2)).toMatch(/^\d+ events to \d+\.\d{6} s, fingerprint [0-9a-f]{8}$/);
+    expect(lines.at(-1)).toBe('linearizable');
   });
 
   it('prints the same run as the test runner computes', () => {
@@ -38,7 +40,7 @@ describe('the trace command', { timeout: 60_000 }, () => {
     });
     run.runUntil(micros(MAX_RUN_MICROS));
     const print = run.fingerprint().toString(16).padStart(8, '0');
-    expect(lastLine(trace('--seed', '1', '--calm').stdout)).toMatch(
+    expect(endLine(trace('--seed', '1', '--calm').stdout)).toMatch(
       new RegExp(`, fingerprint ${print}$`),
     );
   });

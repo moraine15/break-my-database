@@ -1,4 +1,5 @@
 import { unreachable } from '../engine/assert.ts';
+import type { Linearizability } from '../engine/check/linearizable.ts';
 import { micros, nodeId } from '../engine/kernel/units.ts';
 import type { Micros, NodeId } from '../engine/kernel/units.ts';
 import type { Message } from '../engine/raft/messages.ts';
@@ -378,9 +379,24 @@ function election(run: RecordedRun): { led: Role; won: Role } {
   return { led, won };
 }
 
+/** Whether one order explains every answer, as a clause of the finding. */
+function explained(linearizable: Linearizability): string {
+  switch (linearizable.kind) {
+    case 'linearizable':
+      return 'every answer is explained by one order';
+    case 'violation':
+      return 'no one order explains every answer';
+    case 'undecided':
+      return 'whether one order explains every answer was not decided';
+    default:
+      return unreachable(linearizable);
+  }
+}
+
 /**
  * The Lab's one finding, in one sentence: who took over and how soon after the cut, how many
- * operations were answered, and whether a rule was broken.
+ * operations were answered, whether one order explains every answer, and whether a rule was
+ * broken.
  */
 export function finding(run: RecordedRun): string {
   const { won } = election(run);
@@ -396,7 +412,7 @@ export function finding(run: RecordedRun): string {
     broken.length === 0
       ? 'no rule was broken'
       : `${broken.length === 1 ? 'a rule was' : `${String(broken.length)} rules were`} broken: ${broken.join(', ')}`;
-  return `${called(won.node)} took over ${hundredths(won.at - run.cutAt)} after ${called(run.oldLeader)} was cut off; ${String(answered)} ${answered === 1 ? 'operation was' : 'operations were'} answered and ${verdict}.`;
+  return `${called(won.node)} took over ${hundredths(won.at - run.cutAt)} after ${called(run.oldLeader)} was cut off; ${String(answered)} ${answered === 1 ? 'operation was' : 'operations were'} answered, ${explained(run.linearizable)}, and ${verdict}.`;
 }
 
 /**

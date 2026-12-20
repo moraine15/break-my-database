@@ -506,11 +506,11 @@ describe('the picture of the recorded run', { timeout: 60_000 }, () => {
   const time = (micros: number): string =>
     `${(Math.round(micros / 10_000) / 100).toFixed(2)}\u00a0s`;
 
-  it('finds in one sentence who took over, how soon, how many operations were answered and that no rule was broken', () => {
+  it('finds in one sentence who took over, how soon, how many operations were answered, that one order explains them and that no rule was broken', () => {
     const won = election();
     const answered = run.operations.filter((operation) => operation.result !== null).length;
     expect(finding(run)).toBe(
-      `${called(won.node)} took over ${time(won.at - run.cutAt)} after ${called(run.oldLeader)} was cut off; ${String(answered)} operations were answered and no rule was broken.`,
+      `${called(won.node)} took over ${time(won.at - run.cutAt)} after ${called(run.oldLeader)} was cut off; ${String(answered)} operations were answered, every answer is explained by one order, and no rule was broken.`,
     );
   });
 
@@ -523,7 +523,28 @@ describe('the picture of the recorded run', { timeout: 60_000 }, () => {
       ],
     };
     expect(finding(broken)).toMatch(
-      / operations were answered and a rule was broken: log matching.$/,
+      / operations were answered, every answer is explained by one order, and a rule was broken: log matching\.$/,
+    );
+  });
+
+  it('says so when no order explains the answers', () => {
+    const unexplained: RecordedRun = {
+      ...run,
+      linearizable: {
+        kind: 'violation',
+        blocked: { key: 'x', order: [], value: null, stuck: [0] },
+        steps: 1,
+      },
+    };
+    expect(finding(unexplained)).toMatch(
+      / operations were answered, no one order explains every answer, and no rule was broken\.$/,
+    );
+  });
+
+  it('says so when the checker could not decide', () => {
+    const undecided: RecordedRun = { ...run, linearizable: { kind: 'undecided', steps: 5 } };
+    expect(finding(undecided)).toMatch(
+      / operations were answered, whether one order explains every answer was not decided, and no rule was broken\.$/,
     );
   });
 

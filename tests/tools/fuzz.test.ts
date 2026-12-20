@@ -15,9 +15,10 @@ describe('the fuzz command', { timeout: 60_000 }, () => {
     expect(stderr).toBe('');
     expect(status).toBe(0);
     const lines = stdout.trimEnd().split('\n');
-    expect(lines).toHaveLength(2);
+    expect(lines).toHaveLength(3);
     expect(lines[0]).toMatch(/^3 seeds from 1 \(0000-0001\), \d+ events, \d+ operations answered$/);
     expect(lines[1]).toBe('no rule broken');
+    expect(lines[2]).toBe('every history linearizable');
   });
 
   it('computes the same runs as the test runner', () => {

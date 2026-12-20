@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { recordedRun } from '../../src/build/recorded-run.ts';
 import { site } from '../../src/site.config';
 import { pages } from '../support/pages';
 
@@ -47,5 +48,17 @@ describe('every built page', () => {
   it.each(pages)('$file credits the author', ({ html }) => {
     expect(html).toContain('Made by <a href="https://piercejosse.my.id/">Pierce Josse</a>');
     expect(html).toContain('href="https://github.com/moraine15"');
+  });
+});
+
+describe('the Lab page', () => {
+  it('counts in its verdict the operations the recorded run answered', { timeout: 60_000 }, () => {
+    const lab = pages.find((page) => page.file === 'lab.html');
+    const checked = pick(
+      lab?.html ?? '',
+      /<span class="lab-checked">\s*<span class="num">(\d+)<\/span>\s*checked\s*<\/span>/,
+    );
+    const answered = recordedRun().operations.filter((operation) => operation.result !== null);
+    expect(checked).toBe(String(answered.length));
   });
 });
