@@ -1,0 +1,22 @@
+name: I found a violation with no planted bug
+description: The Lab's check reported a broken rule or answers no single order explains, and no planted bug was switched on.
+title: 'Violation: '
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The Lab found a failure in a run with no planted bug switched on. That would be a real bug in the database. The run link holds everything needed to replay the run and nothing about you.
+  - type: textarea
+    id: run
+    attributes:
+      label: Run link
+      description: The Lab fills this in when you follow its "Report it with this run attached" link. Otherwise paste the address of the Lab page, which ends in "#r=" and the run's link, or use its "Copy link" button.
+    validations:
+      required: true
+  - type: textarea
+    id: what-i-did
+    attributes:
+      label: What you did
+      description: The faults you put in, in order, and anything you changed after going back in time.
+    validations:
+      required: false
