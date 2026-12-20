@@ -193,8 +193,13 @@ if (status !== null && figure !== null && caption !== null) {
         height: Math.max(room.height, drawing.height),
       };
       drawOn(live.canvas, { ...drawing, ...room }, live.look);
-      // The still pictures give way only to a drawn one.
-      figure.classList.add('is-live');
+      // The still pictures give way only to a drawn one. Hidden until then, the canvas had no
+      // width on the page to draw for, so it is drawn once more at the width it now has.
+      if (!figure.classList.contains('is-live')) {
+        figure.classList.add('is-live');
+        changed = true;
+        ask();
+      }
     }
     if (stripChanged) {
       const wait = stripAt + STRIP_EVERY - now;
