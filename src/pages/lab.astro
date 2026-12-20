@@ -126,7 +126,7 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
             form="strip"
             length={780}
             marked={{ from, to }}
-            class="lab-strip--wide"
+            class="lab-strip--wide lab-still"
           />
           <TracePicture
             picture={whole}
@@ -135,7 +135,7 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
             form="strip"
             length={300}
             marked={{ from, to }}
-            class="lab-strip--narrow"
+            class="lab-strip--narrow lab-still"
           />
           <p class="lab-window" id="trace-window">
             Above, the whole run. Below,{' '}
@@ -150,6 +150,7 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
             describedBy="finding"
             length={780}
             roles={false}
+            class="lab-still"
           />
           <TracePicture
             picture={detail}
@@ -157,6 +158,7 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
             describedBy="finding"
             form="tall"
             length={640}
+            class="lab-still"
           />
         </figure>
       </LabPanel>

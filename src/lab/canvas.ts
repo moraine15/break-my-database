@@ -224,11 +224,11 @@ const SVG = 'http://www.w3.org/2000/svg';
  * made inside `host`, which must be where the still pictures are, so that the same rules reach
  * them. A path kind's look is read the first time it is asked for, and then kept.
  */
-export function readLook(host: Element, classes: readonly string[]): Look {
+export function readLook(host: Element): Look {
   const sample = document.createElementNS(SVG, 'svg');
   sample.setAttribute('data-ui', '');
   sample.setAttribute('aria-hidden', 'true');
-  sample.setAttribute('class', ['lab-sample', ...classes].join(' '));
+  sample.setAttribute('class', 'lab-sample');
   host.append(sample);
 
   const make = (tag: string, className: string | null, parent: Element = sample): Element => {

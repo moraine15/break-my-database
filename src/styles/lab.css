@@ -234,6 +234,15 @@ body:has(.lab) {
   margin-inline: auto;
 }
 
+/* Live, the still pictures give way to the running ones, made by the page's script in the same
+   classes, the strip of the run so far and the detail on a canvas, once the canvas is drawn. The hidden sample carries the
+   picture's classes so that the canvas reads its strokes from these same rules. */
+.lab .lab-trace.is-live [data-ui].lab-still,
+.lab .lab-trace:not(.is-live) [data-ui].lab-live,
+.lab [data-ui].lab-sample {
+  display: none;
+}
+
 /* A whole run is many messages: drawn finer here, they read as the run's weave, and the lanes and
    the crosses stay in front of them. */
 .lab [data-ui] .message--entries,
