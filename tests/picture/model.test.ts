@@ -13,6 +13,7 @@ import type { TraceEvent } from '../../src/engine/record/trace.ts';
 import { CHAOS, createRun, ENGINE_VERSION, SERVERS } from '../../src/engine/run.ts';
 import { caption, createPictureModel, finding, picture } from '../../src/picture/model.ts';
 import type { Lane, Picture, PictureModel, Window } from '../../src/picture/model.ts';
+import { picture as reference } from './reference.ts';
 
 const at = micros;
 const n = nodeId;
@@ -837,6 +838,53 @@ describe('the picture model, fed as the trace arrives', { timeout: 120_000 }, ()
       }
       for (const model of models) {
         expect(model.events()).toBe(trace.length);
+      }
+    }
+  });
+
+  it('draws every window as a scan of the whole trace does, but for what changed on purpose', () => {
+    // What changed on purpose is left out: the lines' true times and due arrival, the bars' edges
+    // and open reach (an answer after the window was a null `to`), the newest known moment, and
+    // every line of a doubled message, whose copies are now paired with their ends by arrival.
+    // An operation given up by its client also ends now; no run of the engine gives one up.
+    const same = (drawn: Picture, doubled: ReadonlySet<number>) => ({
+      ...drawn,
+      knownUntil: undefined,
+      lines: drawn.lines
+        .filter((line) => !doubled.has(line.id))
+        .map((line) => ({
+          id: line.id,
+          from: line.from,
+          to: line.to,
+          kind: line.kind,
+          sentAt: line.sentAt,
+          endedAt: line.endedAt,
+          outcome: line.outcome,
+          startsBefore: line.startsBefore,
+          endsAfter: line.endsAfter,
+        })),
+      bars: drawn.bars.map((bar) => ({
+        client: bar.client,
+        name: bar.name,
+        from: bar.from,
+        to: bar.endsAfter ? null : bar.to,
+        label: bar.label,
+      })),
+    });
+    for (const trace of [recorded, stormy]) {
+      const doubled = new Set(
+        trace.flatMap((event) =>
+          event.kind === 'sent' && event.arrivals.length > 1 ? [event.id] : [],
+        ),
+      );
+      const model = fed(trace, 333);
+      for (const shown of windows(trace, 50)) {
+        const scanned = reference(trace, SERVERS, shown);
+        expect(same(model.window(shown.from, shown.to, shown.heartbeats), doubled)).toEqual({
+          ...scanned,
+          knownUntil: undefined,
+          lines: scanned.lines.filter((line) => !doubled.has(line.id)),
+        });
       }
     }
   });
