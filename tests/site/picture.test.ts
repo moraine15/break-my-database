@@ -1,0 +1,378 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { picture, summary } from '../../src/build/picture.ts';
+import type { Lane, Picture } from '../../src/build/picture.ts';
+import { recordedRun } from '../../src/build/recorded-run.ts';
+import type { RecordedRun } from '../../src/build/recorded-run.ts';
+import type { Fault } from '../../src/engine/kernel/faults.ts';
+import { micros, nodeId } from '../../src/engine/kernel/units.ts';
+import type { Op, Result } from '../../src/engine/kv/store.ts';
+import type { Message } from '../../src/engine/raft/messages.ts';
+import { index, term } from '../../src/engine/raft/types.ts';
+import type { Role } from '../../src/engine/raft/types.ts';
+import { seconds, traceLine } from '../../src/engine/record/print.ts';
+import type { TraceEvent } from '../../src/engine/record/trace.ts';
+import { SERVERS } from '../../src/engine/run.ts';
+
+const at = micros;
+const n = nodeId;
+// The first client's id comes after the five servers'.
+const C1 = n(5);
+const C2 = n(6);
+
+const heartbeat: Message = {
+  kind: 'append-entries',
+  term: term(1),
+  prevLogIndex: index(0),
+  prevLogTerm: term(0),
+  entries: [],
+  leaderCommit: index(0),
+};
+const entries: Message = { ...heartbeat, entries: [{ term: term(1), command: { kind: 'noop' } }] };
+const appended: Message = { kind: 'append-result', term: term(1), success: true, index: index(1) };
+const matched: Message = { kind: 'append-result', term: term(1), success: true, index: index(0) };
+const voteRequest: Message = {
+  kind: 'request-vote',
+  term: term(1),
+  lastLogIndex: index(0),
+  lastLogTerm: term(0),
+};
+const vote: Message = { kind: 'vote', term: term(1), granted: true };
+
+const role = (time: number, node: number, as: Role, inTerm: number): TraceEvent => ({
+  kind: 'role',
+  at: at(time),
+  node: n(node),
+  role: as,
+  term: term(inTerm),
+});
+
+const fault = (time: number, what: Fault, applied = true): TraceEvent => ({
+  kind: 'fault',
+  at: at(time),
+  fault: what,
+  applied,
+});
+
+function sent(
+  time: number,
+  id: number,
+  from: number,
+  to: number,
+  message: Message,
+  arrivals: readonly number[],
+): TraceEvent {
+  return {
+    kind: 'sent',
+    at: at(time),
+    id,
+    from: n(from),
+    to: n(to),
+    message,
+    arrivals: arrivals.map(at),
+  };
+}
+
+function delivered(
+  time: number,
+  id: number,
+  from: number,
+  to: number,
+  message: Message,
+): TraceEvent {
+  return { kind: 'delivered', at: at(time), id, from: n(from), to: n(to), message };
+}
+
+const invoked = (time: number, client: number, number: number, op: Op): TraceEvent => ({
+  kind: 'invoked',
+  at: at(time),
+  client: n(client),
+  number,
+  op,
+});
+
+const completed = (time: number, client: number, number: number, result: Result): TraceEvent => ({
+  kind: 'completed',
+  at: at(time),
+  client: n(client),
+  number,
+  result,
+});
+
+/** Five servers booted at 0 as followers of term 0. */
+const booted: TraceEvent[] = [0, 1, 2, 3, 4].map((node) => role(0, node, 'follower', 0));
+
+const window = (from: number, to: number, quiet = true) => ({
+  from: at(from),
+  to: at(to),
+  quiet,
+});
+
+function lane(drawn: Picture, node: number): Lane {
+  const found = drawn.lanes[node];
+  if (found === undefined) {
+    throw new Error(`no lane ${String(node)}`);
+  }
+  return found;
+}
+
+describe('the lanes of a picture', () => {
+  it('names one lane per server', () => {
+    const drawn = picture(booted, SERVERS, window(0, 1_000));
+    expect(drawn.lanes.map((one) => [one.node, one.name])).toEqual([
+      [0, 'n1'],
+      [1, 'n2'],
+      [2, 'n3'],
+      [3, 'n4'],
+      [4, 'n5'],
+    ]);
+    expect(drawn.from).toBe(0);
+    expect(drawn.to).toBe(1_000);
+  });
+
+  it('draws a lane with no events in the window as one span of its earlier state', () => {
+    const trace = [...booted, role(100, 0, 'candidate', 1), role(200, 0, 'leader', 1)];
+    const drawn = picture(trace, SERVERS, window(1_000, 2_000));
+    expect(lane(drawn, 0).spans).toEqual([{ from: 1_000, to: 2_000, state: 'leader', term: 1 }]);
+    expect(lane(drawn, 1).spans).toEqual([{ from: 1_000, to: 2_000, state: 'follower', term: 0 }]);
+  });
+
+  it('splits a lane where its role changes inside the window', () => {
+    const trace = [...booted, role(300, 0, 'candidate', 1), role(500, 0, 'leader', 1)];
+    const drawn = picture(trace, SERVERS, window(100, 1_000));
+    expect(lane(drawn, 0).spans).toEqual([
+      { from: 100, to: 300, state: 'follower', term: 0 },
+      { from: 300, to: 500, state: 'candidate', term: 1 },
+      { from: 500, to: 1_000, state: 'leader', term: 1 },
+    ]);
+  });
+
+  it('shows a server as crashed from an applied crash to its restart', () => {
+    const trace = [
+      ...booted,
+      fault(300, { kind: 'crash', node: n(1) }),
+      fault(400, { kind: 'crash', node: n(2) }, false),
+      fault(700, { kind: 'restart', node: n(1) }),
+      role(700, 1, 'follower', 0),
+    ];
+    const drawn = picture(trace, SERVERS, window(0, 1_000));
+    expect(lane(drawn, 1).spans).toEqual([
+      { from: 0, to: 300, state: 'follower', term: 0 },
+      { from: 300, to: 700, state: 'crashed', term: 0 },
+      { from: 700, to: 1_000, state: 'follower', term: 0 },
+    ]);
+    expect(lane(drawn, 2).spans).toEqual([{ from: 0, to: 1_000, state: 'follower', term: 0 }]);
+  });
+});
+
+describe('the lines of a picture', () => {
+  it('clamps a message sent before the window and delivered inside it', () => {
+    const trace = [...booted, sent(50, 1, 0, 1, entries, [150]), delivered(150, 1, 0, 1, entries)];
+    expect(picture(trace, SERVERS, window(100, 1_000)).lines).toEqual([
+      { id: 1, from: 0, to: 1, kind: 'entries', sentAt: 100, endedAt: 150, outcome: 'delivered' },
+    ]);
+  });
+
+  it('ends a dropped message where it was sent', () => {
+    const trace: TraceEvent[] = [
+      ...booted,
+      { kind: 'dropped', at: at(200), id: 2, from: n(0), to: n(2), message: vote, why: 'link-cut' },
+    ];
+    expect(picture(trace, SERVERS, window(0, 1_000)).lines).toEqual([
+      { id: 2, from: 0, to: 2, kind: 'vote', sentAt: 200, endedAt: 200, outcome: 'dropped' },
+    ]);
+  });
+
+  it('ends a lost message where it was lost', () => {
+    const trace: TraceEvent[] = [
+      ...booted,
+      sent(200, 3, 2, 3, voteRequest, [260]),
+      {
+        kind: 'lost',
+        at: at(260),
+        id: 3,
+        from: n(2),
+        to: n(3),
+        message: voteRequest,
+        why: 'server-down',
+        held: false,
+      },
+    ];
+    expect(picture(trace, SERVERS, window(0, 1_000)).lines).toEqual([
+      { id: 3, from: 2, to: 3, kind: 'vote-request', sentAt: 200, endedAt: 260, outcome: 'lost' },
+    ]);
+  });
+
+  it('draws one line per copy of a doubled message, both with its id', () => {
+    const trace = [
+      ...booted,
+      sent(200, 4, 0, 4, entries, [230, 250]),
+      delivered(230, 4, 0, 4, entries),
+      delivered(250, 4, 0, 4, entries),
+    ];
+    expect(picture(trace, SERVERS, window(0, 1_000)).lines).toEqual([
+      { id: 4, from: 0, to: 4, kind: 'entries', sentAt: 200, endedAt: 230, outcome: 'delivered' },
+      { id: 4, from: 0, to: 4, kind: 'entries', sentAt: 200, endedAt: 250, outcome: 'delivered' },
+    ]);
+  });
+
+  it('leaves out lines wholly before or after the window', () => {
+    const trace = [
+      ...booted,
+      sent(10, 1, 0, 1, entries, [20]),
+      delivered(20, 1, 0, 1, entries),
+      sent(2_000, 2, 0, 1, entries, [2_010]),
+      delivered(2_010, 2, 0, 1, entries),
+    ];
+    expect(picture(trace, SERVERS, window(100, 1_000)).lines).toEqual([]);
+  });
+
+  it('draws a request and a reply between a client and a server', () => {
+    const request: Message = { kind: 'request', number: 1, op: { kind: 'read', key: 'x' } };
+    const reply: Message = { kind: 'result', number: 1, result: { kind: 'read', value: null } };
+    const redirect: Message = { kind: 'not-leader', number: 2, leader: n(0) };
+    const trace = [
+      ...booted,
+      sent(100, 1, 5, 0, request, [110]),
+      delivered(110, 1, 5, 0, request),
+      sent(110, 2, 0, 5, reply, [120]),
+      delivered(120, 2, 0, 5, reply),
+      sent(130, 3, 1, 6, redirect, [140]),
+      delivered(140, 3, 1, 6, redirect),
+    ];
+    expect(picture(trace, SERVERS, window(0, 1_000)).lines).toEqual([
+      { id: 1, from: 5, to: 0, kind: 'request', sentAt: 100, endedAt: 110, outcome: 'delivered' },
+      { id: 2, from: 0, to: 5, kind: 'reply', sentAt: 110, endedAt: 120, outcome: 'delivered' },
+      { id: 3, from: 1, to: 6, kind: 'reply', sentAt: 130, endedAt: 140, outcome: 'delivered' },
+    ]);
+  });
+
+  it('leaves out heartbeats with no entries and their results when quiet is false, and nothing else', () => {
+    const trace = [
+      ...booted,
+      sent(100, 1, 0, 1, heartbeat, [110]),
+      delivered(110, 1, 0, 1, heartbeat),
+      sent(110, 2, 1, 0, matched, [120]),
+      delivered(120, 2, 1, 0, matched),
+      sent(200, 3, 0, 1, entries, [210]),
+      delivered(210, 3, 0, 1, entries),
+      sent(210, 4, 1, 0, appended, [220]),
+      delivered(220, 4, 1, 0, appended),
+      sent(300, 5, 2, 3, voteRequest, [310]),
+      delivered(310, 5, 2, 3, voteRequest),
+      sent(310, 6, 3, 2, vote, [320]),
+      delivered(320, 6, 3, 2, vote),
+    ];
+    const ids = (quiet: boolean): number[] =>
+      picture(trace, SERVERS, window(0, 1_000, quiet)).lines.map((line) => line.id);
+    expect(ids(true)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(ids(false)).toEqual([3, 4, 5, 6]);
+  });
+});
+
+describe('the bars of a picture', () => {
+  it('leaves the end of an operation with no answer inside the window open', () => {
+    const trace = [
+      ...booted,
+      invoked(300, 5, 1, { kind: 'write', key: 'x', value: 21 }),
+      invoked(400, 6, 1, { kind: 'read', key: 'y' }),
+      completed(1_200, 6, 1, { kind: 'read', value: 37 }),
+    ];
+    expect(picture(trace, SERVERS, window(0, 1_000)).bars).toEqual([
+      { client: C1, name: 'c1', from: 300, to: null, label: 'write x = 21' },
+      { client: C2, name: 'c2', from: 400, to: null, label: 'read y' },
+    ]);
+  });
+
+  it('labels an operation by what was asked and what came back', () => {
+    const trace = [
+      ...booted,
+      invoked(50, 5, 1, { kind: 'write', key: 'x', value: 21 }),
+      completed(150, 5, 1, { kind: 'written' }),
+      invoked(200, 5, 2, { kind: 'read', key: 'y' }),
+      completed(250, 5, 2, { kind: 'read', value: 37 }),
+      invoked(300, 6, 1, { kind: 'cas', key: 'x', from: 21, to: 37 }),
+      completed(350, 6, 1, { kind: 'cas', swapped: true }),
+      invoked(400, 6, 2, { kind: 'cas', key: 'z', from: 1, to: 2 }),
+      completed(450, 6, 2, { kind: 'cas', swapped: false }),
+      invoked(500, 6, 3, { kind: 'read', key: 'z' }),
+      completed(550, 6, 3, { kind: 'read', value: null }),
+    ];
+    expect(picture(trace, SERVERS, window(100, 1_000)).bars).toEqual([
+      { client: C1, name: 'c1', from: 100, to: 150, label: 'write x = 21' },
+      { client: C1, name: 'c1', from: 200, to: 250, label: 'read y: 37' },
+      { client: C2, name: 'c2', from: 300, to: 350, label: 'x from 21 to 37: swapped' },
+      { client: C2, name: 'c2', from: 400, to: 450, label: 'z from 1 to 2: not swapped' },
+      { client: C2, name: 'c2', from: 500, to: 550, label: 'read z: nothing written yet' },
+    ]);
+  });
+});
+
+describe('the marks of a picture', () => {
+  it("names each fault in the window in the trace's own words", () => {
+    const isolate = fault(2_000_001, { kind: 'isolate', node: n(2) });
+    const heal = fault(4_000_001, { kind: 'heal-all' });
+    const unapplied = fault(4_500_000, { kind: 'restart', node: n(1) }, false);
+    const early = fault(10, { kind: 'crash', node: n(0) });
+    const drawn = picture([...booted, early, isolate, heal, unapplied], SERVERS, window(100, 6e6));
+    expect(drawn.marks).toEqual([
+      { at: 2_000_001, text: 'isolate n3' },
+      { at: 4_000_001, text: 'heal all' },
+      { at: 4_500_000, text: 'restart n2 (not applied)' },
+    ]);
+    const lines = [isolate, heal, unapplied].map((event) => traceLine(event, SERVERS));
+    drawn.marks.forEach((mark, place) => {
+      expect(lines[place]).toContain(`fault: ${mark.text}`);
+    });
+  });
+
+  it('lists the violations in the window', () => {
+    const trace: TraceEvent[] = [
+      ...booted,
+      { kind: 'violation', at: at(500), invariant: 'one-leader-per-term', detail: 'n1 and n2' },
+    ];
+    expect(picture(trace, SERVERS, window(0, 1_000)).violations).toEqual([
+      'one leader per term: n1 and n2',
+    ]);
+    expect(picture(trace, SERVERS, window(600, 1_000)).violations).toEqual([]);
+  });
+});
+
+describe('the picture of the recorded run', { timeout: 60_000 }, () => {
+  let run: RecordedRun;
+  let whole: Picture;
+
+  beforeAll(() => {
+    run = recordedRun();
+    whole = picture(run.trace, SERVERS, { from: at(0), to: run.until, quiet: true });
+  });
+
+  it('covers the whole window with the spans of every lane, with no gap or overlap', () => {
+    expect(whole.lanes).toHaveLength(SERVERS);
+    for (const { spans } of whole.lanes) {
+      expect(spans[0]?.from).toBe(0);
+      expect(spans.at(-1)?.to).toBe(run.until);
+      spans.forEach((span, place) => {
+        expect(span.from).toBeLessThan(span.to);
+        const next = spans[place + 1];
+        if (next !== undefined) {
+          expect(next.from).toBe(span.to);
+        }
+      });
+    }
+  });
+
+  it('has no violation and marks the two faults', () => {
+    expect(whole.violations).toEqual([]);
+    expect(whole.marks.map((mark) => mark.at)).toEqual([run.cutAt, run.healedAt]);
+  });
+
+  it('says who led, when it was cut off, who took over and that no rule was broken', () => {
+    const said = summary(run);
+    expect(said).toContain(`n${String(run.oldLeader + 1)} led term`);
+    expect(said).toContain(`At ${seconds(run.cutAt)} s it was cut off from the other servers`);
+    expect(said).toContain(`n${String(run.newLeader + 1)} won term`);
+    expect(said).toContain(`After the heal at ${seconds(run.healedAt)} s`);
+    expect(said).toContain('no rule was broken.');
+    expect(said).toMatch(/ \d+\.\d\d s later\. /);
+  });
+});
