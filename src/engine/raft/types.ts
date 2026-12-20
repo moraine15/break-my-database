@@ -2,6 +2,7 @@ import { assert } from '../assert.ts';
 import type { NodeId } from '../kernel/units.ts';
 import type { Machine } from '../kv/sessions.ts';
 import type { Op, Result } from '../kv/store.ts';
+import type { PlantedBug } from './bugs.ts';
 import type { Log } from './log.ts';
 import type { ClientRequest, PeerMessage } from './messages.ts';
 
@@ -55,6 +56,7 @@ export interface Server {
   readonly votes: number; // as a candidate: one bit per server that granted its vote
   readonly nextIndex: readonly Index[]; // as a leader, per server; empty otherwise
   readonly matchIndex: readonly Index[]; // as a leader, per server; empty otherwise
+  readonly bug: PlantedBug | null; // the mistake this server makes on purpose; null for none
 }
 
 export type Input =
@@ -63,7 +65,11 @@ export type Input =
   | { readonly kind: 'request'; readonly from: NodeId; readonly request: ClientRequest };
 
 export type Effect =
-  | { readonly kind: 'save'; readonly saved: Saved } // write it and make it safe before anything after it in the list
+  /**
+   * Write it before anything after it in the list; `safe`: and make it safe from a crash (and
+   * everything written before it). Only a planted bug ever asks for a save that is not safe.
+   */
+  | { readonly kind: 'save'; readonly saved: Saved; readonly safe: boolean }
   | { readonly kind: 'send'; readonly to: NodeId; readonly message: PeerMessage }
   | { readonly kind: 'set-timer'; readonly timer: TimerName } // the run decides how long
   | { readonly kind: 'cancel-timer'; readonly timer: TimerName }

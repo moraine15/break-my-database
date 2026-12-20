@@ -1,5 +1,6 @@
 import type { NodeId } from '../../../src/engine/kernel/units.ts';
 import type { Op } from '../../../src/engine/kv/store.ts';
+import type { PlantedBug } from '../../../src/engine/raft/bugs.ts';
 import { append, emptyLog } from '../../../src/engine/raft/log.ts';
 import type { PeerMessage } from '../../../src/engine/raft/messages.ts';
 import { blankSaved, boot, step } from '../../../src/engine/raft/step.ts';
@@ -25,7 +26,9 @@ export type Reply = Extract<Effect, { kind: 'answer' | 'redirect' }> & { readonl
 
 export interface Cluster {
   server(node: NodeId): Server;
-  saved(node: NodeId): Saved; // the last `save` of the node, or blank
+  up(node: NodeId): boolean;
+  saved(node: NodeId): Saved; // the last `save` of the node, or blank: what its disk reads back
+  safe(node: NodeId): Saved; // the last safe `save` of the node, or blank: what a crash leaves
   timers(node: NodeId): ReadonlySet<TimerName>; // set and not cancelled or fired
   readonly wires: Wire[]; // sent and not yet delivered, oldest first
   readonly replies: Reply[];
@@ -34,8 +37,8 @@ export interface Cluster {
   drop(position?: number): void;
   settle(): void; // delivers oldest first until no wire is left; 10,000 at most
   request(node: NodeId, client: NodeId, number: number, op: Op): void;
-  crash(node: NodeId): void; // the server is gone; wires to it are dropped as they come up
-  restart(node: NodeId): void; // boot from saved(node)
+  crash(node: NodeId): void; // the server is gone, and its disk is back to safe(node); wires to it are dropped as they come up
+  restart(node: NodeId): void; // boot from saved(node), which a crash made safe(node)
   /** The effects of the last step, for tests that look at them directly. */
   last(): readonly Effect[];
 }
@@ -43,15 +46,18 @@ export interface Cluster {
 const MAX_SETTLE = 10_000;
 
 /**
- * Every server booted from a blank disk. `watch`, when given, sees the effects of every step the
- * cluster takes, for a test that checks something of them all.
+ * Every server booted from a blank disk, each with `bug` (none unless named), restarts included.
+ * `watch`, when given, sees the effects of every step the cluster takes and the server that took
+ * it, once they are carried out, for a test that checks something of them all.
  */
 export function createCluster(
   servers: number,
-  watch?: (effects: readonly Effect[]) => void,
+  watch?: (effects: readonly Effect[], node: NodeId) => void,
+  bug: PlantedBug | null = null,
 ): Cluster {
   const running: (Server | undefined)[] = [];
   const disks: Saved[] = [];
+  const safeDisks: Saved[] = [];
   const timerSets: Set<TimerName>[] = [];
   const wires: Wire[] = [];
   const replies: Reply[] = [];
@@ -68,12 +74,14 @@ export function createCluster(
   function carryOut(node: NodeId, stepped: Stepped): void {
     running[node] = stepped.server;
     lastEffects = stepped.effects;
-    watch?.(stepped.effects);
     const timers = slot(timerSets, node);
     for (const effect of stepped.effects) {
       switch (effect.kind) {
         case 'save':
           disks[node] = effect.saved;
+          if (effect.safe) {
+            safeDisks[node] = effect.saved;
+          }
           break;
         case 'send':
           wires.push({ from: node, to: effect.to, message: effect.message });
@@ -90,6 +98,7 @@ export function createCluster(
           break;
       }
     }
+    watch?.(stepped.effects, node);
   }
 
   function server(node: NodeId): Server {
@@ -120,15 +129,19 @@ export function createCluster(
   }
 
   for (let id = 0; id < servers; id += 1) {
-    disks.push(blankSaved());
+    const blank = blankSaved();
+    disks.push(blank);
+    safeDisks.push(blank);
     timerSets.push(new Set());
     running.push(undefined);
-    carryOut(n(id), boot(n(id), servers, slot(disks, n(id))));
+    carryOut(n(id), boot(n(id), servers, blank, bug));
   }
 
   return {
     server,
+    up: (node) => running[node] !== undefined,
     saved: (node) => slot(disks, node),
+    safe: (node) => slot(safeDisks, node),
     timers: (node) => slot(timerSets, node),
     wires,
     replies,
@@ -154,13 +167,14 @@ export function createCluster(
     crash(node) {
       server(node);
       running[node] = undefined;
+      disks[node] = slot(safeDisks, node);
       slot(timerSets, node).clear();
     },
     restart(node) {
       if (running[node] !== undefined) {
         throw new Error(`server ${String(node)} is running`);
       }
-      carryOut(node, boot(node, servers, slot(disks, node)));
+      carryOut(node, boot(node, servers, slot(disks, node), bug));
     },
     last: () => lastEffects,
   };

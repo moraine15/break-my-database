@@ -25,6 +25,8 @@ import { createSim, MAX_EVENTS, MAX_RUN_MICROS } from './kernel/sim.ts';
 import type { InjectResult, SimSnapshot } from './kernel/sim.ts';
 import { micros, nodeId } from './kernel/units.ts';
 import type { Micros, NodeId } from './kernel/units.ts';
+import { PLANTED_BUGS } from './raft/bugs.ts';
+import type { PlantedBug } from './raft/bugs.ts';
 import { lastIndex } from './raft/log.ts';
 import { messageWords } from './raft/messages.ts';
 import type { Message } from './raft/messages.ts';
@@ -50,26 +52,8 @@ export const ELECTION_MAX = 300_000;
  */
 export const MAX_OUTSIDE_FAULTS = 160;
 
-export type PlantedBug =
-  | 'vote-for-anyone'
-  | 'count-old-terms'
-  | 'forget-the-vote'
-  | 'answer-before-saving'
-  | 'read-from-memory'
-  | 'trust-the-clock'
-  | 'apply-twice'
-  | 'keep-the-wrong-tail';
-
-export const PLANTED_BUGS: readonly PlantedBug[] = [
-  'vote-for-anyone',
-  'count-old-terms',
-  'forget-the-vote',
-  'answer-before-saving',
-  'read-from-memory',
-  'trust-the-clock',
-  'apply-twice',
-  'keep-the-wrong-tail',
-];
+export { PLANTED_BUGS };
+export type { PlantedBug };
 
 /**
  * The two kinds of chaos. `messages`: the network loses, doubles and delays messages at random.
@@ -85,7 +69,7 @@ export const CHAOS: Chaos = { messages: true, schedule: true };
 
 export interface RunDescription {
   readonly engineVersion: number;
-  /** A planted bug is named and checked, but no code consults it yet: every run is correct. */
+  /** The mistake every server makes on purpose (raft/bugs.ts); null for the correct code. */
   readonly plantedBug: PlantedBug | null;
   readonly chaos: Chaos;
   readonly seed: Seed;
@@ -398,7 +382,9 @@ export function createRun(description: RunDescription, options: RunOptions = { t
         case 'save':
           // Figure 2: on stable storage before anything after it, so no message leaves first.
           sim.write(node, effect.saved);
-          sim.sync(node);
+          if (effect.safe) {
+            sim.sync(node);
+          }
           break;
         case 'send':
           send(node, effect.to, effect.message);
@@ -447,7 +433,7 @@ export function createRun(description: RunDescription, options: RunOptions = { t
   }
 
   function bootServer(node: NodeId): void {
-    settle(node, null, boot(node, SERVERS, sim.read(node)));
+    settle(node, null, boot(node, SERVERS, sim.read(node), plantedBug));
   }
 
   function stepServer(node: NodeId, input: Input): void {

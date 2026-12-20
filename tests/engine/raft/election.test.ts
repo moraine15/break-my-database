@@ -96,7 +96,7 @@ describe('raft elections', () => {
     cluster.deliver(wireAt(cluster, n(0), n(2)));
     const toFirst = cluster.last();
     expect(toFirst).toEqual([
-      { kind: 'save', saved: cluster.saved(n(2)) },
+      { kind: 'save', saved: cluster.saved(n(2)), safe: true },
       { kind: 'set-timer', timer: 'election' },
       { kind: 'send', to: 0, message: vote(1, true) },
     ]);

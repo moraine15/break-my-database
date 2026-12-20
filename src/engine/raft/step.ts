@@ -2,6 +2,7 @@ import { assert, unreachable } from '../assert.ts';
 import { MAX_NODES, nodeId } from '../kernel/units.ts';
 import type { NodeId } from '../kernel/units.ts';
 import { applyRequest, blankMachine } from '../kv/sessions.ts';
+import type { PlantedBug } from './bugs.ts';
 import { append, emptyLog, entriesFrom, entryAt, keepUpTo, lastIndex, termAt } from './log.ts';
 import type { ClientRequest, PeerMessage } from './messages.ts';
 import { index, term } from './types.ts';
@@ -19,8 +20,16 @@ export function blankSaved(): Saved {
   return { term: term(0), votedFor: null, log: emptyLog() };
 }
 
-/** A server that has just started, or restarted, with what its disk holds. */
-export function boot(id: NodeId, servers: number, saved: Saved): Stepped {
+/**
+ * A server that has just started, or restarted, with what its disk holds. `bug`: the mistake it
+ * makes on purpose (raft/bugs.ts); none unless named.
+ */
+export function boot(
+  id: NodeId,
+  servers: number,
+  saved: Saved,
+  bug: PlantedBug | null = null,
+): Stepped {
   assert(
     Number.isInteger(servers) && servers >= 1 && id < servers,
     'a server is one of the cluster',
@@ -41,6 +50,7 @@ export function boot(id: NodeId, servers: number, saved: Saved): Stepped {
       votes: 0,
       nextIndex: [],
       matchIndex: [],
+      bug,
     },
     effects: [{ kind: 'set-timer', timer: 'election' }],
   };
@@ -57,7 +67,7 @@ export function step(server: Server, input: Input): Stepped {
     return { server: next, effects };
   }
   const saved: Saved = { term: next.term, votedFor: next.votedFor, log: next.log };
-  return { server: next, effects: [{ kind: 'save', saved }, ...effects] };
+  return { server: next, effects: [{ kind: 'save', saved, safe: true }, ...effects] };
 }
 
 function handle(server: Server, input: Input, effects: Effect[]): Server {
