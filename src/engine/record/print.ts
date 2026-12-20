@@ -1,6 +1,7 @@
 import { assert, unreachable } from '../assert.ts';
 import type { InvariantName } from '../check/invariants.ts';
 import type { Fault } from '../kernel/faults.ts';
+import type { Seed } from '../kernel/rng.ts';
 import { MAX_NODES, nodeId } from '../kernel/units.ts';
 import type { Micros, NodeId } from '../kernel/units.ts';
 import type { Op, Result } from '../kv/store.ts';
@@ -8,6 +9,20 @@ import type { Message } from '../raft/messages.ts';
 import type { TraceEvent } from './trace.ts';
 
 const MICROS_PER_SECOND = 1_000_000;
+
+/** A 32-bit word as eight upper-case hex digits in two groups of four: 2621507554 is "9C41-07E2". */
+function hexGroups(word: number): string {
+  const digits = word.toString(16).toUpperCase().padStart(8, '0');
+  return `${digits.slice(0, 4)}-${digits.slice(4)}`;
+}
+
+/**
+ * A seed as people read it and run links carry it: the low half alone ("9C41-07E2") when the high
+ * half is 0, and both halves ("0000-0001-0000-0002") otherwise.
+ */
+export function seedText(seed: Seed): string {
+  return seed.high === 0 ? hexGroups(seed.low) : `${hexGroups(seed.high)}-${hexGroups(seed.low)}`;
+}
 
 /** A time as seconds with six decimals: 1204500 is "1.204500". */
 export function seconds(time: Micros): string {
@@ -21,7 +36,8 @@ function name(node: NodeId, servers: number): string {
   return node < servers ? `n${String(node + 1)}` : `c${String(node - servers + 1)}`;
 }
 
-function opText(op: Op): string {
+/** What a client asked for: "write x = 21", "read y", "x from 21 to 37". */
+export function opText(op: Op): string {
   switch (op.kind) {
     case 'read':
       return `read ${op.key}`;
@@ -34,7 +50,8 @@ function opText(op: Op): string {
   }
 }
 
-function resultText(result: Result): string {
+/** What a client heard back: "37", "nothing written yet", "written", "swapped". */
+export function resultText(result: Result): string {
   switch (result.kind) {
     case 'read':
       return result.value === null ? 'nothing written yet' : String(result.value);
@@ -83,7 +100,8 @@ function names(nodes: readonly NodeId[], servers: number): string {
     .join(' ');
 }
 
-function faultWords(fault: Fault, servers: number): string {
+/** A fault in words: "isolate n3", "heal all". */
+export function faultText(fault: Fault, servers: number): string {
   switch (fault.kind) {
     case 'cut-link':
       return `cut the link ${name(fault.a, servers)}-${name(fault.b, servers)}`;
@@ -137,7 +155,8 @@ export function invariantWords(invariant: InvariantName): string {
   }
 }
 
-function describe(event: TraceEvent, servers: number): string {
+/** One event in words: its line of the trace without the time column. */
+export function eventText(event: TraceEvent, servers: number): string {
   switch (event.kind) {
     case 'sent':
     case 'dropped':
@@ -187,7 +206,7 @@ function describe(event: TraceEvent, servers: number): string {
       }
     }
     case 'fault':
-      return `fault: ${faultWords(event.fault, servers)}${event.applied ? '' : ' (not applied)'}`;
+      return `fault: ${faultText(event.fault, servers)}${event.applied ? '' : ' (not applied)'}`;
     case 'invoked':
       return `${name(event.client, servers)} asks ${String(event.number)}: ${opText(event.op)}`;
     case 'completed':
@@ -201,5 +220,5 @@ function describe(event: TraceEvent, servers: number): string {
 
 /** One event as one line of text. `servers` tells a server (n1, n2, ...) from a client (c1, c2, ...). */
 export function traceLine(event: TraceEvent, servers: number): string {
-  return `${seconds(event.at).padStart(10)}  ${describe(event, servers)}`;
+  return `${seconds(event.at).padStart(10)}  ${eventText(event, servers)}`;
 }

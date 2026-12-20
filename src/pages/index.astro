@@ -3,6 +3,7 @@ import { picture, summary } from '../build/picture.ts';
 import { recordedRun } from '../build/recorded-run.ts';
 import TracePicture from '../components/TracePicture.astro';
 import { micros } from '../engine/kernel/units.ts';
+import { seedText } from '../engine/record/print.ts';
 import { SERVERS } from '../engine/run.ts';
 import Base from '../layouts/Base.astro';
 import '../styles/home.css';
@@ -15,11 +16,10 @@ const run = recordedRun();
 const TENTH = 100_000;
 const from = micros(Math.floor((run.cutAt - TENTH) / TENTH) * TENTH);
 const to = micros(from + 7 * TENTH);
-const shown = picture(run.trace, SERVERS, { from, to, quiet: false });
+const shown = picture(run.trace, SERVERS, { from, to, heartbeats: false });
 const said = summary(run);
 
-const hex = (word: number) => word.toString(16).padStart(8, '0');
-const seed = `${hex(run.description.seed.high)}-${hex(run.description.seed.low)}`;
+const seed = seedText(run.description.seed);
 const tenths = (time: number) => (time / (10 * TENTH)).toFixed(1);
 const title = `The trace of run ${seed}, from ${tenths(from)} s to ${tenths(to)} s`;
 

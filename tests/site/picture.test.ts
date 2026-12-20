@@ -101,10 +101,10 @@ const completed = (time: number, client: number, number: number, result: Result)
 /** Five servers booted at 0 as followers of term 0. */
 const booted: TraceEvent[] = [0, 1, 2, 3, 4].map((node) => role(0, node, 'follower', 0));
 
-const window = (from: number, to: number, quiet = true) => ({
+const window = (from: number, to: number, heartbeats = true) => ({
   from: at(from),
   to: at(to),
-  quiet,
+  heartbeats,
 });
 
 function lane(drawn: Picture, node: number): Lane {
@@ -367,7 +367,7 @@ describe('the lines of a picture', () => {
     ]);
   });
 
-  it('leaves out heartbeats with no entries and their results when quiet is false, and nothing else', () => {
+  it('leaves out heartbeats with no entries and their results unless heartbeats is true, and nothing else', () => {
     const trace = [
       ...booted,
       sent(100, 1, 0, 1, heartbeat, [110]),
@@ -383,8 +383,8 @@ describe('the lines of a picture', () => {
       sent(310, 6, 3, 2, vote, [320]),
       delivered(320, 6, 3, 2, vote),
     ];
-    const ids = (quiet: boolean): number[] =>
-      picture(trace, SERVERS, window(0, 1_000, quiet)).lines.map((line) => line.id);
+    const ids = (heartbeats: boolean): number[] =>
+      picture(trace, SERVERS, window(0, 1_000, heartbeats)).lines.map((line) => line.id);
     expect(ids(true)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(ids(false)).toEqual([3, 4, 5, 6]);
   });
@@ -464,7 +464,7 @@ describe('the picture of the recorded run', { timeout: 60_000 }, () => {
 
   beforeAll(() => {
     run = recordedRun();
-    whole = picture(run.trace, SERVERS, { from: at(0), to: run.until, quiet: true });
+    whole = picture(run.trace, SERVERS, { from: at(0), to: run.until, heartbeats: true });
   });
 
   it('covers the whole window with the spans of every lane, with no gap or overlap', () => {

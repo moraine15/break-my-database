@@ -3,7 +3,15 @@ import type { Fault } from '../../../src/engine/kernel/faults.ts';
 import { micros } from '../../../src/engine/kernel/units.ts';
 import type { Message } from '../../../src/engine/raft/messages.ts';
 import { index, term } from '../../../src/engine/raft/types.ts';
-import { seconds, traceLine } from '../../../src/engine/record/print.ts';
+import {
+  eventText,
+  faultText,
+  opText,
+  resultText,
+  seconds,
+  seedText,
+  traceLine,
+} from '../../../src/engine/record/print.ts';
 import type { TraceEvent } from '../../../src/engine/record/trace.ts';
 import { n } from '../kernel/world.ts';
 
@@ -34,6 +42,67 @@ function sentWith(message: Message): TraceEvent {
 function faultLine(fault: Fault, applied = true): string {
   return line({ kind: 'fault', at: at(2_000_001), fault, applied });
 }
+
+describe('the text of a seed', () => {
+  it('writes the low half as two groups of four upper-case hex digits when the high half is 0', () => {
+    expect(seedText({ high: 0, low: 1 })).toBe('0000-0001');
+    expect(seedText({ high: 0, low: 0x9c4107e2 })).toBe('9C41-07E2');
+  });
+
+  it('writes both halves when the high half is not 0', () => {
+    expect(seedText({ high: 1, low: 2 })).toBe('0000-0001-0000-0002');
+    expect(seedText({ high: 0xffffffff, low: 0xabcdef01 })).toBe('FFFF-FFFF-ABCD-EF01');
+  });
+});
+
+describe('the text of an event without its time', () => {
+  const led: TraceEvent = {
+    kind: 'role',
+    at: at(161_002),
+    node: n(2),
+    role: 'leader',
+    term: term(1),
+  };
+  const restart: TraceEvent = {
+    kind: 'fault',
+    at: at(3_000_001),
+    fault: { kind: 'restart', node: n(1) },
+    applied: false,
+  };
+  const asked: TraceEvent = {
+    kind: 'invoked',
+    at: at(1_204_500),
+    client: n(5),
+    number: 7,
+    op: { kind: 'write', key: 'x', value: 117 },
+  };
+
+  it('is the trace line after its time column', () => {
+    for (const event of [led, restart, asked, sentWith(requestVote)]) {
+      expect(line(event)).toBe(`${seconds(event.at).padStart(10)}  ${eventText(event, SERVERS)}`);
+    }
+    expect(eventText(led, SERVERS)).toBe('n3 is the leader of term 1');
+    expect(eventText(restart, SERVERS)).toBe('fault: restart n2 (not applied)');
+  });
+
+  it("gives a fault's own words, which the line of the fault carries", () => {
+    expect(faultText({ kind: 'isolate', node: n(2) }, SERVERS)).toBe('isolate n3');
+    expect(faultText({ kind: 'partition', side: [n(4), n(2)] }, SERVERS)).toBe(
+      'partition n3 n5 | n1 n2 n4',
+    );
+    expect(faultLine({ kind: 'heal-all' })).toBe(
+      `  2.000001  fault: ${faultText({ kind: 'heal-all' }, SERVERS)}`,
+    );
+  });
+
+  it("gives an operation's words and a result's words, which a client's lines carry", () => {
+    expect(opText({ kind: 'cas', key: 'z', from: 21, to: 198 })).toBe('z from 21 to 198');
+    expect(resultText({ kind: 'read', value: null })).toBe('nothing written yet');
+    expect(eventText(asked, SERVERS)).toBe(
+      `c1 asks 7: ${opText({ kind: 'write', key: 'x', value: 117 })}`,
+    );
+  });
+});
 
 describe('seconds', () => {
   it('writes a time as seconds with six decimals', () => {

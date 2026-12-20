@@ -2,7 +2,7 @@ import { unreachable } from '../engine/assert.ts';
 import { micros, nodeId } from '../engine/kernel/units.ts';
 import type { Micros, NodeId } from '../engine/kernel/units.ts';
 import type { Message } from '../engine/raft/messages.ts';
-import { invariantWords, seconds, traceLine } from '../engine/record/print.ts';
+import { faultText, invariantWords, opText, resultText, seconds } from '../engine/record/print.ts';
 import type { TraceEvent } from '../engine/record/trace.ts';
 import { SERVERS } from '../engine/run.ts';
 import type { RecordedRun } from './recorded-run.ts';
@@ -74,8 +74,8 @@ export interface Picture {
 export interface Window {
   readonly from: Micros;
   readonly to: Micros;
-  /** `false` leaves out the heartbeats that carry no entries, and their results. */
-  readonly quiet: boolean;
+  /** `true` draws the heartbeats that carry no entries, and their results; `false` leaves them out. */
+  readonly heartbeats: boolean;
 }
 
 type Invoked = Extract<TraceEvent, { kind: 'invoked' }>;
@@ -87,17 +87,6 @@ const HUNDREDTH = 10_000;
 /** A server is n1, n2, ...; a client, whose id comes after the servers', is c1, c2, .... */
 function name(node: NodeId, servers: number): string {
   return node < servers ? `n${String(node + 1)}` : `c${String(node - servers + 1)}`;
-}
-
-/**
- * What print.ts says of an event after its time and the first ": ". print.ts exports only the
- * whole line, so the words are cut from it: "isolate n3" for a fault, "write x = 21" for an
- * invocation, "37" for a result.
- */
-function words(event: TraceEvent, servers: number): string {
-  const time = `${seconds(event.at).padStart(10)}  `;
-  const text = traceLine(event, servers).slice(time.length);
-  return text.slice(text.indexOf(': ') + 2);
 }
 
 function lineKind(message: Message): LineKind {
@@ -181,7 +170,7 @@ interface Copy {
   /** Where it was due to arrive, for a copy still on its way when the trace ends. */
   readonly arrival: Micros;
   /** A heartbeat with no entries, or the result of one. */
-  readonly quiet: boolean;
+  readonly heartbeat: boolean;
   ended: Micros | null;
   outcome: Line['outcome'];
 }
@@ -195,7 +184,7 @@ function copies(trace: readonly TraceEvent[]): Copy[] {
   // sends an append-result only in answer to one, right after it is delivered.
   const heardHeartbeat = new Map<NodeId, boolean>();
 
-  const quiet = (message: Message, from: NodeId): boolean =>
+  const isHeartbeat = (message: Message, from: NodeId): boolean =>
     message.kind === 'append-entries'
       ? message.entries.length === 0
       : message.kind === 'append-result' && heardHeartbeat.get(from) === true;
@@ -205,7 +194,7 @@ function copies(trace: readonly TraceEvent[]): Copy[] {
       case 'sent': {
         const { id, from, to, message, at } = event;
         const kind = lineKind(message);
-        const isQuiet = quiet(message, from);
+        const heartbeat = isHeartbeat(message, from);
         const waiting = onTheWay.get(id) ?? [];
         for (const arrival of event.arrivals) {
           const copy: Copy = {
@@ -215,7 +204,7 @@ function copies(trace: readonly TraceEvent[]): Copy[] {
             kind,
             sentAt: at,
             arrival,
-            quiet: isQuiet,
+            heartbeat,
             ended: null,
             outcome: 'delivered',
           };
@@ -234,7 +223,7 @@ function copies(trace: readonly TraceEvent[]): Copy[] {
           kind: lineKind(message),
           sentAt: at,
           arrival: at,
-          quiet: quiet(message, from),
+          heartbeat: isHeartbeat(message, from),
           ended: at,
           outcome: 'dropped',
         });
@@ -290,12 +279,12 @@ function bars(trace: readonly TraceEvent[], servers: number, from: Micros, to: M
       continue;
     }
     const answered = completed !== null && completed.at <= to ? completed : null;
-    const asking = words(invoked, servers);
+    const asking = opText(invoked.op);
     // A write has one answer, so its label leaves it out.
     const label =
       answered === null || answered.result.kind === 'written'
         ? asking
-        : `${asking}: ${words(answered, servers)}`;
+        : `${asking}: ${resultText(answered.result)}`;
     drawn.push({
       client: invoked.client,
       name: name(invoked.client, servers),
@@ -309,21 +298,21 @@ function bars(trace: readonly TraceEvent[], servers: number, from: Micros, to: M
 
 /**
  * The part of a trace between `from` and `to` (both included) as a picture. Server-to-server
- * heartbeats that carry no entries can be left out with `quiet: false`.
+ * heartbeats that carry no entries are left out unless `heartbeats` is true.
  *
  * A line belongs to the window if any part of it does, and its times are clamped to the window.
  * `startsBefore` and `endsAfter` say where a clamped line goes on past the window's edge; a line
  * whose end the trace never records (still on its way when the trace ends) ends after it.
  */
 export function picture(trace: readonly TraceEvent[], servers: number, window: Window): Picture {
-  const { from, to, quiet } = window;
+  const { from, to, heartbeats } = window;
   const clamp = (time: number): Micros => micros(Math.min(Math.max(time, from), to));
   const inside = (time: Micros): boolean => time >= from && time <= to;
 
   const lines: Line[] = [];
   for (const copy of copies(trace)) {
     const end = copy.ended ?? copy.arrival;
-    if (copy.sentAt > to || end < from || (copy.quiet && !quiet)) {
+    if (copy.sentAt > to || end < from || (copy.heartbeat && !heartbeats)) {
       continue;
     }
     const endsAfter = copy.ended === null || copy.ended > to;
@@ -344,7 +333,8 @@ export function picture(trace: readonly TraceEvent[], servers: number, window: W
   const violations: string[] = [];
   for (const event of trace) {
     if (event.kind === 'fault' && inside(event.at)) {
-      marks.push({ at: event.at, text: words(event, servers) });
+      const text = faultText(event.fault, servers);
+      marks.push({ at: event.at, text: event.applied ? text : `${text} (not applied)` });
     } else if (event.kind === 'violation' && inside(event.at)) {
       violations.push(`${invariantWords(event.invariant)}: ${event.detail}`);
     }

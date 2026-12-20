@@ -6,9 +6,8 @@ import TraceKey from '../components/lab/TraceKey.astro';
 import TracePicture from '../components/TracePicture.astro';
 import type { InvariantName } from '../engine/check/invariants.ts';
 import { micros } from '../engine/kernel/units.ts';
-import { invariantWords, seconds, traceLine } from '../engine/record/print.ts';
-import type { TraceEvent } from '../engine/record/trace.ts';
-import { createRun, SERVERS } from '../engine/run.ts';
+import { eventText, invariantWords, seconds, seedText } from '../engine/record/print.ts';
+import { SERVERS } from '../engine/run.ts';
 import Base from '../layouts/Base.astro';
 import '../styles/lab.css';
 
@@ -16,33 +15,19 @@ import '../styles/lab.css';
 // where the recording stops. Every figure and line on it comes from that run.
 
 const run = recordedRun();
+const { stoppedAt, cluster } = run;
 
-// The cluster where the recording stops: the run replayed from its description to the same event.
-const replay = createRun(run.description);
-while (replay.events() < run.events) {
-  replay.step();
-}
-if (replay.fingerprint() !== run.fingerprint) {
-  throw new Error('the replay of the recorded run did not reach the same state');
-}
-const stoppedAt = replay.now();
-const cluster = replay.cluster();
-
-const shown = picture(run.trace, SERVERS, { from: micros(0), to: stoppedAt, quiet: false });
+const shown = picture(run.trace, SERVERS, { from: micros(0), to: stoppedAt, heartbeats: false });
 const said = summary(run);
-const hex = (word: number) => word.toString(16).padStart(8, '0');
-const seed = `${hex(run.description.seed.high)}-${hex(run.description.seed.low)}`;
+const seed = seedText(run.description.seed);
 const title = `The trace of run ${seed}, from 0 s to ${seconds(stoppedAt)} s`;
 
 const name = (node: number) => `n${String(node + 1)}`;
-/** A trace line without its time, which the tables give a column of its own. */
-const text = (event: TraceEvent) =>
-  traceLine(event, SERVERS).slice(seconds(event.at).padStart(10).length).trim();
-
-const faults = run.trace
-  .filter((event) => event.kind === 'fault')
-  .map((event) => ({ at: seconds(event.at), text: text(event).replace(/^fault: /, '') }));
-const events = run.trace.slice(-12).map((event) => ({ at: seconds(event.at), text: text(event) }));
+// The whole recording's picture marks every fault, in the trace's own words.
+const faults = shown.marks.map((mark) => ({ at: seconds(mark.at), text: mark.text }));
+const events = run.trace
+  .slice(-12)
+  .map((event) => ({ at: seconds(event.at), text: eventText(event, SERVERS) }));
 
 // All five rules, by name: a rule added to the checker cannot be left off the verdict.
 const RULES: Record<InvariantName, null> = {

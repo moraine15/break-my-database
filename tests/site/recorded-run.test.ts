@@ -7,8 +7,10 @@ import { createRun, SERVERS } from '../../src/engine/run.ts';
 import type { Role } from '../../src/engine/raft/types.ts';
 
 // Moves whenever the engine's behaviour does, and the pictures on the site move with it: when it
-// changes, read the new run's trace and its summary again before writing the new number here.
-const FINGERPRINT = 3_310_169_704;
+// changes, read the new run's trace and its sentences again before writing the new number here.
+// Seed 9C41-07E2: n4 leads term 1, is cut off at 2 s, n5 wins term 2 at 2.19 s, n4 follows it
+// after the heal, and all 272 operations are answered with no rule broken.
+const FINGERPRINT = 3_228_729_967;
 
 const SECOND = 1_000_000;
 
@@ -43,6 +45,26 @@ describe('the recorded run', { timeout: 60_000 }, () => {
     }
     expect(replay.fingerprint()).toBe(run.fingerprint);
     expect(replay.trace()).toEqual(run.trace);
+  });
+
+  it('runs the seed 9C41-07E2, without chaos', () => {
+    expect(run.description.seed).toEqual({ high: 0, low: 0x9c4107e2 });
+    expect(run.description.chaos).toBe(false);
+  });
+
+  it('is computed once and remembered', () => {
+    expect(recordedRun()).toBe(run);
+  });
+
+  it('keeps the cluster as it stands where the recording stops', () => {
+    const replay = createRun(run.description);
+    while (replay.events() < run.events) {
+      replay.step();
+    }
+    expect(run.cluster).toEqual(replay.cluster());
+    expect(run.stoppedAt).toBe(replay.now());
+    const leaders = run.cluster.filter((server) => server.state === 'leader');
+    expect(leaders.map((server) => server.node)).toEqual([run.newLeader]);
   });
 
   it('pins its fingerprint', () => {
