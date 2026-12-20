@@ -75,7 +75,8 @@ function runSeed(
   const name = `seed ${seedInBothForms(seed)}`;
   let run: Run | undefined;
   try {
-    run = createRun(describeSeed(seed, CHAOS, bug));
+    // Nothing here prints a trace, and a run without one is the same run, only faster.
+    run = createRun(describeSeed(seed, CHAOS, bug), { trace: false });
     run.runUntil(micros(MAX_RUN_MICROS));
   } catch (error) {
     // The engine never catches: an impossible state stops the run, and that is a finding too.

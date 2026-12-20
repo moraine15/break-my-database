@@ -53,6 +53,32 @@ describe('the fuzz command', { timeout: 60_000 }, () => {
     expect(first?.split(', ')[1]).toBe(`${String(run.events())} events`);
   });
 
+  // The tool runs its seeds without a trace; its report is the one runs with a trace give.
+  it('reports what runs made with a trace report', () => {
+    let events = 0;
+    let answered = 0;
+    for (const low of [1, 2, 3]) {
+      const run = createRun({
+        engineVersion: ENGINE_VERSION,
+        plantedBug: null,
+        chaos: CHAOS,
+        seed: { high: 0, low },
+        interventions: [],
+      });
+      run.runUntil(micros(MAX_RUN_MICROS));
+      events += run.events();
+      answered += run.operations().filter((operation) => operation.result !== null).length;
+    }
+    expect(fuzz('--seeds', '3').stdout).toBe(
+      [
+        `3 seeds from 1 (0000-0001), ${String(events)} events, ${String(answered)} operations answered`,
+        'no rule broken',
+        'every history linearizable',
+        '',
+      ].join('\n'),
+    );
+  });
+
   it('takes a first seed in the form the site prints', () => {
     const [first] = fuzz('--seeds', '1', '--from', '0000-000A').stdout.split('\n');
     const [again] = fuzz('--seeds', '1', '--from', '0000-000a').stdout.split('\n');
