@@ -3,6 +3,8 @@
 // A seed whose history the checker cannot decide within its budget is named, and the run goes on.
 // A seed it names is one `node tools/trace.ts --seed n` prints. With `--bug <name>` every run makes
 // that planted mistake (src/engine/raft/bugs.ts), so the hunt is for the seed that shows it.
+// With `--seconds n` it runs seeds until n seconds of real time have passed, looking at the clock
+// only between seeds, so at least one seed always runs.
 import { parseArgs } from 'node:util';
 import { MAX_RUN_MICROS } from '../src/engine/kernel/sim.ts';
 import { micros } from '../src/engine/kernel/units.ts';
@@ -13,24 +15,29 @@ import { ownArguments, wholeNumber } from './arguments.ts';
 import { describeSeed, LAST_SEED, parseBug, parseSeed, seedInBothForms } from './seeds.ts';
 
 const USAGE =
-  'usage: node tools/fuzz.ts [--seeds <1 to 100000>] [--from <0 to 4294967295, or 0000-0000 to FFFF-FFFF>] [--bug <name>]';
+  'usage: node tools/fuzz.ts [--seeds <1 to 100000> | --seconds <1 to 3600>] [--from <0 to 4294967295, or 0000-0000 to FFFF-FFFF>] [--bug <name>]';
 const MAX_SEEDS = 100_000;
+const MAX_SECONDS = 3_600;
+
+/** How long the fuzz goes on: so many seeds, or so much real time. */
+type Length = { readonly seeds: number } | { readonly seconds: number };
 
 interface Asked {
-  readonly seeds: number;
+  readonly length: Length;
   readonly from: number;
   readonly bug: PlantedBug | null;
 }
 
 /** The seeds the command line asks for, or undefined if it asks for anything else. */
 function seedsAsked(args: string[]): Asked | undefined {
-  let values: { seeds?: string[]; from?: string[]; bug?: string[] };
+  let values: { seeds?: string[]; seconds?: string[]; from?: string[]; bug?: string[] };
   try {
     // An unknown option, a missing value or a stray word.
     ({ values } = parseArgs({
       args,
       options: {
         seeds: { type: 'string', multiple: true },
+        seconds: { type: 'string', multiple: true },
         from: { type: 'string', multiple: true },
         bug: { type: 'string', multiple: true },
       },
@@ -38,23 +45,33 @@ function seedsAsked(args: string[]): Asked | undefined {
   } catch {
     return undefined;
   }
-  const { seeds = ['100'], from = ['1'], bug: bugs = [] } = values;
-  // Said twice is not an answer.
-  if (seeds.length !== 1 || from.length !== 1 || bugs.length > 1) {
+  const { seeds = [], seconds: times = [], from = ['1'], bug: bugs = [] } = values;
+  // Said twice is not an answer, and a number of seeds and a length of time are two answers.
+  if (seeds.length + times.length > 1 || from.length !== 1 || bugs.length > 1) {
     return undefined;
   }
-  const count = wholeNumber(seeds[0], 1, MAX_SEEDS);
+  const length = lengthAsked(seeds[0], times[0]);
   const first = parseSeed(from[0]);
   const bug = bugs.length === 0 ? null : parseBug(bugs[0]);
   if (
-    count === undefined ||
+    length === undefined ||
     first === undefined ||
     bug === undefined ||
-    first + count - 1 > LAST_SEED
+    ('seeds' in length && first + length.seeds - 1 > LAST_SEED)
   ) {
     return undefined;
   }
-  return { seeds: count, from: first, bug };
+  return { length, from: first, bug };
+}
+
+/** A length of time if one is given, else a number of seeds, 100 if none is given. */
+function lengthAsked(seeds: string | undefined, time: string | undefined): Length | undefined {
+  if (time !== undefined) {
+    const given = wholeNumber(time, 1, MAX_SECONDS);
+    return given === undefined ? undefined : { seconds: given };
+  }
+  const count = wholeNumber(seeds ?? '100', 1, MAX_SEEDS);
+  return count === undefined ? undefined : { seeds: count };
 }
 
 /** The line that says which rule a run broke first, if it broke one. */
@@ -96,11 +113,22 @@ function runSeed(
     : { found: [`${name} is not linearizable: ${explanation.sentence}`] };
 }
 
-function fuzz({ seeds, from, bug }: Asked): void {
+/** True once the fuzz has run as long as it was asked to; it is asked after each seed. */
+function lengthDone(length: Length, seeds: number, started: number): boolean {
+  return 'seeds' in length
+    ? seeds >= length.seeds
+    : performance.now() - started >= length.seconds * 1_000;
+}
+
+function fuzz({ length, from, bug }: Asked): void {
+  // Real time, which a tool may read; the engine never does.
+  const started = performance.now();
+  let seeds = 0;
   let events = 0;
   let answered = 0;
   let undecided = 0;
-  for (let seed = from; seed < from + seeds; seed += 1) {
+  // A length of time ends at the last seed at the latest.
+  for (let seed = from; seed <= LAST_SEED && !lengthDone(length, seeds, started); seed += 1) {
     const outcome = runSeed(seed, bug);
     if ('found' in outcome) {
       for (const line of outcome.found) {
@@ -117,6 +145,7 @@ function fuzz({ seeds, from, bug }: Asked): void {
     }
     events += outcome.run.events();
     answered += outcome.run.operations().filter((operation) => operation.result !== null).length;
+    seeds += 1;
   }
   console.log(
     `${String(seeds)} seeds from ${seedInBothForms(from)}, ${String(events)} events, ${String(answered)} operations answered`,

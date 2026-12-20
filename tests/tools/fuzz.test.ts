@@ -25,7 +25,7 @@ function chaosRun(low: number, bug: PlantedBug): Run {
 }
 
 const USAGE =
-  'usage: node tools/fuzz.ts [--seeds <1 to 100000>] [--from <0 to 4294967295, or 0000-0000 to FFFF-FFFF>] [--bug <name>]\n';
+  'usage: node tools/fuzz.ts [--seeds <1 to 100000> | --seconds <1 to 3600>] [--from <0 to 4294967295, or 0000-0000 to FFFF-FFFF>] [--bug <name>]\n';
 
 describe('the fuzz command', { timeout: 60_000 }, () => {
   it('runs seeds under plain Node and reports them clean', () => {
@@ -84,6 +84,29 @@ describe('the fuzz command', { timeout: 60_000 }, () => {
     const [again] = fuzz('--seeds', '1', '--from', '0000-000a').stdout.split('\n');
     expect(first).toMatch(/^1 seeds from 10 \(0000-000A\), \d+ events, /);
     expect(again).toBe(first);
+  });
+
+  // Real time decides how many seeds run, so the test holds the form of the report, not its numbers.
+  it('runs seeds for a length of time and says how many it ran', () => {
+    const { status, stdout, stderr } = fuzz('--seconds', '2');
+    expect(stderr).toBe('');
+    expect(status).toBe(0);
+    const lines = stdout.trimEnd().split('\n');
+    expect(lines).toHaveLength(3);
+    const done = /^(\d+) seeds from 1 \(0000-0001\), \d+ events, \d+ operations answered$/.exec(
+      lines[0] ?? '',
+    );
+    expect(Number(done?.[1])).toBeGreaterThanOrEqual(1);
+    expect(lines[1]).toBe('no rule broken');
+    expect(lines[2]).toBe('every history linearizable');
+  });
+
+  it('stops at a failing seed when it runs for a length of time', () => {
+    const { status, stdout } = fuzz('--seconds', '60', '--bug', 'vote-for-anyone');
+    expect(status).toBe(1);
+    expect(stdout.trimEnd().split('\n').at(-1)).toBe(
+      'see it with: node tools/trace.ts --seed 1 --bug vote-for-anyone',
+    );
   });
 
   it('takes its arguments after a -- as well', () => {
@@ -146,6 +169,12 @@ describe('the fuzz command', { timeout: 60_000 }, () => {
     { args: ['--bug', 'Read-From-Memory'] },
     { args: ['--bug'] },
     { args: ['--bug', 'apply-twice', '--bug', 'apply-twice'] },
+    { args: ['--seconds', '0'] },
+    { args: ['--seconds', '3601'] },
+    { args: ['--seconds', '1.5'] },
+    { args: ['--seconds'] },
+    { args: ['--seeds', '5', '--seconds', '5'] },
+    { args: ['--seconds', '5', '--seconds', '5'] },
   ])('answers $args with one line of usage and exit code 2', ({ args }) => {
     const { status, stdout, stderr } = fuzz(...args);
     expect(status).toBe(2);
