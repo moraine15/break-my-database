@@ -103,7 +103,7 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
           <p class="lab-finding" id="finding">
             {said}
           </p>
-          <p>
+          <p id="lab-status">
             This screen shows a recorded run, held still; the controls to break it live are being
             built.
           </p>
@@ -250,4 +250,5 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
       </LabPanel>
     </div>
   </div>
+  <script src="../lab/lab.ts"></script>
 </Base>
