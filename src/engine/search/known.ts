@@ -1,0 +1,163 @@
+import type { Shape } from '../check/explain.ts';
+import type { InvariantName } from '../check/invariants.ts';
+import type { Intervention } from '../kernel/faults.ts';
+import { micros, nodeId } from '../kernel/units.ts';
+import { ENGINE_VERSION } from '../run.ts';
+import type { Chaos, PlantedBug, RunDescription } from '../run.ts';
+
+// One run for each planted bug that shows it, as a description that replays from itself alone:
+// what a case page or the Lab links to. tests/engine/bugs/matrix.test.ts holds that each still
+// fails as written here, and that each runs clean without its bug.
+//
+// Five were found by the hunt (`node tools/hunt.ts --bug <name> --seeds 5000`, seeds from 1, chaos
+// on) and then shrunk with its default budget of 300 runs: the description is the shrunk one, the
+// schedule off and the faults still needed listed. The hunt found none for the other three in
+// 5,000 seeds, because each needs a fault inside a window a few milliseconds wide: those are
+// directed runs, a seed and a few faults at exact times, placed by a script that steps the run and
+// looks at it (tests/engine/bugs/directed.ts). Engine version 1.
+
+/** How a known run fails: the rule it breaks, or the shape of the checker's explanation. */
+export type KnownFailure =
+  | { readonly kind: 'rule'; readonly invariant: InvariantName }
+  | { readonly kind: 'not-linearizable'; readonly shape: Shape };
+
+/** How it was found: by the hunt, after this many seeds from 1, or by a run aimed at the bug. */
+export type FoundBy =
+  { readonly by: 'hunt'; readonly seedsTried: number } | { readonly by: 'directed' };
+
+export interface KnownRun {
+  readonly description: RunDescription;
+  readonly fails: KnownFailure;
+  readonly found: FoundBy;
+}
+
+const CALM: Chaos = { messages: false, schedule: false };
+const MESSAGES_ONLY: Chaos = { messages: true, schedule: false };
+
+function described(
+  plantedBug: PlantedBug,
+  chaos: Chaos,
+  low: number,
+  interventions: readonly Intervention[],
+): RunDescription {
+  return {
+    engineVersion: ENGINE_VERSION,
+    plantedBug,
+    chaos,
+    seed: { high: 0, low },
+    interventions,
+  };
+}
+
+const n1 = nodeId(0);
+const n2 = nodeId(1);
+const n3 = nodeId(2);
+const n4 = nodeId(3);
+const n5 = nodeId(4);
+
+export const KNOWN_RUNS: Readonly<Record<PlantedBug, KnownRun>> = {
+  // Seed 1. n1 is cut off from the others and comes back; with a vote granted without comparing
+  // logs, it is elected without an entry the others had committed.
+  'vote-for-anyone': {
+    description: described('vote-for-anyone', CALM, 1, [
+      { at: micros(4_967_099), fault: { kind: 'partition', side: [n1] } },
+      { at: micros(7_220_919), fault: { kind: 'heal-all' } },
+    ]),
+    fails: { kind: 'rule', invariant: 'leader-completeness' },
+    found: { by: 'hunt', seedsTried: 1 },
+  },
+
+  // Directed. Seed 1, no chaos (the steps are in tests/engine/bugs/directed.ts). n2 leads, is cut
+  // off with n1 and n3 down, and takes requests it cannot commit until it holds 66 entries more
+  // than the others. n1 and n3 come back and n5 is elected; it is cut off and crashed 1 µs later,
+  // with its own first entry on its disk alone, and n4 is crashed. After the heal n2 is elected
+  // again and sends n1 and n3 64 entries of its old term without one of its own; counting their
+  // copies, it commits them. It is cut off 1 µs later and n5 restarts; n5's last entry has a later
+  // term than anything n1 and n3 hold, so they elect it, and it lacks the 64.
+  'count-old-terms': {
+    description: described('count-old-terms', CALM, 1, [
+      { at: micros(2_001_653), fault: { kind: 'isolate', node: n2 } },
+      { at: micros(2_001_653), fault: { kind: 'crash', node: n1 } },
+      { at: micros(2_001_653), fault: { kind: 'crash', node: n3 } },
+      { at: micros(12_634_484), fault: { kind: 'restart', node: n1 } },
+      { at: micros(12_634_484), fault: { kind: 'restart', node: n3 } },
+      { at: micros(12_663_920), fault: { kind: 'isolate', node: n5 } },
+      { at: micros(12_663_920), fault: { kind: 'crash', node: n5 } },
+      { at: micros(12_663_920), fault: { kind: 'crash', node: n4 } },
+      { at: micros(12_783_419), fault: { kind: 'heal-all' } },
+      { at: micros(13_078_541), fault: { kind: 'isolate', node: n2 } },
+      { at: micros(13_078_541), fault: { kind: 'restart', node: n5 } },
+    ]),
+    fails: { kind: 'rule', invariant: 'leader-completeness' },
+    found: { by: 'directed' },
+  },
+
+  // Directed. Seed 14, no chaos. In the first election n2 and n3 both stand in term 1; n4 grants
+  // n2 its vote while n3's request is on its way. n4 crashes 1 µs after granting and restarts 1 µs
+  // before n3's request arrives; having saved the term and not the vote, it grants n3 its vote
+  // too, and both lead term 1.
+  'forget-the-vote': {
+    description: described('forget-the-vote', CALM, 14, [
+      { at: micros(159_012), fault: { kind: 'crash', node: n4 } },
+      { at: micros(160_456), fault: { kind: 'restart', node: n4 } },
+    ]),
+    fails: { kind: 'rule', invariant: 'one-leader-per-term' },
+    found: { by: 'directed' },
+  },
+
+  // Seed 2. Three crashes leave an acknowledged write on two disks: the followers had answered for
+  // it before it was safe on theirs.
+  'answer-before-saving': {
+    description: described('answer-before-saving', CALM, 2, [
+      { at: micros(8_087_707), fault: { kind: 'crash', node: n1 } },
+      { at: micros(11_175_535), fault: { kind: 'crash', node: n5 } },
+      { at: micros(13_176_778), fault: { kind: 'crash', node: n3 } },
+    ]),
+    fails: { kind: 'rule', invariant: 'acknowledged-write-kept' },
+    found: { by: 'hunt', seedsTried: 2 },
+  },
+
+  // Seed 1, message chaos on. A leader cut off by the partition keeps answering reads.
+  'read-from-memory': {
+    description: described('read-from-memory', MESSAGES_ONLY, 1, [
+      { at: micros(37_813_189), fault: { kind: 'crash', node: n2 } },
+      { at: micros(39_474_026), fault: { kind: 'cut-link', a: n1, b: n5 } },
+      { at: micros(44_199_744), fault: { kind: 'restart', node: n2 } },
+      { at: micros(61_989_992), fault: { kind: 'partition', side: [n3, n4] } },
+    ]),
+    fails: { kind: 'not-linearizable', shape: 'stale-read' },
+    found: { by: 'hunt', seedsTried: 1 },
+  },
+
+  // Directed, from its own test (tests/engine/bugs/trust-the-clock.test.ts). Seed 67, no chaos.
+  // n3 leads at 2 s; 1 µs later its clock slows to a quarter of true speed and it is cut off. Its
+  // lease of 100 ms lasts 400 ms of true time, while the others' promises last 150 ms, so it
+  // answers reads after a new leader has taken writes.
+  'trust-the-clock': {
+    description: described('trust-the-clock', CALM, 67, [
+      { at: micros(2_000_001), fault: { kind: 'clock-rate', node: n3, partsPerMillion: 250_000 } },
+      { at: micros(2_000_001), fault: { kind: 'isolate', node: n3 } },
+    ]),
+    fails: { kind: 'not-linearizable', shape: 'stale-read' },
+    found: { by: 'directed' },
+  },
+
+  // Seed 1, message chaos on, no fault: the network doubles a request, and a retry is applied twice.
+  'apply-twice': {
+    description: described('apply-twice', MESSAGES_ONLY, 1, []),
+    fails: { kind: 'not-linearizable', shape: 'stale-read' },
+    found: { by: 'hunt', seedsTried: 1 },
+  },
+
+  // Seed 1, message chaos on. n3 is cut off and comes back, and n5 is paused: a follower keeps an
+  // entry of its own where the leader's log has another, and applies it.
+  'keep-the-wrong-tail': {
+    description: described('keep-the-wrong-tail', MESSAGES_ONLY, 1, [
+      { at: micros(3_425_716), fault: { kind: 'isolate', node: n3 } },
+      { at: micros(7_220_919), fault: { kind: 'heal-all' } },
+      { at: micros(11_236_889), fault: { kind: 'pause', node: n5, forMicros: micros(1_882_439) } },
+    ]),
+    fails: { kind: 'rule', invariant: 'state-machine-safety' },
+    found: { by: 'hunt', seedsTried: 1 },
+  },
+};
