@@ -1,6 +1,6 @@
 // Hunts for a seed that fails with a planted bug on (or with none, `--bug none`), with chaos on,
 // then shrinks the failing run to the fewest faults it finds that still fail, and says how the
-// smallest run fails (a checker's failure may come back in another shape at another time),
+// smallest run fails (a checker's failure keeps its shape; its time and values may differ),
 // whether message chaos is still on, and its faults.
 // The seed it names is one `node tools/trace.ts --seed n --bug <name>` prints. Random faults miss
 // some bugs; for those it says where a run aimed at the bug is (src/engine/search/known.ts).

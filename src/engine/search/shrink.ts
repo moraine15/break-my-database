@@ -9,15 +9,16 @@ import { failureOf } from './hunt.ts';
 import type { Failure } from './hunt.ts';
 
 // Cuts a failing run down to the fewest faults it finds that still fail the same way: the same
-// rule broken, or still not linearizable, maybe in another shape at another time. That is not
-// always the fewest there are: delta debugging ends when no single fault can be left out. The
-// seed never changes. First the chaos schedule is switched off and its faults are listed in the description:
-// the run is the same (tests/engine/run-chaos.test.ts holds that), and now each fault can be left
-// out on its own. Then the faults after the time it fails by are left out. Then delta
-// debugging: the list without one chunk of faults, the chunk halving down to one fault, a smaller
-// list kept whenever it still fails the same way, until no single fault can be left out. Last,
-// the run without message chaos. Every candidate is one run without a trace, and a step object
-// runs one at a time.
+// rule broken, or not linearizable with the same shape of explanation, so the smaller run tells
+// the same story (its time and the values in its sentence may differ). That is not always the
+// fewest there are: delta debugging ends when no single fault can be left out. The seed never
+// changes. First the chaos schedule is switched off and its faults are listed in the
+// description: the run is the same (tests/engine/run-chaos.test.ts holds that), and now each
+// fault can be left out on its own. Then the faults after the time it fails by are left out.
+// Then delta debugging: the list without one chunk of faults, the chunk halving down to one fault,
+// a smaller list kept whenever it still fails the same way, until no single fault can be left
+// out. Last, the run without message chaos. Every candidate is one run without a trace, and a step
+// object runs one at a time.
 
 export interface Shrunk {
   /** Schedule off, the faults that are still needed listed. */
@@ -39,12 +40,15 @@ export interface Shrink {
   readonly done: () => boolean;
 }
 
-/** Whether a smaller run fails the same way: the same rule broken, or still not linearizable. */
+/**
+ * Whether a smaller run fails the same way: the same rule broken, or not linearizable with the
+ * same shape of explanation. Its time and the sentence's values may differ.
+ */
 export function sameFailure(was: Failure, now: Failure): boolean {
   if (was.kind === 'rule') {
     return now.kind === 'rule' && now.invariant === was.invariant;
   }
-  return now.kind === 'not-linearizable';
+  return now.kind === 'not-linearizable' && now.shape === was.shape;
 }
 
 /** The time a failure is seen by: the rule's report, or the latest answer the sentence names. */

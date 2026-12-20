@@ -43,6 +43,36 @@ function shrunk(description: RunDescription, failure: Failure, budget: number): 
   return shrink.best();
 }
 
+describe('the same failure', () => {
+  const stale = {
+    kind: 'not-linearizable',
+    shape: 'stale-read',
+    sentence:
+      "c2 read x = 21 at 3.204500 s, after c1's write of x = 37 had been acknowledged at 3.101200 s.",
+    at: micros(3_204_500),
+  } as const;
+
+  it('is a checker failure with the same shape, whatever its time and values', () => {
+    const later = {
+      ...stale,
+      sentence:
+        "c3 read y = 5 at 9.000000 s, after c4's write of y = 6 had been acknowledged at 8.000000 s.",
+      at: micros(9_000_000),
+    };
+    expect(sameFailure(stale, later)).toBe(true);
+  });
+
+  it('is not a checker failure with another shape', () => {
+    const unexplained = {
+      kind: 'not-linearizable',
+      shape: 'unexplained',
+      sentence: "No order of the operations on x explains c2's read of x = 21 at 3.204500 s.",
+      at: micros(3_204_500),
+    } as const;
+    expect(sameFailure(stale, unexplained)).toBe(false);
+  });
+});
+
 // Each test is a handful of whole runs: a few seconds alone, longer beside the other files.
 describe('shrinking a failing run', { timeout: 60_000 }, () => {
   it('with a budget of no runs, gives the run with its schedule listed and nothing dropped', () => {
@@ -85,7 +115,7 @@ describe('shrinking a failing run', { timeout: 60_000 }, () => {
     expect(failureOf(best.description)).toEqual(best.failure);
   });
 
-  it('keeps a run the checker refuses refused, and it fails by the last answer it names', () => {
+  it('keeps a run the checker refuses refused with the same shape, and it fails by the last answer it names', () => {
     const description = chaosSeed(CHECKER.bug, CHECKER.seed);
     const failure = failing(description);
     expect(failure.kind).toBe('not-linearizable');
@@ -101,6 +131,7 @@ describe('shrinking a failing run', { timeout: 60_000 }, () => {
     if (best.failure.kind !== 'not-linearizable') {
       throw new Error('the checker refuses it');
     }
+    expect(best.failure.shape).toBe(failure.shape);
     expect(best.failsBy).toBe(best.failure.at);
     expect(failureOf(best.description)).toEqual(best.failure);
   });

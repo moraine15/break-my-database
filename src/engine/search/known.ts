@@ -11,7 +11,8 @@ import type { Chaos, PlantedBug, RunDescription } from '../run.ts';
 //
 // Five were found by the hunt (`node tools/hunt.ts --bug <name> --seeds 5000`, seeds from 1, chaos
 // on) and then shrunk with its default budget of 300 runs: the description is the shrunk one, the
-// schedule off and the faults still needed listed. The hunt found none for the other three in
+// schedule off and the faults still needed listed. read-from-memory and apply-twice were hunted
+// and shrunk again once a smaller run had to keep the shape of the checker's explanation. The hunt found none for the other three in
 // 5,000 seeds, because each needs a fault inside a window a few milliseconds wide: those are
 // directed runs, a seed and a few faults at exact times, placed by a script that steps the run and
 // looks at it (tests/engine/bugs/directed.ts). Engine version 1.
@@ -116,13 +117,12 @@ export const KNOWN_RUNS: Readonly<Record<PlantedBug, KnownRun>> = {
     found: { by: 'hunt', seedsTried: 2 },
   },
 
-  // Seed 1, message chaos on. A leader cut off by the partition keeps answering reads.
+  // Seed 1, message chaos on. At 75.1 s the partition cuts off n2, the leader, with n1; n5 is
+  // elected, but n2 keeps answering reads from its own store: at 80.93 s c1 reads x = 12374 from
+  // it, after c3's write of x = 14199 was acknowledged at 80.83 s.
   'read-from-memory': {
     description: described('read-from-memory', MESSAGES_ONLY, 1, [
-      { at: micros(37_813_189), fault: { kind: 'crash', node: n2 } },
-      { at: micros(39_474_026), fault: { kind: 'cut-link', a: n1, b: n5 } },
-      { at: micros(44_199_744), fault: { kind: 'restart', node: n2 } },
-      { at: micros(61_989_992), fault: { kind: 'partition', side: [n3, n4] } },
+      { at: micros(75_133_508), fault: { kind: 'partition', side: [n1, n2] } },
     ]),
     fails: { kind: 'not-linearizable', shape: 'stale-read' },
     found: { by: 'hunt', seedsTried: 1 },
@@ -141,10 +141,15 @@ export const KNOWN_RUNS: Readonly<Record<PlantedBug, KnownRun>> = {
     found: { by: 'directed' },
   },
 
-  // Seed 1, message chaos on, no fault: the network doubles a request, and a retry is applied twice.
+  // Seed 1, message chaos on, and n5 paused for 1.9 s at 11.2 s. At 66.15 s c3's change of x
+  // from 10711 to 10727 takes effect, but the network loses its answer. c3 asks again, and the
+  // leader applies the retry a second time instead of giving the answer it remembered: x is
+  // 10727 by then, so the change fails, and c3 is told it did not happen, though c4 read 10727.
   'apply-twice': {
-    description: described('apply-twice', MESSAGES_ONLY, 1, []),
-    fails: { kind: 'not-linearizable', shape: 'stale-read' },
+    description: described('apply-twice', MESSAGES_ONLY, 1, [
+      { at: micros(11_236_889), fault: { kind: 'pause', node: n5, forMicros: micros(1_882_439) } },
+    ]),
+    fails: { kind: 'not-linearizable', shape: 'failed-change-happened' },
     found: { by: 'hunt', seedsTried: 1 },
   },
 
