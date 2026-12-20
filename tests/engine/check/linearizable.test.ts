@@ -10,6 +10,7 @@ import type { Key, Op, Result, Store } from '../../../src/engine/kv/store.ts';
 import { CALM, CHAOS, createRun, ENGINE_VERSION } from '../../../src/engine/run.ts';
 import type { Chaos } from '../../../src/engine/run.ts';
 import { n } from '../kernel/world.ts';
+import { validHistory, withImpossibleRead } from './drawn.ts';
 
 /** One operation; with `completedAt` and `result` null it was never answered. */
 function op(
@@ -180,107 +181,6 @@ describe('the linearizability checker', () => {
 /** Whether two answers are the same answer. */
 function sameResult(a: Result, b: Result): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
-}
-
-/**
- * A history that a single store produced. The operations are drawn and carried out one after
- * another on a model store; operation i of that order takes effect at 1,000 + 100 i, and its
- * invocation and answer are drawn around that instant, so it overlaps its neighbours by drawn
- * amounts. About one in ten is never answered; half of those took effect, half did not. Written
- * values are unique, as a real client's are.
- */
-function validHistory(rng: Rng, count: number, keys: readonly Key[]): Operation[] {
-  let store: Store = emptyStore();
-  let fresh = 1;
-  const written = new Map<Key, number[]>(keys.map((key) => [key, []]));
-  const history: Operation[] = [];
-  for (let at = 0; at < count; at += 1) {
-    const key = keys[rng.below(keys.length)] ?? 'x';
-    const kind = rng.below(10);
-    const current = store[key];
-    const earlier = written.get(key) ?? [];
-    const from =
-      current !== null && rng.chance(1, 2)
-        ? current
-        : (earlier[rng.below(earlier.length + 1)] ?? fresh + 1_000);
-    const what: Op = kind < 4 ? read(key) : kind < 7 ? write(key, fresh) : cas(key, from, fresh);
-    fresh += 1;
-    const unanswered = rng.chance(1, 10);
-    if (!unanswered || rng.chance(1, 2)) {
-      const applied = applyOp(store, what);
-      store = applied.store;
-      if (what.kind !== 'read') {
-        earlier.push(fresh - 1);
-      }
-      const place = 1_000 + 100 * at;
-      const invokedAt = place - rng.between(1, 300);
-      const completedAt = place + rng.between(1, 300);
-      history.push(
-        unanswered
-          ? op(5 + (at % 4), at, what, invokedAt, null, null)
-          : op(5 + (at % 4), at, what, invokedAt, completedAt, applied.result),
-      );
-    } else {
-      const place = 1_000 + 100 * at;
-      history.push(op(5 + (at % 4), at, what, place - rng.between(1, 300), null, null));
-    }
-  }
-  return history;
-}
-
-/** The value an answered write or swap put in its key, or null for anything else. */
-function valueWritten(operation: Operation): number | null {
-  const { op: what, result } = operation;
-  if (result === null) {
-    return null;
-  }
-  if (what.kind === 'write') {
-    return what.value;
-  }
-  return what.kind === 'cas' && result.kind === 'cas' && result.swapped ? what.to : null;
-}
-
-const answeredBefore = (first: Operation, then: number): boolean =>
-  first.completedAt !== null && first.completedAt < then;
-
-/**
- * Changes one answered read so that it sees a value it cannot see: the value's writer was answered
- * before the read was invoked, and so was a later write over it. Values are unique, so nothing
- * else writes that value again. Null when the history has no such read.
- */
-function withImpossibleRead(history: readonly Operation[]): Operation[] | null {
-  for (const [at, reader] of history.entries()) {
-    if (reader.op.kind !== 'read' || reader.result?.kind !== 'read') {
-      continue;
-    }
-    const key = reader.op.key;
-    const seen = reader.result.value;
-    for (const writer of history) {
-      const value = valueWritten(writer);
-      if (
-        value === null ||
-        value === seen ||
-        writer.op.key !== key ||
-        !answeredBefore(writer, reader.invokedAt)
-      ) {
-        continue;
-      }
-      const overwritten = history.some(
-        (later) =>
-          later.op.key === key &&
-          valueWritten(later) !== null &&
-          writer.completedAt !== null &&
-          later.invokedAt > writer.completedAt &&
-          answeredBefore(later, reader.invokedAt),
-      );
-      if (overwritten) {
-        const changed = history.slice();
-        changed[at] = { ...reader, result: saw(value) };
-        return changed;
-      }
-    }
-  }
-  return null;
 }
 
 /** Every order of the items, built without recursion: each item is put in every place of each order so far. */
