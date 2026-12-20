@@ -21,6 +21,7 @@ import {
   fillEvents,
   fillFaults,
   fillVerdict,
+  fillWaiting,
   verdictRows,
   verdictSaid,
 } from './tables.ts';
@@ -341,11 +342,10 @@ if (
   /** The verdict beside the run's name: in words, and in the red with a word when it failed. */
   const showVerdict = (): void => {
     if (!isLive()) return;
-    const said =
-      verdict === null ? { failed: false, badge: 'No rule broken so far' } : verdictSaid(verdict);
+    const said = verdictSaid(verdict);
     badge.textContent = said.badge;
     badge.classList.toggle('is-broken', said.failed);
-    if (verdict !== null) fillVerdict(verdictList, verdictRows(verdict));
+    fillVerdict(verdictList, verdictRows(verdict));
   };
 
   /** Says the verdict in the live region when it changes, and only then. */
@@ -375,7 +375,12 @@ if (
   };
 
   const showCluster = (): void => {
-    if (isLive() && cluster !== null) fillCluster(clusterBody, cluster);
+    if (!isLive()) return;
+    if (cluster === null) {
+      fillWaiting(clusterBody);
+    } else {
+      fillCluster(clusterBody, cluster);
+    }
   };
 
   const showBug = (): void => {
@@ -552,6 +557,14 @@ if (
     if (live !== null) {
       live.canvas.getContext('2d')?.clearRect(0, 0, live.canvas.width, live.canvas.height);
       live.strip.replaceChildren();
+    }
+    // Nothing of the run that was is said beside the picture of the next: until it speaks, the
+    // heading names no run and the panels wait for it.
+    if (isLive()) {
+      seed.textContent = '—';
+      eventsNote.textContent = '';
+      for (const waiting of [clusterBody, eventsBody, faultsList]) fillWaiting(waiting);
+      showVerdict();
     }
     showControls();
   };

@@ -99,8 +99,27 @@ export interface VerdictRow {
   readonly checked: number | null;
 }
 
-/** Each rule, held or broken at its first violation, then the answers' check. */
-export function verdictRows(verdict: Verdict): VerdictRow[] {
+/** What a rule's row says before the run has a verdict: nothing about it is known yet. */
+const UNCHECKED = 'not checked yet';
+
+/**
+ * Each rule, held or broken at its first violation, then the answers' check; with no verdict yet,
+ * every row is not checked yet.
+ */
+export function verdictRows(verdict: Verdict | null): VerdictRow[] {
+  const names = [
+    ...(Object.keys(RULES) as InvariantName[]).map((rule) => capital(invariantWords(rule))),
+    'Answers linearizable',
+  ];
+  if (verdict === null) {
+    return names.map((named) => ({
+      name: named,
+      state: UNCHECKED,
+      detail: null,
+      broken: false,
+      checked: null,
+    }));
+  }
   const rules = (Object.keys(RULES) as InvariantName[]).map((rule): VerdictRow => {
     const first = verdict.violations.find((violation) => violation.invariant === rule);
     return {
@@ -143,11 +162,14 @@ export function verdictRows(verdict: Verdict): VerdictRow[] {
  * The verdict in a few words for the badge beside the run's name, and in a sentence to announce,
  * when it failed: the first rule broken, or else the explanation of the answers.
  */
-export function verdictSaid(verdict: Verdict): {
+export function verdictSaid(verdict: Verdict | null): {
   readonly failed: boolean;
   readonly badge: string;
   readonly said: string | null;
 } {
+  if (verdict === null) {
+    return { failed: false, badge: 'Not checked yet', said: null };
+  }
   const first = verdict.violations[0];
   if (first !== undefined) {
     const words = invariantWords(first.invariant);
@@ -217,6 +239,25 @@ function span(text: string, className: string | null = null): HTMLSpanElement {
   if (className !== null) element.className = className;
   element.textContent = text;
   return element;
+}
+
+/** A table body or a list that waits for the run: one line, across it, saying so. */
+export function fillWaiting(element: HTMLElement): void {
+  const words = 'Waiting for the run';
+  if (element instanceof HTMLTableSectionElement) {
+    const row = document.createElement('tr');
+    const cell = document.createElement('td');
+    cell.colSpan = element.parentElement?.querySelectorAll('thead th').length ?? 1;
+    cell.className = 'lab-none';
+    cell.textContent = words;
+    row.append(cell);
+    element.replaceChildren(row);
+    return;
+  }
+  const item = document.createElement('li');
+  item.className = 'lab-none';
+  item.textContent = words;
+  element.replaceChildren(item);
 }
 
 /** The faults list, or one line saying there is none yet. */

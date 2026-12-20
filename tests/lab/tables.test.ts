@@ -101,6 +101,15 @@ const held: Verdict = {
 };
 
 describe('the verdict panel', () => {
+  it('says every rule is not checked yet while the run has no verdict, and the badge says so too', () => {
+    const rows = verdictRows(null);
+    expect(rows).toHaveLength(6);
+    expect(
+      rows.every((row) => row.state === 'not checked yet' && !row.broken && row.checked === null),
+    ).toBe(true);
+    expect(verdictSaid(null)).toEqual({ failed: false, badge: 'Not checked yet', said: null });
+  });
+
   it('says every rule held, and how many operations the answers check took', () => {
     const rows = verdictRows(held);
     expect(rows.map((row) => row.name)).toEqual([

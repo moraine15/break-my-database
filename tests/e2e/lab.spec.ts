@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { encodeRunLink } from '../../src/engine/record/link.ts';
-import { createRun } from '../../src/engine/run.ts';
+import { CALM, createRun, ENGINE_VERSION } from '../../src/engine/run.ts';
 import { KNOWN_RUNS } from '../../src/engine/search/known.ts';
 
 // The Lab's own script under the real content policy: the page starts the worker through the one
@@ -382,6 +382,7 @@ test('a worker that stops answering is replaced, and the page is the new run’s
   page.on('console', (message) => problems.push(message.text()));
   page.on('pageerror', (error) => problems.push(error.message));
   await page.addInitScript(WRAP_WORKER);
+  await page.addInitScript(KEEP_WORDS);
   await liveLab(page);
   await expect.poll(() => inked(page)).toBeGreaterThan(500);
   const first = (await page.locator('#lab-seed').textContent()) ?? '';
@@ -417,6 +418,18 @@ test('a worker that stops answering is replaced, and the page is the new run’s
     `The trace of run ${(await page.locator('#lab-seed').textContent()) ?? ''} as it runs`,
   );
   await expect.poll(() => inked(page), { timeout: 5_000 }).toBeGreaterThan(500);
+
+  // Between the two runs, the page named neither and its panels waited.
+  const seen = await page.evaluate(() => (window as unknown as { __seen: Seen[] }).__seen);
+  expect(
+    seen.some(
+      (one) =>
+        one.live &&
+        one.seed === '—' &&
+        one.cluster === 'Waiting for the run' &&
+        one.verdict.includes('not checked yet'),
+    ),
+  ).toBe(true);
 
   // The controls work again, by keyboard.
   await leaveControls(page);
@@ -454,4 +467,75 @@ test('when no worker will start again, the page is the still page', async ({ pag
   await expect(page.locator('#lab-events-rows tr')).toHaveCount(12);
   await expect(page.locator('#lab-faults-list li .num').first()).toBeVisible();
   expect(problems).toEqual([]);
+});
+
+// Every state of the page's run-specific words, kept as they change from the moment the page loads.
+const KEEP_WORDS = `
+(() => {
+  window.__seen = [];
+  const keep = () => {
+    const text = (id) => document.getElementById(id)?.textContent.replace(/\\s+/g, ' ').trim() ?? '';
+    window.__seen.push({
+      live: document.querySelector('.lab-trace')?.classList.contains('is-live') ?? false,
+      seed: text('lab-seed'),
+      badge: text('lab-verdict'),
+      verdict: text('lab-verdict-list'),
+      cluster: text('lab-cluster-rows'),
+    });
+  };
+  addEventListener('DOMContentLoaded', () => {
+    keep();
+    new MutationObserver(keep).observe(document.querySelector('.lab'), {
+      childList: true,
+      characterData: true,
+      subtree: true,
+      attributes: true,
+    });
+  });
+})();
+`;
+
+interface Seen {
+  live: boolean;
+  seed: string;
+  badge: string;
+  verdict: string;
+  cluster: string;
+}
+
+test('opened from a link, the page shows no other run’s rows while the run replays', async ({
+  page,
+}) => {
+  const description = {
+    engineVersion: ENGINE_VERSION,
+    plantedBug: null,
+    chaos: CALM,
+    seed: { high: 0, low: 0x5eed_0b0e },
+    interventions: [],
+  };
+  const run = createRun(description);
+  for (let event = 0; event < 30_000 && run.step(); event += 1);
+  const link = encodeRunLink({ description, events: run.events(), fingerprint: run.fingerprint() });
+
+  await page.addInitScript(KEEP_WORDS);
+  await liveLab(page, `/lab#r=${link}`);
+  await expect(page.locator('#lab-status')).toContainText(
+    `${run.events().toLocaleString('en')} events`,
+    { timeout: 15_000 },
+  );
+  await expect(page.locator('#lab-verdict')).toHaveText('No rule broken so far');
+
+  const seen = await page.evaluate(() => (window as unknown as { __seen: Seen[] }).__seen);
+  const still = seen[0];
+  const live = seen.filter((one) => one.live);
+  // The replay was seen: the page was live before the run's verdict came.
+  expect(live.some((one) => one.verdict.includes('not checked yet'))).toBe(true);
+  for (const one of live) {
+    expect(one.seed).not.toBe(still?.seed);
+    expect(one.verdict).not.toBe(still?.verdict);
+    expect(one.cluster).not.toBe(still?.cluster);
+    if (one.verdict.includes('not checked yet')) {
+      expect(one.badge).toBe('Not checked yet');
+    }
+  }
 });
