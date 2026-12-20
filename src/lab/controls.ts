@@ -1,9 +1,14 @@
-import type { Micros } from '../engine/kernel/units.ts';
+import type { Fault } from '../engine/kernel/faults.ts';
+import type { Micros, NodeId } from '../engine/kernel/units.ts';
+import { CALM, CHAOS, ENGINE_VERSION } from '../engine/run.ts';
+import type { Chaos, PlantedBug, RunDescription, Verdict } from '../engine/run.ts';
 import type { Speed, ToWorker } from './protocol.ts';
 
 // The Lab's controls, the parts that need no page: what a slider value means, which messages a
-// control sends in each state of the run, which controls are on, which key does what, and the rule
-// that asks the worker to go where the slider rests only once it has rested.
+// control sends in each state of the run, which controls are on, which key does what, the rule
+// that asks the worker to go where the slider rests only once it has rested, what each fault's form
+// sends, the runs that New run and the chaos switch start, a run's address, and when a failure is
+// a real bug to report.
 
 /** The five speeds, in the order the select lists them, named by what a visitor sees. */
 export const SPEED_CHOICES: readonly { readonly speed: Speed; readonly label: string }[] = [
@@ -103,7 +108,7 @@ export interface Where {
   readonly finished: boolean;
 }
 
-export type Control = 'play' | 'step' | 'back' | 'speed' | 'cut';
+export type Control = 'play' | 'step' | 'back' | 'speed' | 'cut' | 'to-the-failure';
 
 /**
  * The messages a control sends. A control acts at the moment the page shows: when the worker is
@@ -136,9 +141,175 @@ export function messagesFor(control: Control, where: Where): ToWorker[] {
       return where.playing ? [{ kind: 'play', speed: where.speed }] : [];
     case 'cut':
       return [...go, { kind: 'cut-off-the-leader' }];
+    case 'to-the-failure':
+      // As fast as it goes: the session pauses by itself when the failure shows.
+      return there && where.finished ? [] : [...go, { kind: 'play', speed: 'full' }];
     default:
       return [];
   }
+}
+
+/** A fault, asked for at the moment the page shows: now, or there first. */
+export function injectMessage(fault: Fault, where: Where): ToWorker {
+  return { kind: 'inject', fault, atEvents: where.shown === where.events ? null : where.shown };
+}
+
+/** The bounds of the fault forms' number inputs, in the units the forms show. */
+export const FAULT_BOUNDS = {
+  /** A pause, in seconds: a millisecond to the engine's 30 seconds. */
+  pause: { min: 0.001, max: 30, step: 0.001, value: 1 },
+  /** A clock's rate, in times true speed: a quarter to four times. */
+  rate: { min: 0.25, max: 4, step: 0.05, value: 2 },
+  /** A slow link's extra delay, in milliseconds: one to the engine's 5 seconds. */
+  slow: { min: 1, max: 5_000, step: 1, value: 200 },
+} as const;
+
+/** What a fault's form holds, as the form gives it: text. */
+export interface FaultFields {
+  readonly a?: string;
+  readonly b?: string;
+  readonly node?: string;
+  /** The servers ticked on one side of a split. */
+  readonly side?: readonly string[];
+  readonly amount?: string;
+}
+
+export type FaultForm =
+  { readonly ok: true; readonly fault: Fault } | { readonly ok: false; readonly reason: string };
+
+const NO_SUCH_SERVER = 'no such server';
+
+/** A server's place, 0 to servers - 1, from a select's value; null for anything else. */
+function server(value: string | undefined, servers: number): NodeId | null {
+  if (value === undefined || !/^\d{1,2}$/.test(value)) return null;
+  const place = Number(value);
+  return place < servers ? (place as NodeId) : null;
+}
+
+/** A number from an input, inside [min, max]; null for anything else. */
+function amount(value: string | undefined, bounds: { min: number; max: number }): number | null {
+  if (value === undefined || value.trim() === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) && number >= bounds.min && number <= bounds.max ? number : null;
+}
+
+/**
+ * The fault a form asks for, or why the page will not send it. The page bounds what it sends; the
+ * engine checks the fault again and answers with its own reason.
+ */
+export function faultFromForm(kind: Fault['kind'], fields: FaultFields, servers = 5): FaultForm {
+  const refuse = (reason: string): FaultForm => ({ ok: false, reason });
+  switch (kind) {
+    case 'heal-all':
+      return { ok: true, fault: { kind } };
+    case 'cut-link':
+    case 'slow-link': {
+      const a = server(fields.a, servers);
+      const b = server(fields.b, servers);
+      if (a === null || b === null) return refuse(NO_SUCH_SERVER);
+      if (a === b) return refuse('a link joins two different servers');
+      if (kind === 'cut-link') return { ok: true, fault: { kind, a, b } };
+      const extra = amount(fields.amount, FAULT_BOUNDS.slow);
+      return extra === null || !Number.isInteger(extra)
+        ? refuse('a slow link adds a whole number of milliseconds, from 1 to 5,000')
+        : { ok: true, fault: { kind, a, b, extraMicros: (extra * 1_000) as Micros } };
+    }
+    case 'partition': {
+      const ticked = fields.side ?? [];
+      // A side longer than the cluster is refused before the loop, so it makes at most `servers` turns.
+      if (ticked.length > servers) return refuse('a partition names each server once');
+      const side: NodeId[] = [];
+      for (const value of ticked) {
+        const node = server(value, servers);
+        if (node === null) return refuse(NO_SUCH_SERVER);
+        if (side.includes(node)) return refuse('a partition names each server once');
+        side.push(node);
+      }
+      return side.length === 0 || side.length === servers
+        ? refuse('a partition leaves servers on both sides')
+        : { ok: true, fault: { kind, side: side.sort((x, y) => x - y) } };
+    }
+    case 'isolate':
+    case 'crash':
+    case 'restart':
+    case 'pause':
+    case 'clock-rate': {
+      const node = server(fields.node, servers);
+      if (node === null) return refuse(NO_SUCH_SERVER);
+      if (kind === 'pause') {
+        const seconds = amount(fields.amount, FAULT_BOUNDS.pause);
+        return seconds === null
+          ? refuse('a pause lasts between a millisecond and 30 seconds')
+          : { ok: true, fault: { kind, node, forMicros: Math.round(seconds * 1e6) as Micros } };
+      }
+      if (kind === 'clock-rate') {
+        const rate = amount(fields.amount, FAULT_BOUNDS.rate);
+        return rate === null
+          ? refuse('a clock runs between a quarter and four times true speed')
+          : { ok: true, fault: { kind, node, partsPerMillion: Math.round(rate * 1e6) } };
+      }
+      return { ok: true, fault: { kind, node } };
+    }
+    default:
+      return refuse('that is not a fault this database knows');
+  }
+}
+
+/** Whether a run's description has chaos on: either kind of it. */
+export const hasChaos = (chaos: Chaos): boolean => chaos.messages || chaos.schedule;
+
+/**
+ * The run New run starts: a fresh seed, the chosen bug kept. A planted bug shows only under
+ * faults, so with one chosen the run has chaos on; with none, chaos is as the switch shows.
+ */
+export function newRun(plantedBug: PlantedBug | null, chaos: boolean, low: number): RunDescription {
+  return {
+    engineVersion: ENGINE_VERSION,
+    plantedBug,
+    chaos: chaos || plantedBug !== null ? CHAOS : CALM,
+    seed: { high: 0, low: low >>> 0 },
+    interventions: [],
+  };
+}
+
+/** The chaos switch: the same seed and bug from the beginning, chaos switched, no fault asked for. */
+export function chaosSwitched(description: RunDescription): RunDescription {
+  return {
+    ...description,
+    engineVersion: ENGINE_VERSION,
+    chaos: hasChaos(description.chaos) ? CALM : CHAOS,
+    interventions: [],
+  };
+}
+
+/** The text after "#r=" in an address's fragment, or null when it holds no run. */
+export function linkIn(hash: string): string | null {
+  return hash.startsWith('#r=') ? hash.slice('#r='.length) : null;
+}
+
+/** A run's address: the page's address, without its fragment, and "#r=" with the run's link. */
+export function runAddress(page: string, link: string): string {
+  const cut = page.indexOf('#');
+  return `${cut === -1 ? page : page.slice(0, cut)}#r=${link}`;
+}
+
+/** The repository's form for a violation found in the Lab. */
+export const REPORT_FORM =
+  'https://github.com/moraine15/break-my-database/issues/new?template=violation.yml';
+
+/**
+ * A failure with no planted bug switched on is a real bug in the database: the address of the form
+ * to report it, with the run's whole address attached. Null when there is nothing to report: no
+ * verdict, no failure, or a planted bug that explains it.
+ */
+export function reportAddress(
+  verdict: Verdict | null,
+  plantedBug: PlantedBug | null,
+  address: string,
+): string | null {
+  if (verdict === null || plantedBug !== null) return null;
+  const failed = verdict.violations.length > 0 || verdict.linearizable.kind === 'violation';
+  return failed ? `${REPORT_FORM}&run=${encodeURIComponent(address)}` : null;
 }
 
 /** Which of the transport's buttons do something now. */
