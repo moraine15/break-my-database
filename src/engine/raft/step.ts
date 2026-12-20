@@ -66,7 +66,9 @@ export function step(server: Server, input: Input): Stepped {
   if (!changed) {
     return { server: next, effects };
   }
-  const saved: Saved = { term: next.term, votedFor: next.votedFor, log: next.log };
+  // Planted bug "forget-the-vote" breaks 5.2 and Figure 2: it saves the term and not the vote.
+  const votedFor = server.bug === 'forget-the-vote' ? null : next.votedFor;
+  const saved: Saved = { term: next.term, votedFor, log: next.log };
   return { server: next, effects: [{ kind: 'save', saved, safe: true }, ...effects] };
 }
 
