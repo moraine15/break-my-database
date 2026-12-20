@@ -1,7 +1,7 @@
 import { request as send } from 'node:http';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { caption, finding } from '../../src/build/picture.ts';
+import { caption, finding } from '../../src/picture/model.ts';
 import { recordedRun } from '../../src/build/recorded-run.ts';
 import { micros } from '../../src/engine/kernel/units.ts';
 import { EXPECTED_CSP, EXPECTED_HEADERS, parseCsp } from '../support/expected-headers';

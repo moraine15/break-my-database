@@ -1,5 +1,5 @@
 import type { Micros } from '../engine/kernel/units.ts';
-import type { LineKind, Picture } from './picture.ts';
+import type { LineKind, Picture } from './model.ts';
 
 // A picture laid out for drawing: one path for each class of mark, and the words with where they
 // go, in the picture's own units. Every coordinate is rounded to one decimal. Three forms share one

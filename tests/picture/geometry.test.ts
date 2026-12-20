@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { geometry } from '../../src/build/geometry.ts';
-import type { Drawing } from '../../src/build/geometry.ts';
-import { picture } from '../../src/build/picture.ts';
+import { geometry } from '../../src/picture/geometry.ts';
+import type { Drawing } from '../../src/picture/geometry.ts';
+import { picture } from '../../src/picture/model.ts';
 import type { Fault } from '../../src/engine/kernel/faults.ts';
 import { micros, nodeId } from '../../src/engine/kernel/units.ts';
 import type { Message } from '../../src/engine/raft/messages.ts';

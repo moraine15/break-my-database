@@ -1,9 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { caption, finding, picture } from '../../src/build/picture.ts';
-import type { Lane, Picture } from '../../src/build/picture.ts';
 import { recordedRun } from '../../src/build/recorded-run.ts';
 import type { RecordedRun } from '../../src/build/recorded-run.ts';
 import type { Fault } from '../../src/engine/kernel/faults.ts';
+import { MAX_RUN_MICROS } from '../../src/engine/kernel/sim.ts';
 import { micros, nodeId } from '../../src/engine/kernel/units.ts';
 import type { Op, Result } from '../../src/engine/kv/store.ts';
 import type { Message } from '../../src/engine/raft/messages.ts';
@@ -11,7 +10,9 @@ import { index, term } from '../../src/engine/raft/types.ts';
 import type { Role } from '../../src/engine/raft/types.ts';
 import { traceLine } from '../../src/engine/record/print.ts';
 import type { TraceEvent } from '../../src/engine/record/trace.ts';
-import { SERVERS } from '../../src/engine/run.ts';
+import { CHAOS, createRun, ENGINE_VERSION, SERVERS } from '../../src/engine/run.ts';
+import { caption, createPictureModel, finding, picture } from '../../src/picture/model.ts';
+import type { Lane, Picture, PictureModel, Window } from '../../src/picture/model.ts';
 
 const at = micros;
 const n = nodeId;
@@ -162,6 +163,16 @@ describe('the lanes of a picture', () => {
     ]);
     expect(lane(drawn, 2).spans).toEqual([{ from: 0, to: 1_000, state: 'follower', term: 0 }]);
   });
+
+  it('splits a lane where its term changes and its role does not', () => {
+    const trace = [...booted, role(300, 3, 'follower', 2), role(600, 3, 'follower', 3)];
+    const drawn = picture(trace, SERVERS, window(100, 1_000));
+    expect(lane(drawn, 3).spans).toEqual([
+      { from: 100, to: 300, state: 'follower', term: 0 },
+      { from: 300, to: 600, state: 'follower', term: 2 },
+      { from: 600, to: 1_000, state: 'follower', term: 3 },
+    ]);
+  });
 });
 
 describe('the lines that cross the edge of a picture', () => {
@@ -180,13 +191,15 @@ describe('the lines that cross the edge of a picture', () => {
     const trace = [...booted, sent(800, 1, 0, 1, entries, [1_500]), lost(1_500, 1, 0, 1)];
     const [line] = picture(trace, SERVERS, window(100, 1_000)).lines;
     expect(line).toMatchObject({ sentAt: 800, endedAt: 1_000, startsBefore: false });
+    expect(line).toMatchObject({ trueSentAt: 800, trueEndedAt: 1_500 });
     expect(line?.endsAfter).toBe(true);
   });
 
-  it('says that a copy still on its way when the trace ends runs on past the window', () => {
+  it('says that a copy still on its way when the trace ends runs on past the window, to an end not known', () => {
     const trace = [...booted, sent(900, 2, 0, 1, entries, [1_100])];
     const [line] = picture(trace, SERVERS, window(100, 1_000)).lines;
     expect(line).toMatchObject({ sentAt: 900, endedAt: 1_000, startsBefore: false });
+    expect(line).toMatchObject({ trueSentAt: 900, trueEndedAt: null });
     expect(line?.endsAfter).toBe(true);
   });
 
@@ -206,7 +219,7 @@ describe('the lines that cross the edge of a picture', () => {
 });
 
 describe('the lines of a picture', () => {
-  it('clamps a message sent before the window and delivered inside it', () => {
+  it('clamps a message sent before the window and delivered inside it, and keeps its true times', () => {
     const trace = [...booted, sent(50, 1, 0, 1, entries, [150]), delivered(150, 1, 0, 1, entries)];
     expect(picture(trace, SERVERS, window(100, 1_000)).lines).toEqual([
       {
@@ -216,6 +229,8 @@ describe('the lines of a picture', () => {
         kind: 'entries',
         sentAt: 100,
         endedAt: 150,
+        trueSentAt: 50,
+        trueEndedAt: 150,
         outcome: 'delivered',
         startsBefore: true,
         endsAfter: false,
@@ -236,6 +251,8 @@ describe('the lines of a picture', () => {
         kind: 'vote',
         sentAt: 200,
         endedAt: 200,
+        trueSentAt: 200,
+        trueEndedAt: 200,
         outcome: 'dropped',
         startsBefore: false,
         endsAfter: false,
@@ -266,6 +283,8 @@ describe('the lines of a picture', () => {
         kind: 'vote-request',
         sentAt: 200,
         endedAt: 260,
+        trueSentAt: 200,
+        trueEndedAt: 260,
         outcome: 'lost',
         startsBefore: false,
         endsAfter: false,
@@ -288,6 +307,8 @@ describe('the lines of a picture', () => {
         kind: 'entries',
         sentAt: 200,
         endedAt: 230,
+        trueSentAt: 200,
+        trueEndedAt: 230,
         outcome: 'delivered',
         startsBefore: false,
         endsAfter: false,
@@ -299,10 +320,36 @@ describe('the lines of a picture', () => {
         kind: 'entries',
         sentAt: 200,
         endedAt: 250,
+        trueSentAt: 200,
+        trueEndedAt: 250,
         outcome: 'delivered',
         startsBefore: false,
         endsAfter: false,
       },
+    ]);
+  });
+
+  it('ends each copy of a doubled message at its own arrival, whichever was sent first', () => {
+    // The copy due later is listed first: it must not take the earlier delivery.
+    const trace = [
+      ...booted,
+      sent(200, 4, 0, 4, entries, [250, 230]),
+      delivered(230, 4, 0, 4, entries),
+      {
+        kind: 'lost',
+        at: at(250),
+        id: 4,
+        from: n(0),
+        to: n(4),
+        message: entries,
+        why: 'server-down',
+        held: false,
+      } satisfies TraceEvent,
+    ];
+    const lines = picture(trace, SERVERS, window(0, 1_000)).lines;
+    expect(lines.map((line) => [line.endedAt, line.outcome])).toEqual([
+      [250, 'lost'],
+      [230, 'delivered'],
     ]);
   });
 
@@ -338,6 +385,8 @@ describe('the lines of a picture', () => {
         kind: 'request',
         sentAt: 100,
         endedAt: 110,
+        trueSentAt: 100,
+        trueEndedAt: 110,
         outcome: 'delivered',
         startsBefore: false,
         endsAfter: false,
@@ -349,6 +398,8 @@ describe('the lines of a picture', () => {
         kind: 'reply',
         sentAt: 110,
         endedAt: 120,
+        trueSentAt: 110,
+        trueEndedAt: 120,
         outcome: 'delivered',
         startsBefore: false,
         endsAfter: false,
@@ -360,6 +411,8 @@ describe('the lines of a picture', () => {
         kind: 'reply',
         sentAt: 130,
         endedAt: 140,
+        trueSentAt: 130,
+        trueEndedAt: 140,
         outcome: 'delivered',
         startsBefore: false,
         endsAfter: false,
@@ -388,6 +441,26 @@ describe('the lines of a picture', () => {
     expect(ids(true)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(ids(false)).toEqual([3, 4, 5, 6]);
   });
+
+  it('leaves out a refused result after a heartbeat with heartbeats false, and draws it with true', () => {
+    const refused: Message = {
+      kind: 'append-result',
+      term: term(2),
+      success: false,
+      index: index(0),
+    };
+    const trace = [
+      ...booted,
+      sent(100, 1, 0, 1, heartbeat, [110]),
+      delivered(110, 1, 0, 1, heartbeat),
+      sent(110, 2, 1, 0, refused, [120]),
+      delivered(120, 2, 1, 0, refused),
+    ];
+    const ids = (heartbeats: boolean): number[] =>
+      picture(trace, SERVERS, window(0, 1_000, heartbeats)).lines.map((line) => line.id);
+    expect(ids(true)).toEqual([1, 2]);
+    expect(ids(false)).toEqual([]);
+  });
 });
 
 describe('the bars of a picture', () => {
@@ -399,8 +472,8 @@ describe('the bars of a picture', () => {
       completed(1_200, 6, 1, { kind: 'read', value: 37 }),
     ];
     expect(picture(trace, SERVERS, window(0, 1_000)).bars).toEqual([
-      { client: C1, name: 'c1', from: 300, to: null, label: 'write x = 21' },
-      { client: C2, name: 'c2', from: 400, to: null, label: 'read y' },
+      { client: C1, name: 'c1', from: 300, to: null, label: 'write x = 21', startsBefore: false },
+      { client: C2, name: 'c2', from: 400, to: null, label: 'read y', startsBefore: false },
     ]);
   });
 
@@ -419,11 +492,47 @@ describe('the bars of a picture', () => {
       completed(550, 6, 3, { kind: 'read', value: null }),
     ];
     expect(picture(trace, SERVERS, window(100, 1_000)).bars).toEqual([
-      { client: C1, name: 'c1', from: 100, to: 150, label: 'write x = 21' },
-      { client: C1, name: 'c1', from: 200, to: 250, label: 'read y: 37' },
-      { client: C2, name: 'c2', from: 300, to: 350, label: 'x from 21 to 37: swapped' },
-      { client: C2, name: 'c2', from: 400, to: 450, label: 'z from 1 to 2: not swapped' },
-      { client: C2, name: 'c2', from: 500, to: 550, label: 'read z: nothing written yet' },
+      { client: C1, name: 'c1', from: 100, to: 150, label: 'write x = 21', startsBefore: true },
+      { client: C1, name: 'c1', from: 200, to: 250, label: 'read y: 37', startsBefore: false },
+      {
+        client: C2,
+        name: 'c2',
+        from: 300,
+        to: 350,
+        label: 'x from 21 to 37: swapped',
+        startsBefore: false,
+      },
+      {
+        client: C2,
+        name: 'c2',
+        from: 400,
+        to: 450,
+        label: 'z from 1 to 2: not swapped',
+        startsBefore: false,
+      },
+      {
+        client: C2,
+        name: 'c2',
+        from: 500,
+        to: 550,
+        label: 'read z: nothing written yet',
+        startsBefore: false,
+      },
+    ]);
+  });
+
+  it('says that an operation asked before the window starts before it, and draws it from the edge', () => {
+    const trace = [
+      ...booted,
+      invoked(50, 5, 1, { kind: 'read', key: 'x' }),
+      invoked(100, 6, 1, { kind: 'read', key: 'y' }),
+      completed(400, 5, 1, { kind: 'read', value: 3 }),
+    ];
+    expect(
+      picture(trace, SERVERS, window(100, 1_000)).bars.map((bar) => [bar.from, bar.startsBefore]),
+    ).toEqual([
+      [100, true],
+      [100, false],
     ]);
   });
 });
@@ -574,5 +683,129 @@ describe('the picture of the recorded run', { timeout: 60_000 }, () => {
     expect(() => caption(run, { from: at(0), to: run.cutAt })).toThrow(
       /does not hold the cut and the election/,
     );
+  });
+});
+
+describe('the picture model, fed as the trace arrives', { timeout: 120_000 }, () => {
+  let recorded: readonly TraceEvent[];
+  let stormy: readonly TraceEvent[];
+
+  beforeAll(() => {
+    recorded = recordedRun().trace;
+    const run = createRun({
+      engineVersion: ENGINE_VERSION,
+      plantedBug: null,
+      chaos: CHAOS,
+      seed: { high: 0, low: 1 },
+      interventions: [],
+    });
+    run.runUntil(micros(MAX_RUN_MICROS));
+    stormy = run.trace();
+  });
+
+  /** A model fed the trace in batches of `size` events. */
+  function fed(trace: readonly TraceEvent[], size: number): PictureModel {
+    const model = createPictureModel(SERVERS);
+    for (let start = 0; start < trace.length; start += size) {
+      model.add(trace.slice(start, start + size));
+    }
+    return model;
+  }
+
+  /**
+   * `count` windows drawn from a fixed sequence: anywhere in the trace and a little past its end,
+   * from a thousandth of a second to three seconds long, half of them with heartbeats.
+   */
+  function windows(trace: readonly TraceEvent[], count: number): Window[] {
+    const end = trace.at(-1)?.at ?? 0;
+    let state = 12_345;
+    const next = (below: number): number => {
+      state = (state * 48_271) % 2_147_483_647;
+      return state % below;
+    };
+    return Array.from({ length: count }, (_, place) => {
+      const length = 1_000 + next(3_000_000);
+      const from = next(end + 500_000);
+      return { from: at(from), to: at(from + length), heartbeats: place % 2 === 0 };
+    });
+  }
+
+  it('draws the same window fed in batches of 1, 7 and 1,000 events as picture() over the whole trace', () => {
+    for (const trace of [recorded, stormy]) {
+      const models = [1, 7, 1_000].map((size) => fed(trace, size));
+      for (const shown of windows(trace, 50)) {
+        const whole = picture(trace, SERVERS, shown);
+        for (const model of models) {
+          expect(model.window(shown.from, shown.to, shown.heartbeats)).toEqual(whole);
+        }
+      }
+      for (const model of models) {
+        expect(model.events()).toBe(trace.length);
+      }
+    }
+  });
+
+  it('finds the first event at or after a moment', () => {
+    const model = fed(stormy, 1_000);
+    const end = stormy.at(-1)?.at ?? 0;
+    for (const time of [0, 1, 999_999, 1_000_000, 50_123_456, end, end + 1]) {
+      const found = stormy.findIndex((event) => event.at >= time);
+      expect(model.indexAt(at(time))).toBe(found < 0 ? stormy.length : found);
+    }
+  });
+
+  it('forgets the events after a point and takes another way from there, as a model fed only that way', () => {
+    // The recorded run, and the same seed with no fault: the same until the cut.
+    const description = recordedRun().description;
+    const run = createRun({ ...description, interventions: [] });
+    run.runUntil(recordedRun().until);
+    const other = run.trace();
+    const parted = other.findIndex(
+      (event, place) => JSON.stringify(event) !== JSON.stringify(recorded[place]),
+    );
+    expect(parted).toBeGreaterThan(1_000);
+
+    const model = fed(recorded, 1_000);
+    model.keep(parted);
+    expect(model.events()).toBe(parted);
+    model.add(other.slice(parted));
+    const only = fed(other, 1_000);
+    expect(model.events()).toBe(other.length);
+    for (const shown of windows(other, 50)) {
+      expect(model.window(shown.from, shown.to, shown.heartbeats)).toEqual(
+        only.window(shown.from, shown.to, shown.heartbeats),
+      );
+    }
+  });
+
+  it('takes the same way again after forgetting the middle of a stormy run', () => {
+    const model = fed(stormy, 1_000);
+    const middle = Math.floor(stormy.length / 2);
+    model.keep(middle);
+    model.add(stormy.slice(middle));
+    const once = fed(stormy, 1_000);
+    for (const shown of windows(stormy, 50)) {
+      expect(model.window(shown.from, shown.to, shown.heartbeats)).toEqual(
+        once.window(shown.from, shown.to, shown.heartbeats),
+      );
+    }
+  });
+
+  it('draws a second of a 60,000-event run in under 5 ms, near its start and near its end', () => {
+    const model = fed(stormy, 1_000);
+    const end = stormy.at(-1)?.at ?? 0;
+    const average = (from: number): number => {
+      const to = from + 1_000_000;
+      for (let warm = 0; warm < 10; warm += 1) {
+        model.window(at(from), at(to), true);
+      }
+      const started = performance.now();
+      for (let call = 0; call < 100; call += 1) {
+        model.window(at(from), at(to), call % 2 === 0);
+      }
+      return (performance.now() - started) / 100;
+    };
+    expect(average(1_000_000)).toBeLessThan(5);
+    expect(average(end - 1_000_000)).toBeLessThan(5);
   });
 });
