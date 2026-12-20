@@ -1068,6 +1068,18 @@ if (
     act(action);
   });
 
+  // A link put into the address of the open page (pasted, or followed from the same page) opens
+  // that run. The page's own `replaceState` does not come here; a fragment taken away does nothing.
+  addEventListener('hashchange', () => {
+    const link = linkIn(location.hash);
+    if (link === null) return;
+    seekLater.drop();
+    restarts = 0;
+    carried = '';
+    forget();
+    say('');
+    lab.send({ kind: 'open', link });
+  });
   document.addEventListener('visibilitychange', ask);
   wide.addEventListener('change', shape);
   addEventListener('resize', () => {

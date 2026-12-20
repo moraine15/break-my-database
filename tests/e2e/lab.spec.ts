@@ -1109,3 +1109,30 @@ test('a pause longer than 30 seconds cannot be sent: the input holds its bounds'
   await page.waitForTimeout(500);
   await expect(page.locator('#lab-faults-list')).toHaveText('None so far');
 });
+
+// Fix round 1.
+
+test('a link put into the address of an open Lab opens that run', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await liveLab(page);
+  const description: RunDescription = {
+    ...CALM_RUN,
+    seed: { high: 0, low: 0x0000_a11e },
+    interventions: [
+      { at: 100_000 as never, fault: { kind: 'crash', node: 1 as never } },
+      { at: 200_000 as never, fault: { kind: 'restart', node: 1 as never } },
+    ],
+  };
+  const link = linkTo(description, 3_000);
+  await page.evaluate((text) => {
+    location.hash = `#r=${text}`;
+  }, link);
+  await expect(page.locator('#lab-seed')).toHaveText('0000-A11E', { timeout: 15_000 });
+  await expect(page.locator('#lab-status')).toHaveText(
+    /^Run 0000-A11E, paused at .*, 3,000 events\./,
+  );
+  await expect(page.locator('#lab-faults-list li span:first-child')).toHaveText([
+    'crash n2',
+    'restart n2',
+  ]);
+});
