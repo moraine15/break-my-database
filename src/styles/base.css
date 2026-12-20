@@ -226,6 +226,22 @@ a:hover {
   font-weight: 600;
 }
 
+/* On a strip of a whole run, the stretch a detailed picture shows: a darker step of the paper,
+   on which the ink still passes. */
+[data-ui] .trace-window {
+  fill: var(--paper-4);
+}
+
+/* A strip is thin: its lanes are drawn lighter, in the same shapes. */
+[data-ui].trace-picture--strip .lane--leader {
+  stroke-width: 5;
+}
+
+[data-ui].trace-picture--strip .lane--candidate {
+  stroke-width: 2;
+  stroke-dasharray: 4 3;
+}
+
 /* Words over the drawing sit on a small ground of paper, so no line runs through them. */
 [data-ui] .label-ground {
   fill: var(--paper);

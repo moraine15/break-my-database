@@ -17,14 +17,24 @@ import '../styles/lab.css';
 const run = recordedRun();
 const { stoppedAt, cluster } = run;
 
-const shown = picture(run.trace, SERVERS, { from: micros(0), to: stoppedAt, heartbeats: false });
 const said = finding(run);
 const seed = seedText(run.description.seed);
-const title = `The trace of run ${seed}, from 0 s to ${seconds(stoppedAt)} s`;
+
+// The trace as two pictures of the same run: the whole recording as a thin strip of lanes and
+// faults, and under it in detail the second around the cut, from the tenth of a second two tenths
+// before it, which the strip marks.
+const TENTH = 100_000;
+const whole = picture(run.trace, SERVERS, { from: micros(0), to: stoppedAt, heartbeats: false });
+const from = micros(Math.floor((run.cutAt - 2 * TENTH) / TENTH) * TENTH);
+const to = micros(from + 10 * TENTH);
+const detail = picture(run.trace, SERVERS, { from, to, heartbeats: false });
+const hundredths = (time: number) => (time / (10 * TENTH)).toFixed(2);
+const wholeTitle = `The whole of run ${seed}, from 0 s to ${hundredths(stoppedAt)} s`;
+const title = `The trace of run ${seed}, from ${hundredths(from)} s to ${hundredths(to)} s`;
 
 const name = (node: number) => `n${String(node + 1)}`;
 // The whole recording's picture marks every fault, in the trace's own words.
-const faults = shown.marks.map((mark) => ({ at: seconds(mark.at), text: mark.text }));
+const faults = whole.marks.map((mark) => ({ at: seconds(mark.at), text: mark.text }));
 const events = run.trace
   .slice(-12)
   .map((event) => ({ at: seconds(event.at), text: eventText(event, SERVERS) }));
@@ -63,7 +73,9 @@ const verdict = broken.size === 0 ? 'No rule broken in this run' : 'A rule was b
   layout="own"
 >
   <div class="lab paper">
-    <p class="lab-tab">Lab</p>
+    <p class="lab-tab" aria-hidden="true">
+      Lab
+    </p>
     <header class="lab-head">
       <div class="lab-title-row">
         <h1 class="lab-title">
@@ -93,13 +105,44 @@ const verdict = broken.size === 0 ? 'No rule broken in this run' : 'A rule was b
         <TraceKey slot="head" />
         <figure class="lab-trace">
           <TracePicture
-            picture={shown}
+            picture={whole}
+            title={wholeTitle}
+            describedBy="trace-window"
+            form="strip"
+            length={780}
+            marked={{ from, to }}
+            class="lab-strip--wide"
+          />
+          <TracePicture
+            picture={whole}
+            title={wholeTitle}
+            describedBy="trace-window"
+            form="strip"
+            length={300}
+            marked={{ from, to }}
+            class="lab-strip--narrow"
+          />
+          <p class="lab-window" id="trace-window">
+            Above, the whole run. Below,{' '}
+            <span class="num">
+              {hundredths(from)}–{hundredths(to)}&nbsp;s
+            </span>
+            in detail: the second around the cut, marked on the run above.
+          </p>
+          <TracePicture
+            picture={detail}
             title={title}
             describedBy="finding"
             length={780}
             roles={false}
           />
-          <TracePicture picture={shown} title={title} describedBy="finding" tall />
+          <TracePicture
+            picture={detail}
+            title={title}
+            describedBy="finding"
+            form="tall"
+            length={640}
+          />
         </figure>
       </LabPanel>
 
@@ -131,7 +174,7 @@ const verdict = broken.size === 0 ? 'No rule broken in this run' : 'A rule was b
       </LabPanel>
 
       <LabPanel id="faults" title="Faults" area="faults">
-        <ul class="lab-list" aria-labelledby="faults">
+        <ul class="lab-list" role="list" aria-labelledby="faults">
           {faults.map((fault) => (
             <li>
               <span>{fault.text}</span>
@@ -142,7 +185,7 @@ const verdict = broken.size === 0 ? 'No rule broken in this run' : 'A rule was b
       </LabPanel>
 
       <LabPanel id="verdict" title="Verdict" area="verdict">
-        <ul class="lab-list" aria-labelledby="verdict">
+        <ul class="lab-list" role="list" aria-labelledby="verdict">
           {rules.map((rule) => (
             <li class:list={{ 'is-broken': rule.broken }}>
               <span>{rule.name}</span>

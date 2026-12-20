@@ -163,6 +163,7 @@
 
 .trace-summary {
   max-width: var(--measure);
+  text-wrap: pretty;
   margin-top: var(--space-5);
 }
 

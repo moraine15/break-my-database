@@ -14,9 +14,9 @@ body:has(.lab) {
 }
 
 .lab {
-  /* The screen's own sizes: four, close together, as on a tool. */
-  --lab-small: 0.8125rem;
-  --lab-text: 0.9375rem;
+  /* The screen's own sizes, as on a tool: its text and labels at the bar's small step, a lead
+     and a title. Labels are told from text by their soft ink, not by a size of their own. */
+  --lab-text: var(--step-small);
   --lab-lead: 1.125rem;
   --lab-title: 1.75rem;
   /* A block's edge and a row's rule: two steps of the paper, never a line of ink. */
@@ -117,7 +117,6 @@ body:has(.lab) {
 
 .lab-meta {
   color: var(--ink-soft);
-  font-size: var(--lab-small);
 }
 
 .lab-said p + p {
@@ -180,7 +179,6 @@ body:has(.lab) {
 
 .panel-note {
   color: var(--ink-soft);
-  font-size: var(--lab-small);
 }
 
 /* The trace's key: each swatch is the mark it explains. */
@@ -191,7 +189,6 @@ body:has(.lab) {
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: var(--lab-small);
 }
 
 .trace-key li {
@@ -206,6 +203,24 @@ body:has(.lab) {
 
 .lab-trace {
   margin: 0;
+}
+
+/* Says which stretch the detail shows, between the strip of the whole run and the detail. */
+.lab-window {
+  max-width: none;
+  margin-block: var(--space-2) var(--space-3);
+  color: var(--ink-soft);
+}
+
+.lab [data-ui].lab-strip--wide {
+  display: none;
+}
+
+.lab [data-ui].lab-strip--narrow {
+  display: block;
+  width: 100%;
+  max-width: 26rem;
+  margin-inline: auto;
 }
 
 .lab [data-ui].trace-picture--wide {
@@ -250,7 +265,6 @@ body:has(.lab) {
   padding-top: 0;
   vertical-align: bottom;
   color: var(--ink-soft);
-  font-size: var(--lab-small);
   font-weight: 400;
 }
 
@@ -361,8 +375,8 @@ body:has(.lab) {
   }
 }
 
-/* A wide screen: the trace runs across, with the cluster and the faults beside it, and the
-   events, the verdict and the planted bug beneath. */
+/* A wide screen: the trace runs across, with the cluster, the verdict and the faults beside it,
+   whose heights add up to the trace's; the events and the planted bug take the width beneath. */
 @media (min-width: 80rem) {
   body:has(.lab) {
     --pad: var(--space-5);
@@ -377,15 +391,21 @@ body:has(.lab) {
     grid-template-rows: none;
     grid-template-areas:
       'trace cluster'
+      'trace verdict'
       'trace faults'
-      'events verdict'
-      'events bug';
+      'events events'
+      'bug bug';
     align-items: stretch;
   }
 
-  .lab [data-ui].trace-picture--wide {
+  .lab [data-ui].trace-picture--wide,
+  .lab [data-ui].lab-strip--wide {
     display: block;
     width: 100%;
+  }
+
+  .lab [data-ui].lab-strip--narrow {
+    display: none;
   }
 
   .lab [data-ui].trace-picture--tall {
