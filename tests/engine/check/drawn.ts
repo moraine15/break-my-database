@@ -28,16 +28,11 @@ function drawnOp(
 /**
  * A history that a single store produced. The operations are drawn and carried out one after
  * another on a model store; operation i of that order takes effect at 1,000 + 100 i, and its
- * invocation and answer are drawn up to `spread` before and after that instant, so it overlaps its
+ * invocation and answer are drawn up to 300 before and after that instant, so it overlaps its
  * neighbours by drawn amounts. About one in ten is never answered; half of those took effect, half
  * did not. Written values are unique, as a real client's are.
  */
-export function validHistory(
-  rng: Rng,
-  count: number,
-  keys: readonly Key[],
-  spread = 300,
-): Operation[] {
+export function validHistory(rng: Rng, count: number, keys: readonly Key[]): Operation[] {
   let store: Store = emptyStore();
   let fresh = 1;
   const written = new Map<Key, number[]>(keys.map((key) => [key, []]));
@@ -66,13 +61,13 @@ export function validHistory(
       if (what.kind !== 'read') {
         earlier.push(fresh - 1);
       }
-      const invokedAt = place - rng.between(1, spread);
-      const completedAt = place + rng.between(1, spread);
+      const invokedAt = place - rng.between(1, 300);
+      const completedAt = place + rng.between(1, 300);
       history.push(
         drawnOp(at, what, invokedAt, unanswered ? null : { completedAt, result: applied.result }),
       );
     } else {
-      history.push(drawnOp(at, what, place - rng.between(1, spread), null));
+      history.push(drawnOp(at, what, place - rng.between(1, 300), null));
     }
   }
   return history;

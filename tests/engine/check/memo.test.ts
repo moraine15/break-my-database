@@ -8,9 +8,12 @@ import { validHistory, withDrawnRead } from './drawn.ts';
 
 // The checker remembers each pair (operations placed, value) it has searched, and keeps the set of
 // operations placed short: only the words of bits from the lowest operation not yet placed to the
-// highest placed. On long histories with much overlap that window spans several words, and the
-// search goes back often. Here it is held against a plain search that remembers the whole set, as
-// text, with the value.
+// highest placed. Here its answers on long histories of one key with much overlap are held
+// against a plain search that remembers the whole set, as text, with the value: they agree, both
+// answers come up often, and in most of them the checker makes more attempts than there are
+// operations. The set is compared word by word only when two pairs share a hash, and a
+// comparison weakened to the window's first word is not caught here, not even with the hash cut
+// to 8 bits by hand: these histories never hold two pairs that only the higher words tell apart.
 
 function sameResult(a: Result, b: Result): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
@@ -124,7 +127,7 @@ describe("the checker's memory of searched pairs", { timeout: 60_000 }, () => {
     expect(skipped).toBeLessThanOrEqual(5);
     expect(answers.yes).toBeGreaterThanOrEqual(50);
     expect(answers.no).toBeGreaterThanOrEqual(100);
-    // The search went back in most of them: more attempts than operations.
+    // More attempts than operations in most of them: many were refused or taken back.
     expect(backtracked).toBeGreaterThanOrEqual(150);
   });
 });
