@@ -380,8 +380,10 @@ function commit(leader: Server, effects: Effect[]): Server {
   const highest = reached[quorum(leader) - 1];
   assert(highest !== undefined, 'a leader keeps an index for every server');
   // 5.4.2: an entry of an earlier term is never committed by counting copies of it. It commits
-  // with the first entry of the leader's own term above it.
-  if (highest <= leader.commitIndex || termAt(leader.log, highest) !== leader.term) {
+  // with the first entry of the leader's own term above it. Planted bug "count-old-terms" breaks
+  // this: it commits whatever term the entry has.
+  const ownTerm = termAt(leader.log, highest) === leader.term;
+  if (highest <= leader.commitIndex || (!ownTerm && leader.bug !== 'count-old-terms')) {
     return leader;
   }
   return applyUpTo(leader, highest, effects);
