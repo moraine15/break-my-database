@@ -78,7 +78,8 @@ export type Effect =
       readonly client: NodeId;
       readonly number: number;
       readonly result: Result;
-      readonly index: Index;
+      /** The entry the answer is for; null for an answer given without one (only a planted bug). */
+      readonly index: Index | null;
     }
   | {
       readonly kind: 'redirect';

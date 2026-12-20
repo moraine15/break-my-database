@@ -24,6 +24,7 @@ function acknowledged(effects: readonly Effect[]): Index[] {
   for (const effect of effects) {
     if (
       effect.kind === 'answer' &&
+      effect.index !== null &&
       (effect.result.kind === 'written' || (effect.result.kind === 'cas' && effect.result.swapped))
     ) {
       positions.push(effect.index);

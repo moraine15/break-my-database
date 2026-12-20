@@ -392,7 +392,11 @@ export function createRun(description: RunDescription, options: RunOptions = { t
         case 'answer': {
           const { client, number, result } = effect;
           send(node, client, { kind: 'result', number, result });
-          if (result.kind === 'written' || (result.kind === 'cas' && result.swapped)) {
+          // An answer without an entry (only a planted bug gives one) has no position to keep.
+          if (
+            effect.index !== null &&
+            (result.kind === 'written' || (result.kind === 'cas' && result.swapped))
+          ) {
             acknowledged.push(effect.index);
           }
           break;

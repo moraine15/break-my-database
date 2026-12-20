@@ -2,6 +2,7 @@ import { assert, unreachable } from '../assert.ts';
 import { MAX_NODES, nodeId } from '../kernel/units.ts';
 import type { NodeId } from '../kernel/units.ts';
 import { applyRequest, blankMachine } from '../kv/sessions.ts';
+import { applyOp } from '../kv/store.ts';
 import type { PlantedBug } from './bugs.ts';
 import { append, emptyLog, entriesFrom, entryAt, keepUpTo, lastIndex, termAt } from './log.ts';
 import type { ClientRequest, PeerMessage } from './messages.ts';
@@ -429,6 +430,16 @@ function applyUpTo(server: Server, upTo: Index, effects: Effect[]): Server {
   return { ...server, commitIndex: upTo, machine };
 }
 
+/**
+ * Whether a leader answers a read at once from its own store, with no entry in its log. Correctly
+ * never: a read goes through the log like a write, so it is answered only by a server that still
+ * leads when the read commits (section 8).
+ */
+function readsFromMemory(leader: Server): boolean {
+  // Planted bug "read-from-memory" breaks section 8: it answers without checking that it leads.
+  return leader.bug === 'read-from-memory';
+}
+
 function onRequest(
   server: Server,
   client: NodeId,
@@ -437,6 +448,11 @@ function onRequest(
 ): Server {
   if (server.role !== 'leader') {
     effects.push({ kind: 'redirect', client, number: request.number, leader: server.leader });
+    return server;
+  }
+  if (request.op.kind === 'read' && readsFromMemory(server)) {
+    const { result } = applyOp(server.machine.store, request.op);
+    effects.push({ kind: 'answer', client, number: request.number, result, index: null });
     return server;
   }
   const log = append(server.log, {
