@@ -22,6 +22,8 @@ import workerUrl from './worker.ts?worker&url';
 type State = Extract<FromWorker, { kind: 'state' }>;
 
 const RESTARTED = 'The simulation stopped answering and was restarted.';
+/** How long the restart is said at the head of the status line, in milliseconds: a playing run rewrites the line many times a second. */
+const NOTICE_FOR = 6_000;
 const SVG = 'http://www.w3.org/2000/svg';
 /** The least time between two drawings of the strip, in milliseconds. */
 const STRIP_EVERY = 250;
@@ -142,6 +144,8 @@ if (status !== null && figure !== null && caption !== null) {
 
   let run = '';
   let notice = '';
+  // When the notice leaves the line: counted from the first line of the run that replaced the old one.
+  let noticeEnds: number | null = null;
   let state: State | null = null;
   let model = createPictureModel(SERVERS);
   // The next task lets the visitor fix the view where they want it.
@@ -319,9 +323,17 @@ if (status !== null && figure !== null && caption !== null) {
       case 'cluster':
         // A state comes just before its cluster: the line is written when both are in.
         if (state !== null && run !== '') {
-          // The restart is said on the first line of the run that replaced it, and then not again.
+          // The restart is said at the head of the line of the run that replaced it, for a few
+          // seconds, and then not again.
+          const now = performance.now();
+          if (notice !== '') {
+            noticeEnds ??= now + NOTICE_FOR;
+            if (now > noticeEnds) {
+              notice = '';
+              noticeEnds = null;
+            }
+          }
           status.textContent = `${notice}${line(run, state, message.cluster, reduced.matches)}`;
-          notice = '';
         }
         break;
       default:
@@ -331,6 +343,7 @@ if (status !== null && figure !== null && caption !== null) {
   });
   lab.onRestart(() => {
     notice = `${RESTARTED} `;
+    noticeEnds = null;
     run = '';
     forget();
     begin();
