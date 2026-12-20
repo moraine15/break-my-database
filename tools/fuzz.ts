@@ -113,11 +113,14 @@ function runSeed(
     : { found: [`${name} is not linearizable: ${explanation.sentence}`] };
 }
 
-/** True once the fuzz has run as long as it was asked to; it is asked after each seed. */
+/**
+ * True once the fuzz has run as long as it was asked to; it is asked before each seed. A length of
+ * time is never over before the first seed, however late the clock is first read.
+ */
 function lengthDone(length: Length, seeds: number, started: number): boolean {
   return 'seeds' in length
     ? seeds >= length.seeds
-    : performance.now() - started >= length.seconds * 1_000;
+    : seeds > 0 && performance.now() - started >= length.seconds * 1_000;
 }
 
 function fuzz({ length, from, bug }: Asked): void {
