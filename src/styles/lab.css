@@ -127,7 +127,7 @@ body:has(.lab) {
 .lab-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: 'trace' 'inject' 'cluster' 'faults' 'verdict' 'events' 'bug';
+  grid-template-areas: 'trace' 'cluster' 'faults' 'inject' 'verdict' 'events' 'bug';
   gap: var(--gap);
   margin-top: var(--space-4);
 }
@@ -566,6 +566,11 @@ button.lab-control:active:not(:disabled) {
     align-items: stretch;
   }
 
+  /* Beside the tall faults panel the planted bug keeps its own height: no stretched blank. */
+  .panel--bug {
+    align-self: start;
+  }
+
   .lab [data-ui].trace-picture--wide,
   .lab [data-ui].lab-strip--wide {
     display: block;
@@ -595,8 +600,8 @@ button.lab-control:active:not(:disabled) {
 
 /* A switch that is on: pressed in, as Pause is while the run plays, and said by its state. */
 .lab-toggle[aria-pressed='true'] {
+  border-color: var(--ink);
   background: var(--paper-2);
-  box-shadow: inset 0 0 0 1px var(--ink);
 }
 
 .lab-link,
@@ -630,7 +635,7 @@ button.lab-control:active:not(:disabled) {
   margin-top: var(--space-1);
 }
 
-.lab-field select {
+.lab-bug select {
   min-width: 14rem;
   padding-right: var(--space-2);
 }
@@ -654,7 +659,13 @@ button.lab-control:active:not(:disabled) {
   gap: 0 var(--space-4);
 }
 
-.lab-fault fieldset {
+.lab-fault > fieldset {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  align-items: start;
+  justify-items: start;
+  gap: var(--space-2);
+  height: 100%;
   min-width: 0;
   margin: 0;
   padding: var(--space-3) 0;
@@ -662,28 +673,27 @@ button.lab-control:active:not(:disabled) {
   border-top: 1px solid var(--rule);
 }
 
-.lab-fault legend {
+.lab-fault > fieldset > legend {
   float: left;
   width: 100%;
-  margin-bottom: var(--space-2);
   padding: 0;
   font-weight: 600;
 }
 
 .lab-fault-fields {
   display: flex;
-  clear: both;
   flex-wrap: wrap;
   align-items: end;
   gap: var(--space-2) var(--space-3);
 }
 
-.lab-fault-fields button {
-  margin-left: auto;
+.lab-fault select {
+  width: 5rem;
+  padding-right: var(--space-1);
 }
 
 .lab-fault input[type='number'] {
-  width: 7rem;
+  width: 5.5rem;
   padding: 0 var(--space-2);
   font-weight: 400;
 }
@@ -691,7 +701,7 @@ button.lab-control:active:not(:disabled) {
 .lab-side {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 var(--space-3);
+  gap: 0 var(--space-2);
   margin: 0;
   padding: 0;
   border: 0;
@@ -719,11 +729,12 @@ button.lab-control:active:not(:disabled) {
   accent-color: var(--ink);
 }
 
+/* The engine's answer sits between the fields and the button; the buttons of one row of forms
+   stand on one line at the foot. */
 .lab-refused {
   max-width: none;
-  margin-top: var(--space-2);
 }
 
-.lab-refused:empty {
-  display: none;
+.lab-fault button {
+  align-self: end;
 }

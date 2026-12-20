@@ -566,7 +566,10 @@ if (
     frame = null;
     const at = moment();
     if (live === null || state === null || at === null) return;
-    const { from, to } = windowFor({ now: at.now, speed: state.speed }, view);
+    // At rest the picture is for reading: no wider than at 1/20 speed, so that a run paused after
+    // playing as fast as it goes (at its failure, say) shows the stretch just before it, close up.
+    const looking = state.playing || state.speed === 'fiftieth' ? state.speed : 'twentieth';
+    const { from, to } = windowFor({ now: at.now, speed: looking }, view);
     // A window that starts after the newest event shows nothing the page knows: the last
     // drawing stays.
     if (model.events() > 0 && model.indexAt(from) >= model.events()) return;
