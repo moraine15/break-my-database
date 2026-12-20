@@ -64,6 +64,7 @@ export function resultText(result: Result): string {
   }
 }
 
+/** A message in words. A planted bug's stamp is left out: the line reads the same with or without it. */
 function messageText(message: Message, servers: number): string {
   switch (message.kind) {
     case 'request-vote':

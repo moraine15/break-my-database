@@ -294,7 +294,7 @@ export function createRun(description: RunDescription, options: RunOptions = { t
     blankDisk: blankSaved(),
     digest(packet) {
       words.restore(blankWords);
-      // Six words at most.
+      // Seven words at most.
       for (const word of messageWords(packet.message)) {
         words.add(word);
       }
@@ -442,7 +442,7 @@ export function createRun(description: RunDescription, options: RunOptions = { t
 
   function stepServer(node: NodeId, input: Input): void {
     const before = serverAt(node);
-    settle(node, before, step(before, input));
+    settle(node, before, step(before, input, sim.clock(node)));
   }
 
   // One turn per effect.

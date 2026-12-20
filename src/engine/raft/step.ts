@@ -1,6 +1,6 @@
 import { assert, unreachable } from '../assert.ts';
-import { MAX_NODES, nodeId } from '../kernel/units.ts';
-import type { NodeId } from '../kernel/units.ts';
+import { MAX_NODES, micros, nodeId } from '../kernel/units.ts';
+import type { Micros, NodeId } from '../kernel/units.ts';
 import { applyRequest, blankMachine } from '../kv/sessions.ts';
 import { applyOp } from '../kv/store.ts';
 import type { PlantedBug } from './bugs.ts';
@@ -13,6 +13,15 @@ import type { Effect, Index, Input, Saved, Server, Stepped, Term, TimerName } fr
 // reads nothing but its arguments and changes neither: the new server and its effects come back.
 
 export const MAX_BATCH = 64; // entries in one append-entries message
+
+// The lease of the planted bug "trust-the-clock" (section 8), each on the clock of the server that
+// keeps it. A follower that accepts a leader's append-entries votes for no other candidate for
+// PROMISE; the leader answers reads from its store until LEASE after the newest stamp a majority
+// has echoed. LEASE is shorter than PROMISE, so the lease is sound while clocks agree.
+export const PROMISE = 150_000;
+export const LEASE = 100_000;
+
+const NO_TIME = micros(0);
 
 type Of<Kind extends PeerMessage['kind']> = Extract<PeerMessage, { kind: Kind }>;
 
@@ -52,15 +61,22 @@ export function boot(
       nextIndex: [],
       matchIndex: [],
       bug,
+      promisedUntil: NO_TIME,
+      stamps: [],
+      leaseUntil: NO_TIME,
     },
     effects: [{ kind: 'set-timer', timer: 'election' }],
   };
 }
 
-/** One input, one new server, and what it wants done. Reads nothing but its arguments. */
-export function step(server: Server, input: Input): Stepped {
+/**
+ * One input, one new server, and what it wants done. Reads nothing but its arguments. `clock` is
+ * the server's own clock at this input (0 when the caller has none); only the lease of the planted
+ * bug "trust-the-clock" reads it.
+ */
+export function step(server: Server, input: Input, clock: Micros = NO_TIME): Stepped {
   const effects: Effect[] = [];
-  const next = handle(server, input, effects);
+  const next = handle(server, input, clock, effects);
   // Figure 2: persistent state is updated on stable storage before responding to RPCs.
   const changed =
     next.term !== server.term || next.votedFor !== server.votedFor || next.log !== server.log;
@@ -81,16 +97,16 @@ export function step(server: Server, input: Input): Stepped {
   return { server: next, effects: [{ kind: 'save', saved, safe }, ...effects] };
 }
 
-function handle(server: Server, input: Input, effects: Effect[]): Server {
+function handle(server: Server, input: Input, clock: Micros, effects: Effect[]): Server {
   switch (input.kind) {
     case 'timer':
       return input.timer === 'election'
-        ? onElectionTimer(server, effects)
-        : onHeartbeatTimer(server, effects);
+        ? onElectionTimer(server, clock, effects)
+        : onHeartbeatTimer(server, clock, effects);
     case 'message':
-      return onMessage(server, input.from, input.message, effects);
+      return onMessage(server, input.from, input.message, clock, effects);
     case 'request':
-      return onRequest(server, input.from, input.request, effects);
+      return onRequest(server, input.from, input.request, clock, effects);
     default:
       return unreachable(input);
   }
@@ -148,7 +164,7 @@ function slot(list: readonly Index[], peer: NodeId): Index {
   return found;
 }
 
-function onElectionTimer(server: Server, effects: Effect[]): Server {
+function onElectionTimer(server: Server, clock: Micros, effects: Effect[]): Server {
   assert(server.role !== 'leader', 'a leader has no election timer');
   // Figure 2, "Candidates": a new term, a vote for itself, and a request to everyone else.
   const candidate: Server = {
@@ -169,27 +185,43 @@ function onElectionTimer(server: Server, effects: Effect[]): Server {
       lastLogTerm: termAt(server.log, last),
     });
   }
-  return hasQuorum(candidate) ? becomeLeader(candidate, effects) : candidate;
+  return hasQuorum(candidate) ? becomeLeader(candidate, clock, effects) : candidate;
 }
 
-function onHeartbeatTimer(server: Server, effects: Effect[]): Server {
+function onHeartbeatTimer(server: Server, clock: Micros, effects: Effect[]): Server {
   assert(server.role === 'leader', 'only a leader beats');
-  replicate(server, effects);
+  replicate(server, clock, effects);
   timer(effects, 'set-timer', 'heartbeat');
   return server;
 }
 
-function onMessage(server: Server, from: NodeId, message: PeerMessage, effects: Effect[]): Server {
+function onMessage(
+  server: Server,
+  from: NodeId,
+  message: PeerMessage,
+  clock: Micros,
+  effects: Effect[],
+): Server {
+  // Planted bug "trust-the-clock" (section 8, leases): inside its promise a server ignores a
+  // candidate other than the leader it promised: no answer, and no change of term.
+  if (
+    server.bug === 'trust-the-clock' &&
+    message.kind === 'request-vote' &&
+    clock < server.promisedUntil &&
+    from !== server.leader
+  ) {
+    return server;
+  }
   const current = message.term > server.term ? stepDown(server, message.term, effects) : server;
   switch (message.kind) {
     case 'request-vote':
       return onRequestVote(current, from, message, effects);
     case 'vote':
-      return onVote(current, from, message, effects);
+      return onVote(current, from, message, clock, effects);
     case 'append-entries':
-      return onAppendEntries(current, from, message, effects);
+      return onAppendEntries(current, from, message, clock, effects);
     case 'append-result':
-      return onAppendResult(current, from, message, effects);
+      return onAppendResult(current, from, message, clock, effects);
     default:
       return unreachable(message);
   }
@@ -210,6 +242,8 @@ function stepDown(server: Server, newer: Term, effects: Effect[]): Server {
     votes: 0,
     nextIndex: [],
     matchIndex: [],
+    stamps: [],
+    leaseUntil: NO_TIME,
   };
 }
 
@@ -244,7 +278,13 @@ function onRequestVote(
   return server.votedFor === from ? server : { ...server, votedFor: from };
 }
 
-function onVote(server: Server, from: NodeId, message: Of<'vote'>, effects: Effect[]): Server {
+function onVote(
+  server: Server,
+  from: NodeId,
+  message: Of<'vote'>,
+  clock: Micros,
+  effects: Effect[],
+): Server {
   if (server.role !== 'candidate' || message.term !== server.term || !message.granted) {
     return server;
   }
@@ -253,10 +293,10 @@ function onVote(server: Server, from: NodeId, message: Of<'vote'>, effects: Effe
     return server;
   }
   const counted: Server = { ...server, votes };
-  return hasQuorum(counted) ? becomeLeader(counted, effects) : counted;
+  return hasQuorum(counted) ? becomeLeader(counted, clock, effects) : counted;
 }
 
-function becomeLeader(server: Server, effects: Effect[]): Server {
+function becomeLeader(server: Server, clock: Micros, effects: Effect[]): Server {
   const next = index(lastIndex(server.log) + 1);
   // Section 8: a no-op of the leader's own term, so that entries of earlier terms commit
   // without waiting for the next client request (5.4.2).
@@ -270,18 +310,22 @@ function becomeLeader(server: Server, effects: Effect[]): Server {
     log,
     nextIndex: Array.from({ length: server.servers }, () => next),
     matchIndex,
+    // Planted bug "trust-the-clock": a new leader has no echoed stamp yet, and no lease.
+    stamps:
+      server.bug === 'trust-the-clock' ? Array.from({ length: server.servers }, () => NO_TIME) : [],
+    leaseUntil: NO_TIME,
   };
   timer(effects, 'cancel-timer', 'election');
   timer(effects, 'set-timer', 'heartbeat');
   const committed = commit(leader, effects); // alone in its cluster, the no-op commits at once
-  replicate(committed, effects);
+  replicate(committed, clock, effects);
   return committed;
 }
 
-function appendEntriesFor(leader: Server, peer: NodeId): PeerMessage {
+function appendEntriesFor(leader: Server, peer: NodeId, clock: Micros): PeerMessage {
   const next = slot(leader.nextIndex, peer);
   const prevLogIndex = index(next - 1);
-  return {
+  const message: Of<'append-entries'> = {
     kind: 'append-entries',
     term: leader.term,
     prevLogIndex,
@@ -289,19 +333,27 @@ function appendEntriesFor(leader: Server, peer: NodeId): PeerMessage {
     entries: entriesFrom(leader.log, next, MAX_BATCH),
     leaderCommit: leader.commitIndex,
   };
+  // Planted bug "trust-the-clock" (section 8, leases): the leader stamps it with its own clock.
+  return leader.bug === 'trust-the-clock' ? { ...message, stamp: clock } : message;
 }
 
 /** `append-entries` to every other server. */
-function replicate(leader: Server, effects: Effect[]): void {
+function replicate(leader: Server, clock: Micros, effects: Effect[]): void {
   for (const peer of others(leader)) {
-    send(effects, peer, appendEntriesFor(leader, peer));
+    send(effects, peer, appendEntriesFor(leader, peer, clock));
   }
+}
+
+/** The stamp of an append-entries, for its result to echo: none without the planted bug "trust-the-clock". */
+function echoed(message: Of<'append-entries'>): { readonly stamp?: Micros } {
+  return message.stamp === undefined ? {} : { stamp: message.stamp };
 }
 
 function onAppendEntries(
   server: Server,
   from: NodeId,
   message: Of<'append-entries'>,
+  clock: Micros,
   effects: Effect[],
 ): Server {
   const last = lastIndex(server.log);
@@ -313,10 +365,25 @@ function onAppendEntries(
     timer(effects, 'cancel-timer', 'heartbeat');
   }
   // Figure 2, "Candidates": a leader of the candidate's own term has won; it becomes a follower.
-  const follower: Server =
+  const recognised: Server =
     server.role === 'follower' && server.leader === from
       ? server
-      : { ...server, role: 'follower', leader: from, votes: 0, nextIndex: [], matchIndex: [] };
+      : {
+          ...server,
+          role: 'follower',
+          leader: from,
+          votes: 0,
+          nextIndex: [],
+          matchIndex: [],
+          stamps: [],
+          leaseUntil: NO_TIME,
+        };
+  // Planted bug "trust-the-clock" (section 8, leases): accepting the leader, it promises not to
+  // vote for another candidate for PROMISE of its own clock, and its result echoes the stamp.
+  const follower: Server =
+    recognised.bug === 'trust-the-clock'
+      ? { ...recognised, promisedUntil: micros(clock + PROMISE) }
+      : recognised;
   timer(effects, 'set-timer', 'election');
   const prev = message.prevLogIndex;
   if (prev > last || termAt(follower.log, prev) !== message.prevLogTerm) {
@@ -328,6 +395,7 @@ function onAppendEntries(
       term: follower.term,
       success: false,
       index: last,
+      ...echoed(message),
     });
     return follower;
   }
@@ -351,36 +419,67 @@ function onAppendEntries(
   const matched = index(prev + message.entries.length);
   const upTo = index(Math.max(follower.commitIndex, Math.min(message.leaderCommit, matched)));
   const applied = applyUpTo(log === follower.log ? follower : { ...follower, log }, upTo, effects);
-  send(effects, from, { kind: 'append-result', term: applied.term, success: true, index: matched });
+  send(effects, from, {
+    kind: 'append-result',
+    term: applied.term,
+    success: true,
+    index: matched,
+    ...echoed(message),
+  });
   return applied;
+}
+
+/**
+ * Planted bug "trust-the-clock" (section 8, leases): the leader keeps the newest stamp each server
+ * has echoed, its own being its clock, and its lease runs until LEASE after the newest stamp a
+ * majority has reached. A stamp of 0 is none: before a majority has echoed one, there is no lease.
+ */
+function renewLease(
+  leader: Server,
+  from: NodeId,
+  stamp: Micros | undefined,
+  clock: Micros,
+): Server {
+  const stamps = leader.stamps.slice();
+  const before = stamps[from];
+  assert(before !== undefined, 'a leader under a lease keeps a stamp for every server');
+  stamps[from] = micros(Math.max(before, stamp ?? 0));
+  stamps[leader.id] = clock;
+  const reached = stamps.slice().sort((a, b) => b - a)[quorum(leader) - 1];
+  assert(reached !== undefined, 'a leader under a lease keeps a stamp for every server');
+  return { ...leader, stamps, leaseUntil: reached === 0 ? NO_TIME : micros(reached + LEASE) };
 }
 
 function onAppendResult(
   server: Server,
   from: NodeId,
   message: Of<'append-result'>,
+  clock: Micros,
   effects: Effect[],
 ): Server {
   if (server.role !== 'leader' || message.term !== server.term) {
     return server;
   }
-  const matchIndex = server.matchIndex.slice();
-  const nextIndex = server.nextIndex.slice();
-  const matched = slot(server.matchIndex, from);
+  // Planted bug "trust-the-clock" (section 8, leases): every result of its term renews the lease.
+  const leader =
+    server.bug === 'trust-the-clock' ? renewLease(server, from, message.stamp, clock) : server;
+  const matchIndex = leader.matchIndex.slice();
+  const nextIndex = leader.nextIndex.slice();
+  const matched = slot(leader.matchIndex, from);
   if (message.success) {
     // A late answer can report less than an earlier one did: a match index never goes down.
     const now = index(Math.max(matched, message.index));
     matchIndex[from] = now;
     nextIndex[from] = index(now + 1);
-    return commit({ ...server, matchIndex, nextIndex }, effects);
+    return commit({ ...leader, matchIndex, nextIndex }, effects);
   }
   // The follower said where its log ends: try from there, one step back at least, but never
   // below what it is known to hold.
-  const next = slot(server.nextIndex, from);
+  const next = slot(leader.nextIndex, from);
   nextIndex[from] = index(Math.max(matched + 1, Math.min(next - 1, message.index + 1)));
-  const leader: Server = { ...server, nextIndex };
-  send(effects, from, appendEntriesFor(leader, from));
-  return leader;
+  const behind: Server = { ...leader, nextIndex };
+  send(effects, from, appendEntriesFor(behind, from, clock));
+  return behind;
 }
 
 /** A leader commits the highest position a quorum holds, if the entry there is of its term. */
@@ -435,22 +534,32 @@ function applyUpTo(server: Server, upTo: Index, effects: Effect[]): Server {
  * never: a read goes through the log like a write, so it is answered only by a server that still
  * leads when the read commits (section 8).
  */
-function readsFromMemory(leader: Server): boolean {
+function readsFromMemory(leader: Server, clock: Micros): boolean {
   // Planted bug "read-from-memory" breaks section 8: it answers without checking that it leads.
-  return leader.bug === 'read-from-memory';
+  if (leader.bug === 'read-from-memory') {
+    return true;
+  }
+  // Planted bug "trust-the-clock" (section 8, leases): it answers while its lease runs, once an
+  // entry of its own term has committed. Correct only while the clocks agree.
+  return (
+    leader.bug === 'trust-the-clock' &&
+    clock < leader.leaseUntil &&
+    termAt(leader.log, leader.commitIndex) === leader.term
+  );
 }
 
 function onRequest(
   server: Server,
   client: NodeId,
   request: ClientRequest,
+  clock: Micros,
   effects: Effect[],
 ): Server {
   if (server.role !== 'leader') {
     effects.push({ kind: 'redirect', client, number: request.number, leader: server.leader });
     return server;
   }
-  if (request.op.kind === 'read' && readsFromMemory(server)) {
+  if (request.op.kind === 'read' && readsFromMemory(server, clock)) {
     const { result } = applyOp(server.machine.store, request.op);
     effects.push({ kind: 'answer', client, number: request.number, result, index: null });
     return server;
@@ -462,6 +571,6 @@ function onRequest(
   const matchIndex = server.matchIndex.slice();
   matchIndex[server.id] = lastIndex(log);
   const committed = commit({ ...server, log, matchIndex }, effects);
-  replicate(committed, effects);
+  replicate(committed, clock, effects);
   return committed;
 }

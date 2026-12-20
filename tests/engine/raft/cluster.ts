@@ -1,4 +1,5 @@
-import type { NodeId } from '../../../src/engine/kernel/units.ts';
+import { micros } from '../../../src/engine/kernel/units.ts';
+import type { Micros, NodeId } from '../../../src/engine/kernel/units.ts';
 import type { Op } from '../../../src/engine/kv/store.ts';
 import type { PlantedBug } from '../../../src/engine/raft/bugs.ts';
 import { append, emptyLog } from '../../../src/engine/raft/log.ts';
@@ -41,6 +42,8 @@ export interface Cluster {
   restart(node: NodeId): void; // boot from saved(node), which a crash made safe(node)
   /** The effects of the last step, for tests that look at them directly. */
   last(): readonly Effect[];
+  /** What the node's own clock reads from now on, given to every step it takes; 0 until set. */
+  setClock(node: NodeId, reading: number): void;
 }
 
 const MAX_SETTLE = 10_000;
@@ -61,6 +64,7 @@ export function createCluster(
   const timerSets: Set<TimerName>[] = [];
   const wires: Wire[] = [];
   const replies: Reply[] = [];
+  const clocks: Micros[] = [];
   let lastEffects: readonly Effect[] = [];
 
   function slot<T>(list: readonly T[], node: NodeId): T {
@@ -110,7 +114,7 @@ export function createCluster(
   }
 
   function stepNode(node: NodeId, input: Input): void {
-    carryOut(node, step(server(node), input));
+    carryOut(node, step(server(node), input, slot(clocks, node)));
   }
 
   function take(position: number): Wire {
@@ -133,6 +137,7 @@ export function createCluster(
     disks.push(blank);
     safeDisks.push(blank);
     timerSets.push(new Set());
+    clocks.push(micros(0));
     running.push(undefined);
     carryOut(n(id), boot(n(id), servers, blank, bug));
   }
@@ -177,6 +182,10 @@ export function createCluster(
       carryOut(node, boot(node, servers, slot(disks, node), bug));
     },
     last: () => lastEffects,
+    setClock(node, reading) {
+      slot(clocks, node);
+      clocks[node] = micros(reading);
+    },
   };
 }
 

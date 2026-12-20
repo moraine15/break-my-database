@@ -1,5 +1,5 @@
 import { assert } from '../assert.ts';
-import type { NodeId } from '../kernel/units.ts';
+import type { Micros, NodeId } from '../kernel/units.ts';
 import type { Machine } from '../kv/sessions.ts';
 import type { Op, Result } from '../kv/store.ts';
 import type { PlantedBug } from './bugs.ts';
@@ -57,6 +57,10 @@ export interface Server {
   readonly nextIndex: readonly Index[]; // as a leader, per server; empty otherwise
   readonly matchIndex: readonly Index[]; // as a leader, per server; empty otherwise
   readonly bug: PlantedBug | null; // the mistake this server makes on purpose; null for none
+  // What the lease of the planted bug "trust-the-clock" needs; 0 or empty without it.
+  readonly promisedUntil: Micros; // as a follower: no vote for another candidate before this, on its own clock
+  readonly stamps: readonly Micros[]; // as a leader, per server: the newest stamp it has echoed
+  readonly leaseUntil: Micros; // as a leader: it may answer reads from its store before this, on its own clock
 }
 
 export type Input =
