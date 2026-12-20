@@ -418,7 +418,9 @@ function applyUpTo(server: Server, upTo: Index, effects: Effect[]): Server {
       continue;
     }
     const { client, number, op } = entry.command;
-    const applied = applyRequest(machine, client, number, op);
+    // Planted bug "apply-twice" breaks section 8: a request that reached the log twice, because
+    // its client asked again, is applied twice.
+    const applied = applyRequest(machine, client, number, op, server.bug !== 'apply-twice');
     machine = applied.machine;
     if (server.role === 'leader' && entry.term === server.term && applied.result !== undefined) {
       effects.push({ kind: 'answer', client, number, result: applied.result, index: index(at) });

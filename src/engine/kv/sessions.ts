@@ -27,15 +27,19 @@ export function blankMachine(): Machine {
  * section 8): a client numbers its requests and the machine remembers the last one it applied.
  * One session per client is enough because a client sends request k + 1 only after it has the
  * answer to k, so no older request of that client is still wanted.
+ *
+ * `once` false is the planted bug "apply-twice": the machine does not look at the session, so a
+ * request it has applied before is applied again.
  */
 export function applyRequest(
   machine: Machine,
   client: NodeId,
   number: number,
   op: Op,
+  once = true,
 ): { readonly machine: Machine; readonly result: Result | undefined } {
   const last = machine.sessions[client];
-  if (last !== undefined && number <= last.number) {
+  if (once && last !== undefined && number <= last.number) {
     return { machine, result: number === last.number ? last.result : undefined };
   }
   const applied = applyOp(machine.store, op);
