@@ -337,3 +337,69 @@ test('keyboard focus shows a ring that stands out from the page', async ({ page 
   expect(focus.colour).toMatch(/^rgb\(/);
   expect(contrast(focus.colour, focus.paper)).toBeGreaterThanOrEqual(3);
 });
+
+for (const path of ['/', '/lab']) {
+  test(`every focusable element on ${path} shows a ring that stands out from what is behind it`, async ({
+    page,
+  }) => {
+    await page.goto(path);
+    const seen: number[] = [];
+    // Tab until the focus comes round again; a page has far fewer than sixty stops.
+    for (let stop = 0; stop < 60; stop += 1) {
+      await page.keyboard.press('Tab');
+      const ring = await page.evaluate(() => {
+        const focused = document.activeElement;
+        if (focused === null || focused === document.body) return null;
+        const style = getComputedStyle(focused);
+        // What the ring is seen against: the nearest ancestor with a background of its own.
+        let behind = focused.parentElement;
+        let ground = '';
+        while (behind !== null && ground === '') {
+          const colour = getComputedStyle(behind).backgroundColor;
+          if (colour !== 'rgba(0, 0, 0, 0)' && colour !== 'transparent') ground = colour;
+          behind = behind.parentElement;
+        }
+        return {
+          place: [...document.querySelectorAll('*')].indexOf(focused),
+          name: `${focused.tagName} ${focused.textContent.trim()}`,
+          style: style.outlineStyle,
+          width: style.outlineWidth,
+          colour: style.outlineColor,
+          ground,
+        };
+      });
+      if (ring === null || seen.includes(ring.place)) break;
+      seen.push(ring.place);
+      expect(ring.style, ring.name).not.toBe('none');
+      expect(Number.parseFloat(ring.width), ring.name).toBeGreaterThanOrEqual(2);
+      expect(ring.colour, ring.name).toMatch(/^rgb\(/);
+      expect(contrast(ring.colour, ring.ground), ring.name).toBeGreaterThanOrEqual(3);
+    }
+    expect(seen.length).toBeGreaterThanOrEqual(4);
+  });
+}
+
+for (const path of ['/', '/lab']) {
+  test(`${path} has no sideways scroll at 640 pixels, a 1280 window at 200% zoom`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 640, height: 900 });
+    await page.goto(path);
+    await page.evaluate(() => document.fonts.ready);
+    const scroll = await page.evaluate(() => ({
+      page: document.documentElement.scrollWidth,
+      view: document.documentElement.clientWidth,
+    }));
+    expect(scroll.page).toBeLessThanOrEqual(scroll.view);
+  });
+
+  test(`${path} shows the tall trace, time running downward, on a phone`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(path);
+    const trace = page.getByRole('img', { name: /^The trace of run/ });
+    await expect(trace).toHaveCount(1);
+    await expect(trace).toHaveClass(/\btrace-picture--tall\b/);
+    const box = await trace.boundingBox();
+    expect(box?.height ?? 0).toBeGreaterThan(box?.width ?? 0);
+  });
+}
