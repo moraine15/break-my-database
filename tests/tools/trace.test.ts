@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { MAX_RUN_MICROS } from '../../src/engine/kernel/sim.ts';
 import { micros } from '../../src/engine/kernel/units.ts';
-import { CALM, createRun, ENGINE_VERSION } from '../../src/engine/run.ts';
+import { CALM, CHAOS, createRun, ENGINE_VERSION } from '../../src/engine/run.ts';
 
 // Runs the tool the way a person does: plain Node, no test runner in between. A whole run prints
 // far more than the default megabyte a spawned process may write.
@@ -57,6 +57,25 @@ describe('the trace command', { timeout: 60_000 }, () => {
     expect(stdout).toContain('fault: ');
   });
 
+  it('runs with a planted bug on and ends with the sentence that says why no order fits', () => {
+    const run = createRun({
+      engineVersion: ENGINE_VERSION,
+      plantedBug: 'read-from-memory',
+      chaos: CHAOS,
+      seed: { high: 0, low: 4 },
+      interventions: [],
+    });
+    run.runUntil(micros(MAX_RUN_MICROS));
+    const { explanation } = run.verdict();
+    expect(explanation?.shape).toBe('stale-read');
+    const { status, stdout, stderr } = trace('--seed', '4', '--bug', 'read-from-memory');
+    expect(stderr).toBe('');
+    expect(status).toBe(0);
+    const print = run.fingerprint().toString(16).padStart(8, '0');
+    expect(endLine(stdout)).toMatch(new RegExp(`, fingerprint ${print}$`));
+    expect(stdout.trimEnd().split('\n').at(-1)).toBe(explanation?.sentence);
+  });
+
   it.each([
     { args: [] },
     { args: ['--seed'] },
@@ -68,12 +87,15 @@ describe('the trace command', { timeout: 60_000 }, () => {
     { args: ['--seed', '1', '--until', '121'] },
     { args: ['--seed', '1', '--loud'] },
     { args: ['--seed', '1', '--calm', '--calm'] },
+    { args: ['--seed', '1', '--bug', 'no-such-bug'] },
+    { args: ['--seed', '1', '--bug'] },
+    { args: ['--seed', '1', '--bug', 'apply-twice', '--bug', 'apply-twice'] },
   ])('answers $args with one line of usage and exit code 2', ({ args }) => {
     const { status, stdout, stderr } = trace(...args);
     expect(status).toBe(2);
     expect(stdout).toBe('');
     expect(stderr).toBe(
-      'usage: node tools/trace.ts --seed <0 to 4294967295, or 0000-0000 to FFFF-FFFF> [--calm] [--until <1 to 120>]\n',
+      'usage: node tools/trace.ts --seed <0 to 4294967295, or 0000-0000 to FFFF-FFFF> [--calm] [--until <1 to 120>] [--bug <name>]\n',
     );
   });
 });

@@ -1,10 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { seedText } from '../../src/engine/record/print.ts';
-import { CALM, CHAOS, checkDescription, ENGINE_VERSION } from '../../src/engine/run.ts';
+import {
+  CALM,
+  CHAOS,
+  checkDescription,
+  ENGINE_VERSION,
+  PLANTED_BUGS,
+} from '../../src/engine/run.ts';
 import {
   describeSeed,
   fingerprintText,
   LAST_SEED,
+  parseBug,
   parseSeed,
   seedInBothForms,
 } from '../../tools/seeds.ts';
@@ -43,6 +50,15 @@ describe('what the tools share about seeds', () => {
     'GC41-07E2',
   ])('reads nothing from %j', (text) => {
     expect(parseSeed(text)).toBeUndefined();
+  });
+
+  it('reads a planted bug by its name, and nothing else', () => {
+    for (const name of PLANTED_BUGS) {
+      expect(parseBug(name)).toBe(name);
+    }
+    for (const text of [undefined, '', 'Read-From-Memory', 'read-from-memory ', 'none']) {
+      expect(parseBug(text)).toBeUndefined();
+    }
   });
 
   it('prints a seed in both forms', () => {

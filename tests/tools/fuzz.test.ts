@@ -2,12 +2,30 @@ import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { MAX_RUN_MICROS } from '../../src/engine/kernel/sim.ts';
 import { micros } from '../../src/engine/kernel/units.ts';
+import { invariantWords, seconds } from '../../src/engine/record/print.ts';
 import { CHAOS, createRun, ENGINE_VERSION } from '../../src/engine/run.ts';
+import type { PlantedBug, Run } from '../../src/engine/run.ts';
 
 // Runs the tool the way a person does: plain Node, no test runner in between.
 function fuzz(...args: string[]) {
   return spawnSync(process.execPath, ['tools/fuzz.ts', ...args], { encoding: 'utf8' });
 }
+
+/** Chaos seed `low` with `bug`, run to its end by the test runner. */
+function chaosRun(low: number, bug: PlantedBug): Run {
+  const run = createRun({
+    engineVersion: ENGINE_VERSION,
+    plantedBug: bug,
+    chaos: CHAOS,
+    seed: { high: 0, low },
+    interventions: [],
+  });
+  run.runUntil(micros(MAX_RUN_MICROS));
+  return run;
+}
+
+const USAGE =
+  'usage: node tools/fuzz.ts [--seeds <1 to 100000>] [--from <0 to 4294967295, or 0000-0000 to FFFF-FFFF>] [--bug <name>]\n';
 
 describe('the fuzz command', { timeout: 60_000 }, () => {
   it('runs seeds under plain Node and reports them clean', () => {
@@ -46,6 +64,44 @@ describe('the fuzz command', { timeout: 60_000 }, () => {
     expect(fuzz('--', '--seeds', '1').status).toBe(0);
   });
 
+  // Seed 4 is the first from 1 whose history the checker refuses with "read-from-memory" and no
+  // rule broken, with a stale read (engine version 1).
+  it('names the first seed whose history is not linearizable with a planted bug on', () => {
+    const { status, stdout, stderr } = fuzz(
+      '--seeds',
+      '3',
+      '--from',
+      '4',
+      '--bug',
+      'read-from-memory',
+    );
+    expect(stderr).toBe('');
+    expect(status).toBe(1);
+    const run = chaosRun(4, 'read-from-memory');
+    const { violations, explanation } = run.verdict();
+    expect(violations).toEqual([]);
+    expect(explanation?.shape).toBe('stale-read');
+    expect(stdout.trimEnd().split('\n')).toEqual([
+      `seed 4 (0000-0004) is not linearizable: ${explanation?.sentence ?? ''}`,
+      'see it with: node tools/trace.ts --seed 4 --bug read-from-memory',
+    ]);
+  });
+
+  it('names the first rule a seed broke with a planted bug on', () => {
+    const { status, stdout, stderr } = fuzz('--seeds', '3', '--bug', 'vote-for-anyone');
+    expect(stderr).toBe('');
+    expect(status).toBe(1);
+    const [violation] = chaosRun(1, 'vote-for-anyone').verdict().violations;
+    if (violation === undefined) {
+      throw new Error('seed 1 breaks no rule with "vote-for-anyone"');
+    }
+    const rule = `${invariantWords(violation.invariant)}: ${violation.detail}`;
+    expect(stdout.trimEnd().split('\n')).toEqual([
+      `seed 1 (0000-0001) broke a rule at ${seconds(violation.at)} s: ${rule}`,
+      'see it with: node tools/trace.ts --seed 1 --bug vote-for-anyone',
+    ]);
+  });
+
   it.each([
     { args: ['--seeds', '0'] },
     { args: ['--seeds', 'many'] },
@@ -60,12 +116,14 @@ describe('the fuzz command', { timeout: 60_000 }, () => {
     { args: ['--speed', '9'] },
     { args: ['extra'] },
     { args: ['--seeds', '2', '--seeds', '3'] },
+    { args: ['--bug', 'no-such-bug'] },
+    { args: ['--bug', 'Read-From-Memory'] },
+    { args: ['--bug'] },
+    { args: ['--bug', 'apply-twice', '--bug', 'apply-twice'] },
   ])('answers $args with one line of usage and exit code 2', ({ args }) => {
     const { status, stdout, stderr } = fuzz(...args);
     expect(status).toBe(2);
     expect(stdout).toBe('');
-    expect(stderr).toBe(
-      'usage: node tools/fuzz.ts [--seeds <1 to 100000>] [--from <0 to 4294967295, or 0000-0000 to FFFF-FFFF>]\n',
-    );
+    expect(stderr).toBe(USAGE);
   });
 });
