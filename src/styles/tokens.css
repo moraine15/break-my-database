@@ -1,17 +1,80 @@
 :root {
+  /* The two-colour print job: sand paper and one cobalt ink. */
   --paper: #e6dbc7;
   --paper-2: #ddd0b9;
   --ink: #062b8a;
-  /* Passes contrast on --paper only, not on --paper-2. */
+  /* Passes contrast on --paper only, never on --paper-2 or any darker tone. */
   --ink-soft: #3a5aa8;
+
+  /* Three more paper tones, each a step darker, for the folders at the back of the stack.
+     Ink passes 4.5 to 1 on all of them (5.7 on the darkest). */
+  --paper-3: #d4c5ab;
+  --paper-4: #cbba9d;
+  --paper-5: #c2af90;
+
+  /* The cobalt as a full field behind the paper, and what is set on it. */
+  --ground: var(--ink);
+  --on-ground: var(--paper);
+
+  /* The one red: only in the Lab, only for a violation. A carmine, clear of rust and terracotta:
+     5.7 to 1 on --paper and 5.1 to 1 on --paper-2. */
+  --signal: #a8002f;
 
   --font-display: 'Besley', Georgia, serif;
   --font-text: 'Libre Franklin Variable', system-ui, sans-serif;
 
+  /* Five type sizes, far apart. Nothing sits between them. */
   --step-small: clamp(0.8125rem, 0.79rem + 0.1vw, 0.875rem);
   --step-body: clamp(1.125rem, 1.05rem + 0.3vw, 1.3125rem);
   --step-lead: clamp(1.25rem, 1.1rem + 0.7vw, 1.625rem);
   --step-head: clamp(2rem, 1.3rem + 3.2vw, 4rem);
+  --step-display: clamp(3.5rem, 0.6rem + 6.3vw, 8rem);
+
+  /* Spacing: related things close, unrelated things far. */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 1rem;
+  --space-4: 1.5rem;
+  --space-5: 2rem;
+  --space-6: 3rem;
+  --space-7: clamp(4.5rem, 3rem + 5vw, 7.5rem);
+  --space-8: clamp(5rem, 2rem + 10vw, 12rem);
 
   --margin: clamp(1rem, 4vw, 2rem);
+  /* How far the paper stands in from the screen's edge, and its own padding. Text on the ground
+     lines up with the text on the paper: both sit at --frame + --pad. */
+  --frame: max(var(--margin), 7vw);
+  --pad: var(--space-5);
+  --measure: 62ch;
+
+  /* The folder: one tab shape, also the top corners of the one button shape. */
+  --tab-height: clamp(2rem, 1.6rem + 1.2vw, 2.5rem);
+  --tab-slope: 0.875rem;
+  --fold: clamp(2.25rem, 1.9rem + 1vw, 2.75rem);
+
+  /* The one button. 48px tall: a thumb's target. */
+  --button-height: 3rem;
+  --button-slope: 0.625rem;
+
+  /* The focus ring: paper on the cobalt ground, ink on paper. 3 to 1 or more on both. */
+  --ring-width: 3px;
+  --ring-offset: 3px;
+  --ring-on-ground: var(--paper);
+  --ring-on-paper: var(--ink);
+
+  /* Motion: quick feedback, one short entrance. */
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --duration-press: 120ms;
+  --duration-hover: 180ms;
+  --duration-enter: 700ms;
+  --stagger: 80ms;
+}
+
+/* A phone: the display line takes two lines and grows to fill them; the paper runs edge to edge. */
+@media (max-width: 39.99rem) {
+  :root {
+    --step-display: 17vw;
+    --frame: 0px;
+    --pad: var(--margin);
+  }
 }

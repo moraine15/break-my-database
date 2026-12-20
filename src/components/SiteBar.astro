@@ -1,0 +1,22 @@
+---
+import { site } from '../site.config';
+
+interface Props {
+  /** The page's address, to mark the link that leads to it. */
+  path: string | null;
+}
+
+const { path } = Astro.props;
+const here = (address: string) => (path === address ? 'page' : undefined);
+---
+
+<header class="bar">
+  <a class="bar-name" href="/" aria-current={here('/')}>
+    {site.name}
+  </a>
+  <nav class="bar-links" aria-label="Site">
+    <a href="/lab" aria-current={here('/lab')}>
+      The Lab
+    </a>
+  </nav>
+</header>

@@ -7,50 +7,253 @@
   box-sizing: border-box;
 }
 
+/* The cobalt is the ground of every page; paper sits on it. */
 body {
+  --ring: var(--ring-on-ground);
   margin: 0;
-  background: var(--paper);
-  color: var(--ink);
+  background: var(--ground);
+  color: var(--on-ground);
   font-family: var(--font-text);
   font-size: var(--step-body);
   line-height: 1.5;
+  font-kerning: normal;
+  text-rendering: optimizeLegibility;
 }
 
-main,
-footer {
-  max-width: 40rem;
-  margin-inline: auto;
-  padding-inline: var(--margin);
+/* Anything on paper takes the ink, and a ring in ink. */
+.paper {
+  --ring: var(--ring-on-paper);
+  background: var(--paper);
+  color: var(--ink);
 }
 
-main {
-  padding-block: 4rem 3rem;
+::selection {
+  background: var(--ink);
+  color: var(--paper);
 }
 
-h1 {
-  margin: 0 0 1.5rem;
+h1,
+h2 {
+  margin: 0;
   font-family: var(--font-display);
-  font-size: var(--step-head);
   font-weight: 800;
   line-height: 0.95;
   letter-spacing: -0.02em;
+  hyphens: none;
+}
+
+h1 {
+  font-size: var(--step-head);
 }
 
 p {
-  margin: 0 0 1em;
+  margin: 0;
+  max-width: var(--measure);
+  text-wrap: pretty;
+}
+
+p + p {
+  margin-top: 0.9em;
 }
 
 a {
   color: inherit;
-  text-underline-offset: 0.15em;
+  text-decoration-thickness: 0.07em;
+  text-underline-offset: 0.18em;
+  transition: text-decoration-thickness var(--duration-hover) var(--ease-out);
+}
+
+a:hover {
+  text-decoration-thickness: 0.14em;
 }
 
 :focus-visible {
-  outline: 3px solid var(--ink);
-  outline-offset: 3px;
+  outline: var(--ring-width) solid var(--ring);
+  outline-offset: var(--ring-offset);
 }
 
-footer {
-  padding-block: 0 3rem;
+/* The bar: the wordmark in the middle, the one link at the far right, on the ground. */
+.bar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4) calc(var(--frame) + var(--pad)) 0;
   font-size: var(--step-small);
+  font-weight: 600;
+}
+
+.bar-name {
+  grid-column: 2;
+  text-decoration: none;
+}
+
+.bar-name:hover {
+  text-decoration: underline;
+}
+
+.bar-links {
+  grid-column: 3;
+  justify-self: end;
+  display: flex;
+  gap: var(--space-4);
+}
+
+.bar a {
+  display: inline-block;
+  padding-block: var(--space-2);
+}
+
+/* The one button: a cobalt block whose top corners are cut like a folder's tab. The cuts are two
+   small triangles in the colour behind the button, so the block keeps its own background and the
+   focus ring around it is never clipped. */
+.button {
+  --behind: var(--paper);
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--button-height);
+  padding: 0 var(--space-5);
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--font-text);
+  font-size: var(--step-body);
+  font-weight: 600;
+  line-height: 1;
+  text-decoration: none;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+/* Each cut reaches a pixel past the block's edges, so no sliver of the block shows along them. */
+.button::before,
+.button::after {
+  content: '';
+  position: absolute;
+  top: -1px;
+  width: calc(var(--button-slope) + 1px);
+  height: calc(var(--button-slope) + 1px);
+  background: var(--behind);
+  transition:
+    width var(--duration-hover) var(--ease-out),
+    height var(--duration-hover) var(--ease-out);
+}
+
+.button::before {
+  left: -1px;
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+}
+
+.button::after {
+  right: -1px;
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+}
+
+.button:hover::before,
+.button:hover::after {
+  width: calc(var(--button-slope) * 2 + 1px);
+  height: calc(var(--button-slope) * 2 + 1px);
+}
+
+.button:active {
+  transform: translateY(2px);
+}
+
+/* The trace picture: a real fragment of the instrument, in the one ink on paper. */
+/* Each page decides which of its pictures shows, and how wide. */
+[data-ui].trace-picture {
+  height: auto;
+}
+
+[data-ui] text {
+  fill: var(--ink);
+  font-family: var(--font-text);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-ui] .trace-ticks text {
+  fill: var(--ink-soft);
+}
+
+[data-ui] .lane,
+[data-ui] .message,
+[data-ui] .mark {
+  stroke: var(--ink);
+  fill: none;
+}
+
+[data-ui] .lane--follower {
+  stroke-width: 1.5;
+}
+
+[data-ui] .lane--leader {
+  stroke-width: 7;
+}
+
+[data-ui] .lane--candidate {
+  stroke-width: 3;
+  stroke-dasharray: 6 4;
+}
+
+[data-ui] .message {
+  stroke-width: 1;
+}
+
+[data-ui] .message--vote-request {
+  stroke-width: 1.5;
+  stroke-dasharray: 5 3;
+}
+
+[data-ui] .message--cross {
+  stroke-width: 2;
+}
+
+[data-ui] .mark {
+  stroke-width: 2;
+}
+
+[data-ui] .operation {
+  fill: var(--ink);
+}
+
+[data-ui] .operation-label {
+  fill: var(--paper);
+  font-weight: 600;
+}
+
+[data-ui] .mark-label {
+  font-weight: 600;
+}
+
+/* Words over the drawing sit on a small ground of paper, so no line runs through them. */
+[data-ui] .label-ground {
+  fill: var(--paper);
+}
+
+/* A reading page: one paper sheet on the ground. */
+.sheet {
+  max-width: 44rem;
+  margin: var(--space-7) auto 0;
+  padding: var(--space-6) var(--margin);
+}
+
+.sheet h1 {
+  margin-bottom: var(--space-5);
+}
+
+.site-footer {
+  padding: var(--space-6) calc(var(--frame) + var(--pad));
+  font-size: var(--step-small);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
 }
