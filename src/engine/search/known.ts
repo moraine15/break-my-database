@@ -2,7 +2,7 @@ import type { Shape } from '../check/explain.ts';
 import type { InvariantName } from '../check/invariants.ts';
 import type { Intervention } from '../kernel/faults.ts';
 import { micros, nodeId } from '../kernel/units.ts';
-import { ENGINE_VERSION } from '../run.ts';
+import { CALM, ENGINE_VERSION } from '../run.ts';
 import type { Chaos, PlantedBug, RunDescription } from '../run.ts';
 
 // One run for each planted bug that shows it, as a description that replays from itself alone:
@@ -31,7 +31,6 @@ export interface KnownRun {
   readonly found: FoundBy;
 }
 
-const CALM: Chaos = { messages: false, schedule: false };
 const MESSAGES_ONLY: Chaos = { messages: true, schedule: false };
 
 function described(

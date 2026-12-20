@@ -1,18 +1,19 @@
 import { assert, unreachable } from '../assert.ts';
 import { chaosSchedule } from '../kernel/chaos.ts';
-import type { Intervention } from '../kernel/faults.ts';
 import { MAX_RUN_MICROS } from '../kernel/sim.ts';
 import { micros } from '../kernel/units.ts';
 import type { Micros } from '../kernel/units.ts';
-import { checkDescription, SERVERS } from '../run.ts';
+import { checkDescription, SERVERS, withSchedule } from '../run.ts';
 import type { RunDescription } from '../run.ts';
 import { failureOf } from './hunt.ts';
 import type { Failure } from './hunt.ts';
 
-// Cuts a failing run down to the smallest set of faults known to fail the same way. The seed never
-// changes. First the chaos schedule is switched off and its faults are listed in the description:
+// Cuts a failing run down to the fewest faults it finds that still fail the same way: the same
+// rule broken, or still not linearizable, maybe in another shape at another time. That is not
+// always the fewest there are: delta debugging ends when no single fault can be left out. The
+// seed never changes. First the chaos schedule is switched off and its faults are listed in the description:
 // the run is the same (tests/engine/run-chaos.test.ts holds that), and now each fault can be left
-// out on its own. Then the faults at or after the time it fails by are left out. Then delta
+// out on its own. Then the faults after the time it fails by are left out. Then delta
 // debugging: the list without one chunk of faults, the chunk halving down to one fault, a smaller
 // list kept whenever it still fails the same way, until no single fault can be left out. Last,
 // the run without message chaos. Every candidate is one run without a trace, and a step object
@@ -53,33 +54,20 @@ export function failsBy(failure: Failure): Micros {
 
 /**
  * The description with its chaos schedule off and the schedule's faults listed with its own, in
- * the order a run puts them: by time, the schedule's first at an equal time (src/engine/run.ts).
+ * the order a run puts them (`withSchedule` in src/engine/run.ts).
  */
 function listed(description: RunDescription): RunDescription {
   const { chaos, seed, interventions } = description;
   if (!chaos.schedule) {
     return description;
   }
-  const schedule = chaosSchedule(seed, SERVERS, micros(MAX_RUN_MICROS));
-  const merged: Intervention[] = [];
-  let fromSchedule = 0;
-  let fromOutside = 0;
-  // One turn per fault of the two lists.
-  for (let turn = 0; turn < schedule.length + interventions.length; turn += 1) {
-    const scheduled = schedule[fromSchedule];
-    const given = interventions[fromOutside];
-    if (scheduled !== undefined && (given === undefined || scheduled.at <= given.at)) {
-      merged.push(scheduled);
-      fromSchedule += 1;
-    } else if (given !== undefined) {
-      merged.push(given);
-      fromOutside += 1;
-    }
-  }
   return {
     ...description,
     chaos: { messages: chaos.messages, schedule: false },
-    interventions: merged,
+    interventions: withSchedule(
+      chaosSchedule(seed, SERVERS, micros(MAX_RUN_MICROS)),
+      interventions,
+    ),
   };
 }
 
@@ -127,7 +115,9 @@ export function createShrink(
     const { interventions, chaos } = best.description;
     switch (at.kind) {
       case 'late': {
-        const early = interventions.filter((intervention) => intervention.at < best.failsBy);
+        // A fault at the very instant of the failure runs ahead of it (faults come first at an
+        // instant) and is almost always needed: only the faults after it are left out.
+        const early = interventions.filter((intervention) => intervention.at <= best.failsBy);
         return early.length < interventions.length
           ? { ...best.description, interventions: early }
           : undefined;

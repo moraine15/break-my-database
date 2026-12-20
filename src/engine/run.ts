@@ -239,9 +239,10 @@ const NO_POSITIONS: readonly Index[] = [];
  * The schedule and the faults from outside as one list in time order, the schedule's first at an
  * equal time. The schedule is in the queue from the start in a live run and in its replay alike,
  * so a fault injected at the instant of a scheduled one comes after it in both (decision 0008).
+ * The shrinker lists a schedule with this too, so its list is the order a run uses.
  * At most MAX_INTERVENTIONS turns.
  */
-function withSchedule(
+export function withSchedule(
   schedule: readonly Intervention[],
   outside: readonly Intervention[],
 ): Intervention[] {
