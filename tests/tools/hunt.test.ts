@@ -24,7 +24,7 @@ const SEED_ONE: RunDescription = {
 };
 
 describe('the hunt command', { timeout: 60_000 }, () => {
-  it('names the seed it found, then how small the run it shrank to is', () => {
+  it('names the seed it found, then how small the run it shrank to is and how it fails', () => {
     const { status, stdout, stderr } = hunt(
       '--bug',
       'vote-for-anyone',
@@ -39,7 +39,7 @@ describe('the hunt command', { timeout: 60_000 }, () => {
     if (failure?.kind !== 'rule') {
       throw new Error('seed 1 breaks no rule with "vote-for-anyone"');
     }
-    const [found, smallest, ...faults] = stdout.trimEnd().split('\n');
+    const [found, smallest, fails, chaos, ...faults] = stdout.trimEnd().split('\n');
     const rule = `${invariantWords(failure.invariant)}: ${failure.detail}`;
     expect(found).toBe(
       `seed 1 (0000-0001) after 1 seeds: broke a rule at ${seconds(failure.at)} s: ${rule}`,
@@ -52,13 +52,18 @@ describe('the hunt command', { timeout: 60_000 }, () => {
     const [, count = '', , runs = ''] = summary ?? [];
     expect(Number(runs)).toBeGreaterThan(0);
     expect(Number(runs)).toBeLessThanOrEqual(20);
+    // The shrunk run breaks the same rule, maybe at another time and with other words.
+    expect(fails).toMatch(
+      new RegExp(`^broke a rule at \\d+\\.\\d{6} s: ${invariantWords(failure.invariant)}: `),
+    );
+    expect(chaos).toMatch(/^message chaos (on|off)$/);
     expect(faults).toHaveLength(Number(count));
     for (const line of faults) {
       expect(line).toMatch(/^\d+\.\d{6} {2}\S/);
     }
   });
 
-  it('lists the faults of the smallest run the shrinker gives, each at its time', () => {
+  it('gives the smallest run the shrinker gives: how it fails, its switches and its faults', () => {
     const { status, stdout } = hunt('--bug', 'vote-for-anyone', '--seeds', '1', '--shrink', '3');
     expect(status).toBe(1);
     const failure = failureOf(SEED_ONE);
@@ -70,11 +75,41 @@ describe('the hunt command', { timeout: 60_000 }, () => {
       shrink.next();
     }
     const best = shrink.best();
+    if (best.failure.kind !== 'rule') {
+      throw new Error('the shrunk run breaks a rule');
+    }
+    const rule = `${invariantWords(best.failure.invariant)}: ${best.failure.detail}`;
     expect(stdout.trimEnd().split('\n').slice(1)).toEqual([
       `smallest so far: ${String(best.faults)} faults, fails by ${seconds(best.failsBy)} s, after ${String(best.runs)} runs`,
+      `broke a rule at ${seconds(best.failure.at)} s: ${rule}`,
+      `message chaos ${best.description.chaos.messages ? 'on' : 'off'}`,
       ...best.description.interventions.map(
         ({ at, fault }) => `${seconds(at)}  ${faultText(fault, SERVERS)}`,
       ),
+    ]);
+  });
+
+  it('gives the sentence of a shrunk run the checker refuses', () => {
+    // Seed 1 of "read-from-memory" is one the checker refuses (src/engine/search/known.ts).
+    const { status, stdout } = hunt('--bug', 'read-from-memory', '--seeds', '1', '--shrink', '2');
+    expect(status).toBe(1);
+    const description: RunDescription = { ...SEED_ONE, plantedBug: 'read-from-memory' };
+    const failure = failureOf(description);
+    if (failure === undefined) {
+      throw new Error('seed 1 does not fail with "read-from-memory"');
+    }
+    const shrink = createShrink(description, failure, 2);
+    for (let turn = 0; turn < 2; turn += 1) {
+      shrink.next();
+    }
+    const best = shrink.best();
+    if (best.failure.kind !== 'not-linearizable') {
+      throw new Error('the checker refuses the shrunk run');
+    }
+    expect(stdout.trimEnd().split('\n').slice(1, 4)).toEqual([
+      `smallest so far: ${String(best.faults)} faults, fails by ${seconds(best.failsBy)} s, after ${String(best.runs)} runs`,
+      best.failure.sentence,
+      'message chaos on',
     ]);
   });
 

@@ -49,6 +49,8 @@ describe('the hunt for a failing seed', { timeout: 20_000 }, () => {
     expect(hunt.done()).toBe(true);
     expect(hunt.tried()).toBe(3);
     expect(hunt.found()).toBeUndefined();
+    // Every history of the three was decided within the checker's budget.
+    expect(hunt.undecided()).toBe(0);
     // A step after the end runs nothing.
     hunt.next();
     expect(hunt.tried()).toBe(3);

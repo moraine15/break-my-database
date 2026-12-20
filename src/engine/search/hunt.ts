@@ -29,7 +29,7 @@ export type Failure =
     };
 
 /** The last seed: a seed's low half is an unsigned 32-bit number, and the hunt keeps the high half 0. */
-const LAST_SEED = 0xffff_ffff;
+export const LAST_SEED = 0xffff_ffff;
 
 /**
  * How a finished run failed, or undefined. A broken rule comes first: it is what went wrong inside,
@@ -60,6 +60,8 @@ export interface Hunt {
   /** Runs one more seed. */
   next(): void;
   readonly tried: () => number;
+  /** Seeds that failed nothing but whose history the checker could not decide within its budget. */
+  readonly undecided: () => number;
   readonly found: () =>
     { readonly description: RunDescription; readonly failure: Failure } | undefined;
   /** Found one, or the budget of seeds is used up. */
@@ -89,6 +91,7 @@ export function createHunt(options: {
       ? Math.min(options.seeds, LAST_SEED - from + 1)
       : 0;
   let tried = 0;
+  let undecided = 0;
   let found: { readonly description: RunDescription; readonly failure: Failure } | undefined;
 
   const done = (): boolean => found !== undefined || tried >= budget;
@@ -105,13 +108,18 @@ export function createHunt(options: {
         seed: { high: 0, low: from + tried },
         interventions: [],
       };
-      const failure = failureOf(description);
+      const run = createRun(description, { trace: false });
+      run.runUntil(micros(MAX_RUN_MICROS));
+      const failure = failureIn(run);
       tried += 1;
       if (failure !== undefined) {
         found = { description, failure };
+      } else if (run.verdict().linearizable.kind === 'undecided') {
+        undecided += 1;
       }
     },
     tried: () => tried,
+    undecided: () => undecided,
     found: () => found,
     done,
   };

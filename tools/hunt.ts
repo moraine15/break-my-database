@@ -1,5 +1,7 @@
 // Hunts for a seed that fails with a planted bug on (or with none, `--bug none`), with chaos on,
-// then shrinks the failing run to the fewest faults known to fail the same way and lists them.
+// then shrinks the failing run to the fewest faults it finds that still fail, and says how the
+// smallest run fails (a checker's failure may come back in another shape at another time),
+// whether message chaos is still on, and its faults.
 // The seed it names is one `node tools/trace.ts --seed n --bug <name>` prints. Random faults miss
 // some bugs; for those it says where a run aimed at the bug is (src/engine/search/known.ts).
 import { parseArgs } from 'node:util';
@@ -12,7 +14,7 @@ import { KNOWN_RUNS } from '../src/engine/search/known.ts';
 import { createShrink } from '../src/engine/search/shrink.ts';
 import type { Shrink } from '../src/engine/search/shrink.ts';
 import { ownArguments, wholeNumber } from './arguments.ts';
-import { LAST_SEED, parseBug, parseSeed, seedInBothForms } from './seeds.ts';
+import { LAST_SEED, noFailureIn, parseBug, parseSeed, seedInBothForms } from './seeds.ts';
 
 const USAGE =
   'usage: node tools/hunt.ts --bug <name, or none> [--seeds <1 to 100000>] [--from <0 to 4294967295, or 0000-0000 to FFFF-FFFF>] [--shrink <0 to 2000>]';
@@ -97,7 +99,10 @@ function hunted(hunt: Hunt, from: number): boolean {
   return true;
 }
 
-/** Shrinks to the end of the budget and prints the smallest run; says so if a run stops the engine. */
+/**
+ * Shrinks to the end of the budget and prints the smallest run: how it fails, whether message chaos
+ * is on, and its faults. Says so if a run stops the engine.
+ */
 function shrunk(shrink: Shrink): void {
   let stopped: string | undefined;
   try {
@@ -108,10 +113,12 @@ function shrunk(shrink: Shrink): void {
   } catch (error) {
     stopped = stopText(error);
   }
-  const { faults, failsBy, runs, description } = shrink.best();
+  const { faults, failsBy, runs, description, failure } = shrink.best();
   console.log(
     `smallest so far: ${String(faults)} faults, fails by ${seconds(failsBy)} s, after ${String(runs)} runs`,
   );
+  console.log(failureText(failure));
+  console.log(`message chaos ${description.chaos.messages ? 'on' : 'off'}`);
   for (const { at, fault } of description.interventions) {
     console.log(`${seconds(at)}  ${faultText(fault, SERVERS)}`);
   }
@@ -127,7 +134,7 @@ function hunt({ bug, seeds, from, shrink }: Asked): void {
   }
   const found = search.found();
   if (found === undefined) {
-    console.log(`no failure in ${String(search.tried())} seeds`);
+    console.log(noFailureIn(search.tried(), search.undecided()));
     if (bug !== null && KNOWN_RUNS[bug].found.by === 'directed') {
       console.log(`a run aimed at this bug is known: node tools/trace.ts --known ${bug}`);
     }

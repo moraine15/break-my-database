@@ -11,6 +11,7 @@ import {
   describeSeed,
   fingerprintText,
   LAST_SEED,
+  noFailureIn,
   parseBug,
   parseSeed,
   seedInBothForms,
@@ -85,5 +86,12 @@ describe('what the tools share about seeds', () => {
       chaos: CALM,
       plantedBug: 'apply-twice',
     });
+  });
+
+  it('says how many seeds a search found nothing in, and how many of them were not decided', () => {
+    expect(noFailureIn(2, 0)).toBe('no failure in 2 seeds');
+    expect(noFailureIn(1_000, 3)).toBe(
+      "no failure in 1000 seeds (3 not decided within the checker's budget)",
+    );
   });
 });

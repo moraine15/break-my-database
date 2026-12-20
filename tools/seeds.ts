@@ -3,9 +3,10 @@
 import { seedText } from '../src/engine/record/print.ts';
 import { ENGINE_VERSION, PLANTED_BUGS } from '../src/engine/run.ts';
 import type { Chaos, PlantedBug, RunDescription } from '../src/engine/run.ts';
+import { LAST_SEED } from '../src/engine/search/hunt.ts';
 import { wholeNumber } from './arguments.ts';
 
-export const LAST_SEED = 0xffff_ffff;
+export { LAST_SEED };
 
 /** Seed n's run, with no fault from outside. */
 export function describeSeed(
@@ -30,6 +31,14 @@ export function fingerprintText(value: number): string {
 /** "2621507554 (9C41-07E2)". */
 export function seedInBothForms(n: number): string {
   return `${String(n)} (${seedText({ high: 0, low: n })})`;
+}
+
+/** The line a search of `tried` seeds ends with when none failed; `undecided` of them the checker could not decide. */
+export function noFailureIn(tried: number, undecided: number): string {
+  const all = `no failure in ${String(tried)} seeds`;
+  return undecided === 0
+    ? all
+    : `${all} (${String(undecided)} not decided within the checker's budget)`;
 }
 
 /** A planted bug by its name, as in "read-from-memory"; undefined for anything else. */
