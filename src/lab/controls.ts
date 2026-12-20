@@ -166,12 +166,12 @@ export const FAULT_BOUNDS = {
 
 /** What a fault's form holds, as the form gives it: text. */
 export interface FaultFields {
-  readonly a?: string;
-  readonly b?: string;
-  readonly node?: string;
+  readonly a?: string | undefined;
+  readonly b?: string | undefined;
+  readonly node?: string | undefined;
   /** The servers ticked on one side of a split. */
-  readonly side?: readonly string[];
-  readonly amount?: string;
+  readonly side?: readonly string[] | undefined;
+  readonly amount?: string | undefined;
 }
 
 export type FaultForm =
@@ -194,8 +194,10 @@ function amount(value: string | undefined, bounds: { min: number; max: number })
 }
 
 /**
- * The fault a form asks for, or why the page will not send it. The page bounds what it sends; the
- * engine checks the fault again and answers with its own reason.
+ * The fault a form asks for, or why the page will not send it. The page bounds what it sends:
+ * servers that exist, numbers inside their inputs' bounds. What makes sense of them together (a
+ * link between two servers, a split with servers on both sides) is the engine's to say: it
+ * checks every fault again and answers with its own reason.
  */
 export function faultFromForm(kind: Fault['kind'], fields: FaultFields, servers = 5): FaultForm {
   const refuse = (reason: string): FaultForm => ({ ok: false, reason });
@@ -207,7 +209,6 @@ export function faultFromForm(kind: Fault['kind'], fields: FaultFields, servers 
       const a = server(fields.a, servers);
       const b = server(fields.b, servers);
       if (a === null || b === null) return refuse(NO_SUCH_SERVER);
-      if (a === b) return refuse('a link joins two different servers');
       if (kind === 'cut-link') return { ok: true, fault: { kind, a, b } };
       const extra = amount(fields.amount, FAULT_BOUNDS.slow);
       return extra === null || !Number.isInteger(extra)
@@ -222,12 +223,9 @@ export function faultFromForm(kind: Fault['kind'], fields: FaultFields, servers 
       for (const value of ticked) {
         const node = server(value, servers);
         if (node === null) return refuse(NO_SUCH_SERVER);
-        if (side.includes(node)) return refuse('a partition names each server once');
         side.push(node);
       }
-      return side.length === 0 || side.length === servers
-        ? refuse('a partition leaves servers on both sides')
-        : { ok: true, fault: { kind, side: side.sort((x, y) => x - y) } };
+      return { ok: true, fault: { kind, side: side.sort((x, y) => x - y) } };
     }
     case 'isolate':
     case 'crash':

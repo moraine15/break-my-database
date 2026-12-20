@@ -314,27 +314,27 @@ describe('what each fault form sends', () => {
     expect(FAULT_BOUNDS.slow).toMatchObject({ min: 1, max: 5_000 });
   });
 
-  it('refuses servers that do not exist and links and splits that make no sense', () => {
+  it('refuses servers that do not exist, and leaves what makes sense together to the engine', () => {
     for (const node of ['5', '-1', '1.5', '', 'n1', '200']) {
       expect(faultFromForm('crash', { node }), node).toEqual({
         ok: false,
         reason: 'no such server',
       });
     }
-    expect(faultFromForm('cut-link', { a: '2', b: '2' })).toEqual({
+    expect(faultFromForm('partition', { side: ['0', '7'] })).toEqual({
       ok: false,
-      reason: 'a link joins two different servers',
-    });
-    expect(faultFromForm('partition', { side: [] })).toEqual({
-      ok: false,
-      reason: 'a partition leaves servers on both sides',
-    });
-    expect(faultFromForm('partition', { side: ['0', '1', '2', '3', '4'] }).ok).toBe(false);
-    expect(faultFromForm('partition', { side: ['0', '0'] })).toEqual({
-      ok: false,
-      reason: 'a partition names each server once',
+      reason: 'no such server',
     });
     expect(faultFromForm('partition', { side: ['0', '1', '2', '3', '4', '0'] }).ok).toBe(false);
+    // The engine answers these in its own words.
+    expect(faultFromForm('cut-link', { a: '2', b: '2' })).toEqual({
+      ok: true,
+      fault: { kind: 'cut-link', a: 2, b: 2 },
+    });
+    expect(faultFromForm('partition', { side: [] })).toEqual({
+      ok: true,
+      fault: { kind: 'partition', side: [] },
+    });
   });
 
   it('asks for a fault now, or at the moment the slider shows', () => {

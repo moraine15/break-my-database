@@ -17,7 +17,9 @@ import {
   createMoments,
   createSeekLater,
   enabled,
+  faultFromForm,
   hasChaos,
+  injectMessage,
   linkIn,
   messagesFor,
   newRun,
@@ -25,7 +27,8 @@ import {
   reportAddress,
   runAddress,
 } from './controls.ts';
-import type { Control, Moment, Where } from './controls.ts';
+import type { Control, FaultFields, Moment, Where } from './controls.ts';
+import type { Fault } from '../engine/kernel/faults.ts';
 import type { FromWorker, Speed } from './protocol.ts';
 import type { TimedRow } from './tables.ts';
 import {
@@ -222,6 +225,8 @@ const bugKnown = document.getElementById('lab-bug-known');
 const toFailure = document.getElementById('lab-to-failure') as HTMLButtonElement | null;
 const realBug = document.getElementById('lab-real-bug');
 const report = document.getElementById('lab-report');
+const injectPanel = document.getElementById('inject')?.closest('section') ?? null;
+const faultForms = [...document.querySelectorAll<HTMLFormElement>('#lab-inject form[data-fault]')];
 if (
   status !== null &&
   figure !== null &&
@@ -259,7 +264,8 @@ if (
   bugKnown !== null &&
   toFailure !== null &&
   realBug !== null &&
-  report !== null
+  report !== null &&
+  injectPanel !== null
 ) {
   const stillStatus = status.textContent;
   const stillCaption = [...caption.childNodes];
@@ -318,6 +324,8 @@ if (
   let restarts = 0;
   // A line for the note that outlives the start of the next run: why a link was not opened.
   let carried = '';
+  // Where the engine's answer to the last fault sent from a form is said: beside that form.
+  let askedFrom: HTMLElement | null = null;
 
   // The live pictures, made when the run first speaks.
   let live: { canvas: HTMLCanvasElement; strip: SVGSVGElement; look: Look } | null = null;
@@ -390,6 +398,10 @@ if (
     chaosButton.disabled = replaying || started === null;
     bugSelect.disabled = replaying;
     toFailure.disabled = !working;
+    for (const form of faultForms) {
+      const fields = form.querySelector('fieldset');
+      if (fields !== null) fields.disabled = !working;
+    }
     // The speed shown follows the run's, but never under the visitor's hand.
     if (
       state?.playing === true &&
@@ -539,6 +551,7 @@ if (
     finding.hidden = true;
     meta.hidden = true;
     runRow.hidden = false;
+    injectPanel.hidden = false;
     transport.hidden = false;
     cut.hidden = false;
     showVerdict();
@@ -679,6 +692,7 @@ if (
     announce.textContent = '';
     transport.hidden = true;
     runRow.hidden = true;
+    injectPanel.hidden = true;
     bugChoice.hidden = true;
     bugMistake.hidden = true;
     bugKnown.hidden = true;
@@ -872,7 +886,12 @@ if (
         break;
       case 'refused':
         if (message.what === 'seek') shown = null;
-        say(`${capital(message.reason)}.`);
+        if (message.what === 'fault' && askedFrom !== null) {
+          askedFrom.textContent = `${capital(message.reason)}.`;
+        } else {
+          say(`${capital(message.reason)}.`);
+        }
+        askedFrom = null;
         showControls();
         break;
       default:
@@ -974,8 +993,49 @@ if (
     act('back');
   });
   cut.addEventListener('click', () => {
+    askedFrom = null;
     act('cut');
   });
+  for (const form of faultForms) {
+    const said = form.querySelector<HTMLElement>('.lab-refused');
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const here = where();
+      if (here === null || !ready || replaying || said === null) return;
+      const data = new FormData(form);
+      const text = (key: string): string | undefined => {
+        const value = data.get(key);
+        return typeof value === 'string' ? value : undefined;
+      };
+      const fields: FaultFields = {
+        a: text('a'),
+        b: text('b'),
+        node: text('node'),
+        side: data.getAll('side').filter((value) => typeof value === 'string'),
+        amount: text('amount'),
+      };
+      const asked = faultFromForm((form.dataset.fault ?? '') as Fault['kind'], fields);
+      for (const other of faultForms) {
+        const line = other.querySelector('.lab-refused');
+        if (line !== null) line.textContent = '';
+      }
+      if (!asked.ok) {
+        said.textContent = `${capital(asked.reason)}.`;
+        return;
+      }
+      seekLater.drop();
+      say('');
+      askedFrom = said;
+      const message = injectMessage(asked.fault, here);
+      // The slider shows at once the moment the fault is asked for.
+      if (message.kind === 'inject' && message.atEvents !== null) shown = message.atEvents;
+      lab.send(message);
+      changed = true;
+      stripChanged = true;
+      showControls();
+      ask();
+    });
+  }
   speed.addEventListener('change', () => {
     act('speed');
   });

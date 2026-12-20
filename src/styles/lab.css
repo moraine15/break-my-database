@@ -127,7 +127,7 @@ body:has(.lab) {
 .lab-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: 'trace' 'cluster' 'faults' 'verdict' 'events' 'bug';
+  grid-template-areas: 'trace' 'inject' 'cluster' 'faults' 'verdict' 'events' 'bug';
   gap: var(--gap);
   margin-top: var(--space-4);
 }
@@ -152,6 +152,10 @@ body:has(.lab) {
 
 .panel--verdict {
   grid-area: verdict;
+}
+
+.panel--inject {
+  grid-area: inject;
 }
 
 .panel--events {
@@ -528,12 +532,13 @@ button.lab-control:active:not(:disabled) {
 
   .lab-grid {
     grid-template-columns: minmax(0, 23.5rem) minmax(0, 1fr);
-    grid-template-rows: auto auto auto 1fr auto;
+    grid-template-rows: auto auto auto 1fr auto auto;
     grid-template-areas:
       'trace cluster'
       'trace faults'
       'trace verdict'
       'trace bug'
+      'inject inject'
       'events events';
   }
 }
@@ -556,8 +561,8 @@ button.lab-control:active:not(:disabled) {
       'trace cluster'
       'trace verdict'
       'trace faults'
-      'events events'
-      'bug bug';
+      'inject bug'
+      'events events';
     align-items: stretch;
   }
 
@@ -639,4 +644,86 @@ button.lab-control:active:not(:disabled) {
   margin-top: var(--space-3);
   padding-top: var(--space-3);
   border-top: 1px solid var(--rule);
+}
+
+/* The fault forms: nine small ledgers in a grid, each its name, what it asks for and its button,
+   and under them the engine's answer when it will not do it. */
+.lab-forms {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  gap: 0 var(--space-4);
+}
+
+.lab-fault fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-3) 0;
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.lab-fault legend {
+  float: left;
+  width: 100%;
+  margin-bottom: var(--space-2);
+  padding: 0;
+  font-weight: 600;
+}
+
+.lab-fault-fields {
+  display: flex;
+  clear: both;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2) var(--space-3);
+}
+
+.lab-fault-fields button {
+  margin-left: auto;
+}
+
+.lab-fault input[type='number'] {
+  width: 7rem;
+  padding: 0 var(--space-2);
+  font-weight: 400;
+}
+
+.lab-side {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.lab-side legend {
+  float: left;
+  width: 100%;
+  margin-bottom: var(--space-1);
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+
+.lab-tick {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 2.75rem;
+}
+
+.lab-tick input {
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+.lab-refused {
+  max-width: none;
+  margin-top: var(--space-2);
+}
+
+.lab-refused:empty {
+  display: none;
 }

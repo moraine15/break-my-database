@@ -6,13 +6,15 @@ interface Props {
   /** The heading's id: tables and lists in the block take their name from it. */
   id: string;
   title: string;
-  area: 'trace' | 'cluster' | 'faults' | 'verdict' | 'events' | 'bug';
+  area: 'trace' | 'cluster' | 'faults' | 'inject' | 'verdict' | 'events' | 'bug';
+  /** A block that only works with the live run: hidden until the page's script shows it. */
+  hidden?: boolean;
 }
 
-const { id, title, area } = Astro.props;
+const { id, title, area, hidden = false } = Astro.props;
 ---
 
-<section class={`panel panel--${area}`} aria-labelledby={id}>
+<section class={`panel panel--${area}`} aria-labelledby={id} hidden={hidden}>
   <div class="panel-head">
     <h2 id={id}>{title}</h2>
     <slot name="head" />

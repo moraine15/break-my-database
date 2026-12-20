@@ -185,7 +185,9 @@ test('the controls show with the live run, and the page names that run', async (
   await expect(page.locator('#lab-meta')).toBeHidden();
   await expect(page.getByRole('button', { name: 'Cut off the leader' })).toBeVisible();
   // Its name says what it does, so it has no pressed state.
-  await expect(page.getByRole('button', { name: 'Pause' })).not.toHaveAttribute('aria-pressed');
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).not.toHaveAttribute(
+    'aria-pressed',
+  );
   await expect(page.getByRole('slider', { name: 'Time' })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Speed' })).toHaveValue('twentieth');
 });
@@ -298,6 +300,22 @@ for (const width of [390, 1440]) {
       const box = await page.locator(`#${id}`).boundingBox();
       expect(box?.height ?? 0, id).toBeGreaterThanOrEqual(44);
       expect(box?.width ?? 0, id).toBeGreaterThanOrEqual(44);
+    }
+    // The run's controls, the planted bug's and the fault forms': none is under 24px.
+    const boxes = await page
+      .locator('.lab button:visible, .lab select:visible, .lab input:visible')
+      .evaluateAll((elements) =>
+        elements.map((element) => {
+          const box = element.getBoundingClientRect();
+          return {
+            id: `${element.id} ${element.getAttribute('name') ?? ''} ${element.textContent}`,
+            box,
+          };
+        }),
+      );
+    expect(boxes.length).toBeGreaterThan(30);
+    for (const { id, box } of boxes) {
+      expect(Math.min(box.width, box.height), id).toBeGreaterThanOrEqual(24);
     }
   });
 }
@@ -1015,4 +1033,79 @@ test('after a restart nothing of the old run stays: the page starts as it did, w
   await expect(page.locator('#lab-bug-mistake')).toBeHidden();
   await expect(page.locator('#lab-bug-known')).toBeHidden();
   await expect(page.locator('#lab-seed')).not.toHaveText('0000-0043');
+});
+
+// The fault forms, by keyboard.
+
+/** Sends one fault form as it stands, by keyboard: Tab to its button and Enter. */
+async function sendForm(page: Page, legend: string, button: string): Promise<void> {
+  const form = page.getByRole('group', { name: legend, exact: true });
+  await tabTo(page, form.getByRole('button', { name: button, exact: true }));
+  await page.keyboard.press('Enter');
+}
+
+test('each of the nine faults is sent from its form and listed in the trace’s words', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await liveLab(page);
+  await expect(page.locator('#lab-status')).toContainText('paused at 0.00 s');
+  const forms: [string, string, string][] = [
+    ['Cut a link', 'Cut the link', 'cut the link n1-n2'],
+    ['Cut a server off', 'Cut the server off', 'isolate n1'],
+    ['Split the cluster', 'Split the cluster', 'partition n1 n2 | n3 n4 n5'],
+    ['Crash a server', 'Crash the server', 'crash n1'],
+    ['Restart a server', 'Restart the server', 'restart n1'],
+    ['Pause a server', 'Pause the server', 'pause n1 for 1.000000 s'],
+    ['Make a clock run fast or slow', 'Set the clock', 'clock of n1 at 2000000 ppm'],
+    ['Slow a link', 'Slow the link', 'slow the link n1-n2 by 0.200000 s'],
+    ['Heal everything', 'Heal everything', 'heal all'],
+  ];
+  const faults = page.locator('#lab-faults-list li');
+  for (const [index, [legend, button]] of forms.entries()) {
+    await sendForm(page, legend, button);
+    await expect(faults.locator('.num')).toHaveCount(index + 1);
+  }
+  // Played on nine events, one a fault, every one is in the trace, applied, in the order sent.
+  await leaveControls(page);
+  for (let press = 0; press < 9; press += 1) await page.keyboard.press('ArrowRight');
+  await expect.poll(() => shownEvents(page)).toBe(9);
+  await expect(faults.locator('span:first-child')).toHaveText(forms.map(([, , said]) => said));
+});
+
+test('what the engine will not do is said beside the form, in its own words', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await liveLab(page);
+  const form = page.getByRole('group', { name: 'Cut a link', exact: true });
+  await form.getByRole('combobox', { name: 'and' }).selectOption('0');
+  await sendForm(page, 'Cut a link', 'Cut the link');
+  await expect(page.locator('form[data-fault="cut-link"] .lab-refused')).toHaveText(
+    'A link joins two different servers.',
+  );
+  await expect(page.locator('#lab-faults-list')).toHaveText('None so far');
+
+  // A server that runs cannot be restarted: the kernel lists the fault as not applied.
+  await sendForm(page, 'Restart a server', 'Restart the server');
+  await leaveControls(page);
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('#lab-faults-list li').first()).toContainText(
+    'restart n1 (not applied)',
+  );
+});
+
+test('a pause longer than 30 seconds cannot be sent: the input holds its bounds', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await liveLab(page);
+  const seconds = page
+    .getByRole('group', { name: 'Pause a server', exact: true })
+    .getByRole('spinbutton', { name: 'Seconds' });
+  await expect(seconds).toHaveAttribute('min', '0.001');
+  await expect(seconds).toHaveAttribute('max', '30');
+  await seconds.fill('31');
+  await sendForm(page, 'Pause a server', 'Pause the server');
+  await page.waitForTimeout(500);
+  await expect(page.locator('#lab-faults-list')).toHaveText('None so far');
 });
