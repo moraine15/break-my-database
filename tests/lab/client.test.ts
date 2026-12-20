@@ -4,6 +4,7 @@ import {
   judge,
   MOST_FAILED_STARTS,
   onlyTheWorker,
+  placeBatch,
   SILENCE,
   startLab,
 } from '../../src/lab/client.ts';
@@ -344,5 +345,22 @@ describe('the client', () => {
     expect(made[0]?.sent).toEqual([]);
     expect(restarts).toHaveLength(0);
     expect(gaveUp).toHaveLength(0);
+  });
+});
+
+describe('where a batch of trace entries goes in what the page holds', () => {
+  it('adds what is past the end, and skips what the page holds already', () => {
+    expect(placeBatch(10, 10, 5)).toEqual({ kind: 'new', skip: 0 });
+    expect(placeBatch(10, 7, 5)).toEqual({ kind: 'new', skip: 3 });
+  });
+
+  it('has nothing new in a batch the page holds whole', () => {
+    expect(placeBatch(10, 4, 6)).toEqual({ kind: 'held' });
+    expect(placeBatch(10, 10, 0)).toEqual({ kind: 'held' });
+  });
+
+  it('says when a batch starts past the end: entries between were lost', () => {
+    expect(placeBatch(10, 11, 5)).toEqual({ kind: 'gap' });
+    expect(placeBatch(0, 3, 1)).toEqual({ kind: 'gap' });
   });
 });

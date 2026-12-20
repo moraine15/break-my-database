@@ -8,7 +8,7 @@ import type { Drawing, Form } from '../picture/geometry.ts';
 import { createPictureModel } from '../picture/model.ts';
 import { drawOn, readLook, windowFor } from './canvas.ts';
 import type { Look, View } from './canvas.ts';
-import { startLab } from './client.ts';
+import { placeBatch, startLab } from './client.ts';
 import { createMoments, createSeekLater, enabled, messagesFor, pressFor } from './controls.ts';
 import type { Control, Moment, Where } from './controls.ts';
 import type { FromWorker, Speed } from './protocol.ts';
@@ -41,6 +41,8 @@ import workerUrl from './worker.ts?worker&url';
 type State = Extract<FromWorker, { kind: 'state' }>;
 
 const RESTARTED = 'The simulation stopped answering and was restarted.';
+const REOPENED =
+  'Part of the trace was lost on its way to the page, so the run was opened again from its link.';
 /**
  * How long the restart is said at the head of the status line once the new run speaks, in
  * milliseconds. A playing run rewrites the line many times a second, so a notice written once would
@@ -243,6 +245,8 @@ if (
   let changedThePast = false;
   // The controls work: the worker has said where its run stands since it started.
   let ready = false;
+  // The page asked for its run again after losing part of its trace, and waits for it to start.
+  let reopening = false;
 
   // The live pictures, made when the run first speaks.
   let live: { canvas: HTMLCanvasElement; strip: SVGSVGElement; look: Look } | null = null;
@@ -557,7 +561,28 @@ if (
     }
   };
 
+  /**
+   * Entries of the trace were lost: the page cannot draw on with a hole in it. It forgets the
+   * trace and opens the run again from its own link, which replays it and sends the whole trace;
+   * what the worker sends before that run starts belongs to the run with the hole.
+   */
+  const reopen = (): void => {
+    const link = state?.link ?? null;
+    reopening = true;
+    notice = `${REOPENED} `;
+    noticeEnds = null;
+    forget();
+    status.textContent = REOPENED;
+    if (link === null) {
+      begin();
+    } else {
+      lab.send({ kind: 'open', link });
+    }
+  };
+
   lab.onMessage((message) => {
+    if (reopening && message.kind !== 'started') return;
+    reopening = false;
     switch (message.kind) {
       case 'started':
         run = seedText(message.description.seed);
@@ -571,13 +596,15 @@ if (
         break;
       case 'trace-batch': {
         // A batch may repeat entries the page holds: only what is past its end is new.
-        const held = model.events();
-        if (message.first <= held && message.first + message.events.length > held) {
-          const added = message.events.slice(held - message.first);
+        const place = placeBatch(model.events(), message.first, message.events.length);
+        if (place.kind === 'new') {
+          const added = message.events.slice(place.skip);
           model.add(added);
           trace.push(...added);
           changed = true;
           stripChanged = true;
+        } else if (place.kind === 'gap') {
+          reopen();
         }
         break;
       }

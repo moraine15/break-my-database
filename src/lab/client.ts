@@ -79,6 +79,23 @@ export function judge(
   return { call: 'wait', since: watch.since };
 }
 
+/**
+ * Where a `trace-batch` goes in the trace a page holds (`held` entries): what is past the page's
+ * end is new, from `skip` on; a batch the page holds whole adds nothing. A batch never starts past
+ * the page's end (protocol.ts); one that does means entries between were lost, and the page must
+ * not draw on with a hole in its trace.
+ */
+export function placeBatch(
+  held: number,
+  first: number,
+  count: number,
+): { readonly kind: 'new'; readonly skip: number } | { readonly kind: 'held' | 'gap' } {
+  if (first > held) {
+    return { kind: 'gap' };
+  }
+  return first + count > held ? { kind: 'new', skip: held - first } : { kind: 'held' };
+}
+
 // Trusted Types are not in the compiler's DOM types yet: the little of them this file uses.
 interface TrustedTypes {
   createPolicy(
