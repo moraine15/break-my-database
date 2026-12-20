@@ -7,7 +7,7 @@ import workerUrl from './worker.ts?worker&url';
 
 // The Lab page's script. It starts the worker with a fresh run, or the run in the address after
 // "#r=", and once the worker answers, the still sentence under the finding gives way to the live
-// state in one line.
+// state in one line. If no worker will start, the still sentence stays.
 
 const RESTARTED = 'The simulation stopped answering and was restarted.';
 
@@ -37,23 +37,35 @@ function line(run: string, state: Extract<FromWorker, { kind: 'state' }>): strin
 
 const status = document.getElementById('lab-status');
 if (status !== null) {
+  const still = status.textContent;
   const lab = startLab(workerUrl);
   let run = '';
   let notice = '';
+
+  /** What the page asks for at its start, and again after a restart: the run in the address, or a fresh one. */
+  const begin = (): void => {
+    const link = location.hash.startsWith('#r=') ? location.hash.slice('#r='.length) : null;
+    lab.send(link === null ? { kind: 'start', description: fresh() } : { kind: 'open', link });
+  };
 
   lab.onMessage((message) => {
     if (message.kind === 'started') {
       run = seedText(message.description.seed);
     } else if (message.kind === 'state' && run !== '') {
+      // The restart is said on the first line of the run that replaced it, and then not again.
       status.textContent = `${notice}${line(run, message)}`;
+      notice = '';
     }
   });
   lab.onRestart(() => {
     notice = `${RESTARTED} `;
     run = '';
-    lab.send({ kind: 'start', description: fresh() });
+    begin();
+  });
+  // No worker would start: the page is the still page again, with its own sentence.
+  lab.onGaveUp(() => {
+    status.textContent = still;
   });
 
-  const link = location.hash.startsWith('#r=') ? location.hash.slice('#r='.length) : null;
-  lab.send(link === null ? { kind: 'start', description: fresh() } : { kind: 'open', link });
+  begin();
 }
