@@ -9,11 +9,15 @@ import type { InvariantName } from '../engine/check/invariants.ts';
 import { micros } from '../engine/kernel/units.ts';
 import { eventText, invariantWords, seconds, seedText } from '../engine/record/print.ts';
 import { SERVERS } from '../engine/run.ts';
+import { SPEED_CHOICES } from '../lab/controls.ts';
 import Base from '../layouts/Base.astro';
 import '../styles/lab.css';
 
 // The Lab, still: the frame of the instrument filled with the one recorded run, as it stands
-// where the recording stops. Every figure and line on it comes from that run.
+// where the recording stops. Every figure and line on it comes from that run. With script, once the
+// worker has answered and the live picture is drawn, the page's script fills the same frame with the
+// live run (lab.ts): the heading, the verdict, the panels; the controls, in the page with `hidden`,
+// are shown then, and hidden again if no worker will run.
 
 const run = recordedRun();
 const { stoppedAt, cluster } = run;
@@ -94,9 +98,17 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
     <header class="lab-head">
       <div class="lab-title-row">
         <h1 class="lab-title">
-          Run <span class="lab-seed">{seed}</span>
+          Run{' '}
+          <span class="lab-seed" id="lab-seed">
+            {seed}
+          </span>
         </h1>
-        <p class:list={['lab-verdict', { 'is-broken': anyBroken }]}>{verdict}</p>
+        <p class:list={['lab-verdict', { 'is-broken': anyBroken }]} id="lab-verdict">
+          {verdict}
+        </p>
+        <button type="button" class="button lab-cut" id="lab-cut" hidden>
+          Cut off the leader
+        </button>
       </div>
       <div class="lab-lines">
         <div class="lab-said">
@@ -108,7 +120,7 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
             built.
           </p>
         </div>
-        <p class="lab-meta">
+        <p class="lab-meta" id="lab-meta">
           Stopped at <span class="num">{seconds(stoppedAt)}&nbsp;s</span>, after
           <span class="num">{run.events.toLocaleString('en')}</span> events.
         </p>
@@ -161,6 +173,37 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
             class="lab-still"
           />
         </figure>
+        <div class="lab-transport" id="lab-transport" hidden>
+          <div class="lab-buttons">
+            <button type="button" class="lab-control" id="lab-back">
+              Back
+            </button>
+            <button type="button" class="lab-control lab-play" id="lab-play" aria-pressed="false">
+              Play
+            </button>
+            <button type="button" class="lab-control" id="lab-step">
+              Step
+            </button>
+            <label class="lab-speed">
+              <span>Speed</span>
+              <select class="lab-control" id="lab-speed">
+                {SPEED_CHOICES.map((choice) => (
+                  <option value={choice.speed} selected={choice.speed === 'twentieth'}>
+                    {choice.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div class="lab-time">
+            <label for="lab-time">Time</label>
+            <input type="range" id="lab-time" min="0" max="0" step="1" value="0" />
+            <span class="num" id="lab-time-said" aria-hidden="true">
+              0.00 s
+            </span>
+          </div>
+          <p class="lab-note" id="lab-note"></p>
+        </div>
       </LabPanel>
 
       <LabPanel id="cluster" title="Cluster now" area="cluster">
@@ -177,7 +220,7 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
               </th>
             </tr>
           </thead>
-          <tbody>
+          <tbody id="lab-cluster-rows">
             {cluster.map((server) => (
               <tr class:list={{ 'is-leader': server.state === 'leader' }}>
                 <th scope="row">{name(server.node)}</th>
@@ -191,7 +234,7 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
       </LabPanel>
 
       <LabPanel id="faults" title="Faults" area="faults">
-        <ul class="lab-list" role="list" aria-labelledby="faults">
+        <ul class="lab-list" role="list" aria-labelledby="faults" id="lab-faults-list">
           {faults.map((fault) => (
             <li>
               <span>{fault.text}</span>
@@ -202,7 +245,7 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
       </LabPanel>
 
       <LabPanel id="verdict" title="Verdict" area="verdict">
-        <ul class="lab-list" role="list" aria-labelledby="verdict">
+        <ul class="lab-list" role="list" aria-labelledby="verdict" id="lab-verdict-list">
           {rules.map((rule) => (
             <li class:list={{ 'is-broken': rule.broken }}>
               <span>{rule.name}</span>
@@ -224,7 +267,7 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
       </LabPanel>
 
       <LabPanel id="events" title="Events" area="events">
-        <p class="panel-note" slot="head">
+        <p class="panel-note" slot="head" id="lab-events-note">
           The last {events.length} before the recording stops
         </p>
         <table class="lab-table lab-events" aria-labelledby="events">
@@ -236,7 +279,7 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
               <th scope="col">What happened</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody id="lab-events-rows">
             {events.map((event) => (
               <tr>
                 <td class="num">{event.at}</td>
@@ -248,9 +291,12 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
       </LabPanel>
 
       <LabPanel id="bug" title="Planted bug" area="bug">
-        <p>None is switched on; the eight planted bugs come to the Lab in a later version.</p>
+        <p id="lab-bug-said">
+          None is switched on; the eight planted bugs come to the Lab in a later version.
+        </p>
       </LabPanel>
     </div>
+    <p class="visually-hidden" id="lab-announce" role="status" aria-live="polite"></p>
   </div>
   <script src="../lab/lab.ts"></script>
 </Base>

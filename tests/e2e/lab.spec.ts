@@ -1,5 +1,6 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 // The Lab's own script under the real content policy: the page starts the worker through the one
 // named policy, a fresh run plays, its trace is drawn on a canvas as it comes, and the status line
@@ -114,7 +115,105 @@ test('without script the Lab is the still page', async ({ browser }) => {
   await expect(page.locator('#lab-status')).toHaveText(
     'This screen shows a recorded run, held still; the controls to break it live are being built.',
   );
-  await expect(page.locator('button')).toHaveCount(0);
+  // The controls are in the page, hidden: none is shown, and none can be reached.
+  await expect(page.locator('button:visible, select:visible, input:visible')).toHaveCount(0);
   await expect(page.locator('canvas')).toHaveCount(0);
+  await expect(page.locator('#lab-seed')).toHaveText('9C41-07E2');
   await context.close();
 });
+
+// The controls, by keyboard alone: no pointer in these tests, controls are reached with Tab, and
+// the page's own keys work when focus is in no control.
+
+/** The run's event count on the status line. */
+async function shownEvents(page: Page): Promise<number> {
+  const said = (await page.locator('#lab-status').textContent()) ?? '';
+  const events = /([\d,]+) events?\.$/.exec(said)?.[1];
+  return events === undefined ? Number.NaN : Number(events.replaceAll(',', ''));
+}
+
+/** Presses Tab until `target` has the focus. */
+async function tabTo(page: Page, target: Locator): Promise<void> {
+  for (let presses = 0; presses < 40; presses += 1) {
+    if (await target.evaluate((element) => element === document.activeElement)) return;
+    await page.keyboard.press('Tab');
+  }
+  throw new Error('the control was not reached with Tab');
+}
+
+/** Takes the focus out of every control, as a click on the page's ground would. */
+async function leaveControls(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    (document.activeElement as HTMLElement | null)?.blur();
+  });
+}
+
+async function liveLab(page: Page, address = '/lab'): Promise<void> {
+  await page.goto(address);
+  await expect(page.locator('canvas.lab-live')).toBeVisible({ timeout: 5_000 });
+  await expect(page.locator('#lab-transport')).toBeVisible();
+}
+
+test('the controls show with the live run, and the page names that run', async ({ page }) => {
+  await liveLab(page);
+  const run = /^Run ([0-9A-F]{4}-[0-9A-F]{4}), /.exec(
+    (await page.locator('#lab-status').textContent()) ?? '',
+  )?.[1];
+  await expect(page.locator('#lab-seed')).toHaveText(run ?? 'no run');
+  await expect(page.locator('#lab-verdict')).toHaveText('No rule broken so far');
+  await expect(page.locator('#finding')).toBeHidden();
+  await expect(page.locator('#lab-meta')).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Cut off the leader' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Pause' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('slider', { name: 'Time' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Speed' })).toHaveValue('twentieth');
+});
+
+test('by keyboard: pause, step, go back, change the speed and play', async ({ page }) => {
+  await liveLab(page);
+  const status = page.locator('#lab-status');
+
+  // The space bar pauses.
+  await leaveControls(page);
+  await page.keyboard.press('Space');
+  await expect(status).toContainText('paused at');
+  await expect(page.locator('#lab-play')).toHaveText('Play');
+  await expect(page.locator('#lab-play')).toHaveAttribute('aria-pressed', 'false');
+
+  // The right arrow steps, one event a press.
+  const before = await shownEvents(page);
+  for (let press = 0; press < 3; press += 1) await page.keyboard.press('ArrowRight');
+  await expect.poll(() => shownEvents(page)).toBe(before + 3);
+  // The left arrow goes one event back.
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(() => shownEvents(page)).toBe(before + 2);
+
+  // The speed: real time, chosen in the select with its own arrow keys; the space bar plays.
+  const select = page.getByRole('combobox', { name: 'Speed' });
+  await tabTo(page, select);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expect(select).toHaveValue('real');
+  await leaveControls(page);
+  await page.keyboard.press('Space');
+  await expect(status).toContainText('playing at real time');
+});
+
+test('the live Lab passes the accessibility check with its controls shown', async ({ page }) => {
+  await liveLab(page);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+});
+
+for (const width of [390, 1440]) {
+  test(`at ${String(width)} pixels every control is a target of 24px or more, the main ones 44px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await liveLab(page);
+    for (const id of ['lab-back', 'lab-play', 'lab-step', 'lab-speed', 'lab-time', 'lab-cut']) {
+      const box = await page.locator(`#${id}`).boundingBox();
+      expect(box?.height ?? 0, id).toBeGreaterThanOrEqual(44);
+      expect(box?.width ?? 0, id).toBeGreaterThanOrEqual(44);
+    }
+  });
+}

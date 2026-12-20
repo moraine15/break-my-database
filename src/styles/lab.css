@@ -344,6 +344,131 @@ body:has(.lab) {
   color: var(--signal);
 }
 
+/* What the page's script shows only once the live run is drawn, and hides again on the still
+   page: the attribute wins over a class's own display. */
+.lab [hidden] {
+  display: none;
+}
+
+/* Said to a screen reader only: the verdict's change, once. */
+.lab .visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The one filled button, at the right end of the title row. */
+.lab-cut {
+  margin-left: auto;
+}
+
+/* The transport, under the trace: back, play, step and the speed, then the time slider across
+   the rest of the row. Every control is a 44px target, quiet: an edge of ink on the paper. */
+.lab-transport {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  margin-top: var(--space-3);
+}
+
+.lab-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.lab-control {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--ink-soft);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+button.lab-control:hover:not(:disabled) {
+  background: var(--paper-2);
+}
+
+button.lab-control:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+/* Play, while the run plays: pressed in. */
+.lab-play[aria-pressed='true'] {
+  background: var(--paper-2);
+}
+
+.lab-play {
+  min-width: 5rem;
+}
+
+.lab-control:disabled {
+  border-color: var(--paper-4);
+  color: var(--ink-soft);
+}
+
+.lab-speed {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: var(--space-2);
+  color: var(--ink-soft);
+}
+
+.lab-speed select {
+  padding-right: var(--space-2);
+}
+
+.lab-time {
+  display: flex;
+  flex: 1 1 16rem;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  color: var(--ink-soft);
+}
+
+.lab-time input {
+  flex: 1;
+  min-width: 0;
+  height: 2.75rem;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+.lab-time .num {
+  min-width: 4.5rem;
+  color: var(--ink);
+  text-align: right;
+}
+
+/* One line about what just happened to the run: a new timeline, a pause at a failure, a refusal. */
+.lab-note {
+  flex-basis: 100%;
+  max-width: none;
+  min-height: 1.5em;
+}
+
+/* What broke, under the rule it broke. */
+.lab-detail {
+  flex-basis: 100%;
+  font-weight: 400;
+}
+
+.lab-none {
+  color: var(--ink-soft);
+}
+
 /* A phone: the paper runs edge to edge, the blocks are separated by a rule and space, and the
    trace takes the whole width. */
 @media (max-width: 39.99rem) {

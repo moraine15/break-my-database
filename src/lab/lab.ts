@@ -1,14 +1,17 @@
 import type { Micros, NodeId } from '../engine/kernel/units.ts';
 import { seedText } from '../engine/record/print.ts';
 import { CALM, ENGINE_VERSION, SERVERS } from '../engine/run.ts';
-import type { ClusterView, RunDescription } from '../engine/run.ts';
+import type { ClusterView, RunDescription, Verdict } from '../engine/run.ts';
 import { geometry } from '../picture/geometry.ts';
 import type { Drawing, Form } from '../picture/geometry.ts';
 import { createPictureModel } from '../picture/model.ts';
 import { drawOn, readLook, windowFor } from './canvas.ts';
 import type { Look, View } from './canvas.ts';
 import { startLab } from './client.ts';
+import { createMoments, createSeekLater, enabled, messagesFor, pressFor } from './controls.ts';
+import type { Control, Moment, Where } from './controls.ts';
 import type { FromWorker, Speed } from './protocol.ts';
+import { verdictSaid } from './tables.ts';
 import workerUrl from './worker.ts?worker&url';
 
 // The Lab page's script. It starts the worker with a fresh run, which plays at 1/20 speed (or
@@ -18,11 +21,22 @@ import workerUrl from './worker.ts?worker&url';
 // the strip of the whole run so far, an SVG drawn again at most four times a second, and the
 // detail on a canvas, drawn again on an animation frame when something changed. If no worker will
 // start, the page is the still page again.
+//
+// Once the live picture is first drawn, the whole page is the live run's: its heading, the verdict
+// beside it, the controls (in the page with `hidden` until then). The finding and the line saying
+// where the recording stops give way to the live state. The page shows one moment of the run: the
+// newest while it follows the run, or the one the time slider points at; the worker is asked to go
+// there once the slider has rested.
 
 type State = Extract<FromWorker, { kind: 'state' }>;
 
 const RESTARTED = 'The simulation stopped answering and was restarted.';
-/** How long the restart is said at the head of the status line, in milliseconds: a playing run rewrites the line many times a second. */
+/**
+ * How long the restart is said at the head of the status line once the new run speaks, in
+ * milliseconds. A playing run rewrites the line many times a second, so a notice written once would
+ * be gone in a frame; six seconds is long enough to be read, and short enough that the line is
+ * the run's own again soon.
+ */
 const NOTICE_FOR = 6_000;
 const SVG = 'http://www.w3.org/2000/svg';
 /** The least time between two drawings of the strip, in milliseconds. */
@@ -135,9 +149,42 @@ function drawStrip(svg: SVGSVGElement, drawing: Drawing, title: string): void {
 const status = document.getElementById('lab-status');
 const figure = document.querySelector('.lab-trace');
 const caption = document.getElementById('trace-window');
-if (status !== null && figure !== null && caption !== null) {
+const seed = document.getElementById('lab-seed');
+const badge = document.getElementById('lab-verdict');
+const finding = document.getElementById('finding');
+const meta = document.getElementById('lab-meta');
+const cut = document.getElementById('lab-cut') as HTMLButtonElement | null;
+const transport = document.getElementById('lab-transport');
+const back = document.getElementById('lab-back') as HTMLButtonElement | null;
+const play = document.getElementById('lab-play') as HTMLButtonElement | null;
+const step = document.getElementById('lab-step') as HTMLButtonElement | null;
+const speed = document.getElementById('lab-speed') as HTMLSelectElement | null;
+const slider = document.getElementById('lab-time') as HTMLInputElement | null;
+const timeSaid = document.getElementById('lab-time-said');
+const note = document.getElementById('lab-note');
+if (
+  status !== null &&
+  figure !== null &&
+  caption !== null &&
+  seed !== null &&
+  badge !== null &&
+  finding !== null &&
+  meta !== null &&
+  cut !== null &&
+  transport !== null &&
+  back !== null &&
+  play !== null &&
+  step !== null &&
+  speed !== null &&
+  slider !== null &&
+  timeSaid !== null &&
+  note !== null
+) {
   const stillStatus = status.textContent;
   const stillCaption = [...caption.childNodes];
+  const stillSeed = seed.textContent;
+  const stillBadge = badge.textContent;
+  const stillBroken = badge.classList.contains('is-broken');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const wide = matchMedia('(min-width: 80rem)');
   const lab = startLab(workerUrl);
@@ -147,11 +194,20 @@ if (status !== null && figure !== null && caption !== null) {
   // When the notice leaves the line: counted from the first line of the run that replaced the old one.
   let noticeEnds: number | null = null;
   let state: State | null = null;
+  let verdict: Verdict | null = null;
   let model = createPictureModel(SERVERS);
-  // The next task lets the visitor fix the view where they want it.
   const view: View = { kind: 'following' };
+  // The moments of this timeline the page has heard of, for the slider.
+  let moments = createMoments();
+  // The moment the slider points at while the visitor holds it there, in events; null while the
+  // page follows the worker's run.
+  let shown: number | null = null;
+  // The run's past changed (`kept`): the next state says from when.
+  let changedThePast = false;
+  // The controls work: the worker has said where its run stands since it started.
+  let ready = false;
 
-  // The live pictures, made when the first trace arrives.
+  // The live pictures, made when the run first speaks.
   let live: { canvas: HTMLCanvasElement; strip: SVGSVGElement; look: Look } | null = null;
   // The largest drawing of this run in this form, so that the canvas keeps its size when a
   // client's row comes and goes.
@@ -163,25 +219,110 @@ if (status !== null && figure !== null && caption !== null) {
   let stripLater: ReturnType<typeof setTimeout> | null = null;
 
   const form = (): Form => (wide.matches ? 'wide' : 'tall');
+  const isLive = (): boolean => figure.classList.contains('is-live');
 
-  /** What the page asks for at its start, and again after a restart: the run in the address, or a fresh one. */
-  const begin = (): void => {
-    const link = location.hash.startsWith('#r=') ? location.hash.slice('#r='.length) : null;
-    if (link === null) {
-      lab.send({ kind: 'start', description: fresh() });
-      if (!reduced.matches) lab.send({ kind: 'play', speed: 'twentieth' });
-    } else {
-      lab.send({ kind: 'open', link });
+  /** The moment the page shows: the worker's, or the one the slider holds. */
+  const moment = (): Moment | null => {
+    if (state === null) return null;
+    return shown === null
+      ? { events: state.events, now: state.now, traced: state.traced }
+      : moments.at(shown);
+  };
+
+  const where = (): Where | null =>
+    state === null
+      ? null
+      : {
+          playing: state.playing,
+          speed: speed.value as Speed,
+          events: state.events,
+          shown: shown ?? state.events,
+          furthest: Math.max(moments.furthest(), state.events),
+          finished: state.ending !== null,
+        };
+
+  /** The buttons, the slider and its label, as the run and the page stand. */
+  const showControls = (): void => {
+    const here = where();
+    const at = moment();
+    const playing = state?.playing ?? false;
+    play.textContent = playing ? 'Pause' : 'Play';
+    play.setAttribute('aria-pressed', String(playing));
+    const on = here === null || !ready ? null : enabled(here);
+    back.disabled = on?.back !== true;
+    play.disabled = on?.play !== true;
+    step.disabled = on?.step !== true;
+    cut.disabled = !ready;
+    slider.disabled = !ready;
+    speed.disabled = !ready;
+    if (state?.playing === true) speed.value = state.speed;
+    if (here !== null && at !== null) {
+      slider.max = String(here.furthest);
+      if (shown === null) slider.value = String(state?.events ?? 0);
+      const time = `${hundredths(at.now)} s`;
+      timeSaid.textContent = time;
+      slider.setAttribute(
+        'aria-valuetext',
+        `${time}, after ${here.shown.toLocaleString('en')} of ${here.furthest.toLocaleString('en')} events`,
+      );
     }
+  };
+
+  const say = (words: string): void => {
+    note.textContent = words;
+  };
+
+  const seekLater = createSeekLater((events) => {
+    lab.send({ kind: 'seek', events });
+  });
+
+  /** Sends what a control asks for, at the moment the page shows. */
+  const act = (control: Control): void => {
+    const here = where();
+    if (here === null || !ready) return;
+    const messages = messagesFor(control, here);
+    if (messages.length === 0) return;
+    seekLater.drop();
+    say('');
+    for (const message of messages) {
+      // The slider shows at once where the worker is sent; the worker's answer then confirms it.
+      if (message.kind === 'seek') shown = message.events;
+      lab.send(message);
+    }
+    changed = true;
+    stripChanged = true;
+    showControls();
+    ask();
+  };
+
+  /** The verdict beside the run's name: in words, and in the red with a word when it failed. */
+  const showVerdict = (): void => {
+    if (!isLive()) return;
+    const said =
+      verdict === null ? { failed: false, badge: 'No rule broken so far' } : verdictSaid(verdict);
+    badge.textContent = said.badge;
+    badge.classList.toggle('is-broken', said.failed);
+  };
+
+  /** The page is the live run's: its heading and verdict, and the controls. */
+  const showLive = (): void => {
+    seed.textContent = run;
+    finding.hidden = true;
+    meta.hidden = true;
+    transport.hidden = false;
+    cut.hidden = false;
+    showVerdict();
+    showControls();
   };
 
   const paint = (now: number): void => {
     frame = null;
-    if (live === null || state === null) return;
-    const { from, to } = windowFor(state, view);
+    const at = moment();
+    if (live === null || state === null || at === null) return;
+    const { from, to } = windowFor({ now: at.now, speed: state.speed }, view);
     // A window that starts after the newest event shows nothing the page knows: the last
     // drawing stays.
-    if (model.events() === 0 || model.indexAt(from) >= model.events()) return;
+    if (model.events() > 0 && model.indexAt(from) >= model.events()) return;
     if (changed) {
       changed = false;
       const drawing = geometry(model.window(from, to, false), {
@@ -193,10 +334,11 @@ if (status !== null && figure !== null && caption !== null) {
         height: Math.max(room.height, drawing.height),
       };
       drawOn(live.canvas, { ...drawing, ...room }, live.look);
-      // The still pictures give way only to a drawn one. Hidden until then, the canvas had no
+      // The still page gives way only to a drawn picture. Hidden until then, the canvas had no
       // width on the page to draw for, so it is drawn once more at the width it now has.
-      if (!figure.classList.contains('is-live')) {
+      if (!isLive()) {
         figure.classList.add('is-live');
+        showLive();
         changed = true;
         ask();
       }
@@ -212,7 +354,8 @@ if (status !== null && figure !== null && caption !== null) {
       }
       stripChanged = false;
       stripAt = now;
-      const end = Math.max(state.now, to, SECOND) as Micros;
+      const furthest = moments.at(moments.furthest()).now;
+      const end = Math.max(furthest, state.now, to, SECOND) as Micros;
       const drawing = geometry(model.window(0 as Micros, end, false), {
         form: 'strip',
         length: form() === 'wide' ? 780 : 300,
@@ -274,8 +417,10 @@ if (status !== null && figure !== null && caption !== null) {
   const goStill = (): void => {
     if (frame !== null) cancelAnimationFrame(frame);
     if (stripLater !== null) clearTimeout(stripLater);
+    seekLater.drop();
     frame = null;
     stripLater = null;
+    ready = false;
     live?.canvas.remove();
     live?.strip.remove();
     figure.querySelector('.lab-sample')?.remove();
@@ -283,19 +428,44 @@ if (status !== null && figure !== null && caption !== null) {
     figure.classList.remove('is-live');
     caption.replaceChildren(...stillCaption);
     status.textContent = stillStatus;
+    seed.textContent = stillSeed;
+    badge.textContent = stillBadge;
+    badge.classList.toggle('is-broken', stillBroken);
+    finding.hidden = false;
+    meta.hidden = false;
+    transport.hidden = true;
+    cut.hidden = true;
+    say('');
   };
 
   /** Forgets the run the page holds: a new one begins, and fills the cleared pictures again. */
   const forget = (): void => {
     model = createPictureModel(SERVERS);
+    moments = createMoments();
     state = null;
+    verdict = null;
+    shown = null;
+    changedThePast = false;
+    ready = false;
+    seekLater.drop();
     room = { width: 0, height: 0 };
     changed = false;
     stripChanged = false;
     if (live !== null) {
       live.canvas.getContext('2d')?.clearRect(0, 0, live.canvas.width, live.canvas.height);
       live.strip.replaceChildren();
-      live.canvas.setAttribute('aria-label', `The trace of run ${run} as it runs`);
+    }
+    showControls();
+  };
+
+  /** What the page asks for at its start, and again after a restart: the run in the address, or a fresh one. */
+  const begin = (): void => {
+    const link = location.hash.startsWith('#r=') ? location.hash.slice('#r='.length) : null;
+    if (link === null) {
+      lab.send({ kind: 'start', description: fresh() });
+      if (!reduced.matches) lab.send({ kind: 'play', speed: 'twentieth' });
+    } else {
+      lab.send({ kind: 'open', link });
     }
   };
 
@@ -304,27 +474,49 @@ if (status !== null && figure !== null && caption !== null) {
       case 'started':
         run = seedText(message.description.seed);
         forget();
+        say('');
+        live?.canvas.setAttribute('aria-label', `The trace of run ${run} as it runs`);
+        if (isLive()) seed.textContent = run;
+        showVerdict();
         break;
       case 'trace-batch': {
         // A batch may repeat entries the page holds: only what is past its end is new.
         const held = model.events();
         if (message.first <= held && message.first + message.events.length > held) {
-          model.add(message.events.slice(held - message.first));
+          const added = message.events.slice(held - message.first);
+          model.add(added);
           changed = true;
           stripChanged = true;
-          goLive();
         }
         break;
       }
       case 'kept':
         model.keep(message.events);
+        changedThePast = true;
         changed = true;
         stripChanged = true;
         break;
-      case 'state':
+      case 'state': {
+        if (changedThePast) {
+          // The later part of the run was dropped: the slider reaches no further than here.
+          changedThePast = false;
+          moments.forgetAfter(message.events);
+          say(`The run continues from ${hundredths(message.now)} s on a new timeline.`);
+        }
+        moments.remember({ events: message.events, now: message.now, traced: message.traced });
+        if (message.pausedBy === 'failure' && state?.pausedBy !== 'failure') {
+          say('Paused: the run has just failed.');
+        }
         state = message;
+        // The worker is where the slider was let go: the page follows the run again.
+        if (shown === message.events && !seekLater.pending()) shown = null;
+        ready = true;
         changed = true;
+        stripChanged = true;
+        goLive();
+        showControls();
         break;
+      }
       case 'cluster':
         // A state comes just before its cluster: the line is written when both are in.
         if (state !== null && run !== '') {
@@ -341,20 +533,74 @@ if (status !== null && figure !== null && caption !== null) {
           status.textContent = `${notice}${line(run, state, message.cluster, reduced.matches)}`;
         }
         break;
+      case 'verdict':
+        verdict = message.verdict;
+        showVerdict();
+        break;
+      case 'refused':
+        if (message.what === 'seek') shown = null;
+        say(`${message.reason.charAt(0).toUpperCase()}${message.reason.slice(1)}.`);
+        showControls();
+        break;
       default:
         break;
     }
     ask();
   });
   lab.onRestart(() => {
+    // The old run is gone: the notice stands alone on the line, the controls wait for the new
+    // run's first state, and the canvas is named again when the new run starts.
     notice = `${RESTARTED} `;
     noticeEnds = null;
     run = '';
     forget();
+    say('');
+    status.textContent = RESTARTED;
     begin();
   });
   // No worker would start: the page is the still page again, with its own pictures and sentence.
   lab.onGaveUp(goStill);
+
+  play.addEventListener('click', () => {
+    act('play');
+  });
+  step.addEventListener('click', () => {
+    act('step');
+  });
+  back.addEventListener('click', () => {
+    act('back');
+  });
+  cut.addEventListener('click', () => {
+    act('cut');
+  });
+  speed.addEventListener('change', () => {
+    act('speed');
+  });
+  slider.addEventListener('input', () => {
+    if (!ready || state === null) return;
+    // The visitor takes the slider: a playing run stops where it is, and the picture goes at once
+    // where the slider points; the worker follows once the slider rests.
+    if (state.playing) lab.send({ kind: 'pause' });
+    shown = Number(slider.value);
+    say('');
+    seekLater.moved(shown);
+    changed = true;
+    stripChanged = true;
+    showControls();
+    ask();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (!isLive() || event.defaultPrevented) return;
+    const focused = document.activeElement ?? document.body;
+    const action = pressFor(event, {
+      tagName: focused.tagName,
+      type: focused instanceof HTMLInputElement ? focused.type : '',
+      isContentEditable: focused instanceof HTMLElement && focused.isContentEditable,
+    });
+    if (action === null) return;
+    event.preventDefault();
+    act(action);
+  });
 
   document.addEventListener('visibilitychange', ask);
   wide.addEventListener('change', shape);
