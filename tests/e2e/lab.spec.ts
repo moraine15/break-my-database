@@ -254,13 +254,14 @@ test('by keyboard: pause, step, speed, cut off the leader, go back and change th
   await expect(status).toContainText('paused at');
   const slider = page.getByRole('slider', { name: 'Time' });
   await tabTo(page, slider);
-  // The time the slider points at, as its label says it.
-  const sliderTime = async () =>
-    Number(/^(\d+\.\d\d) s/.exec((await slider.getAttribute('aria-valuetext')) ?? '')?.[1]);
-  for (let press = 0; press < 20 && (await sliderTime()) >= cutAt; press += 1) {
+  // Page by page, each time waiting for the worker to be where the slider rests, until the run's
+  // time (to the hundredth that has passed) is a hundredth or more before the cut.
+  for (let press = 0; press < 20 && (await shownTime(page)) > cutAt - 0.01; press += 1) {
     await page.keyboard.press('PageDown');
+    const value = Number(await slider.inputValue());
+    await expect.poll(() => shownEvents(page)).toBe(value);
   }
-  expect(await sliderTime()).toBeLessThan(cutAt);
+  expect(await shownTime(page)).toBeLessThanOrEqual(cutAt - 0.01);
   await expect.poll(() => tableLeader(page)).toBe(oldLeader);
   await expect(faults).toHaveText(['None so far']);
 
