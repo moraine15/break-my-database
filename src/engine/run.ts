@@ -88,6 +88,11 @@ export interface RunDescription {
   readonly interventions: readonly Intervention[];
 }
 
+export interface RunOptions {
+  /** False: nothing is recorded for the trace, and `trace()` stays empty. Faster. */
+  readonly trace: boolean;
+}
+
 export type DescriptionProblem =
   | InterventionsProblem
   | 'a seed is two unsigned 32-bit numbers'
@@ -264,7 +269,7 @@ function copied(fault: Fault): Fault {
 }
 
 /** Asserts that `checkDescription` accepts the description: check one from outside first. */
-export function createRun(description: RunDescription): Run {
+export function createRun(description: RunDescription, options: RunOptions = { trace: true }): Run {
   const checked = checkDescription(description);
   assert(checked.ok, 'a run is made from a description that was checked');
   const { plantedBug, seed } = description;
@@ -273,6 +278,7 @@ export function createRun(description: RunDescription): Run {
     messages: description.chaos.messages,
     schedule: description.chaos.schedule,
   };
+  const tracing = options.trace;
   const schedule = chaos.schedule ? chaosSchedule(seed, SERVERS, micros(MAX_RUN_MICROS)) : [];
   const outsideMost = outsideLimit(chaos);
   // At most MAX_INTERVENTIONS turns.
@@ -341,8 +347,13 @@ export function createRun(description: RunDescription): Run {
 
   function check(node: NodeId, positions: readonly Index[]): void {
     const at = sim.now();
+    // The invariants keep their own list of what broke, for the verdict.
+    const broken = invariants.check(at, node, view, positions);
+    if (!tracing) {
+      return;
+    }
     // One violation per rule at most: five turns.
-    for (const { invariant, detail } of invariants.check(at, node, view, positions)) {
+    for (const { invariant, detail } of broken) {
       trace.add({ kind: 'violation', at, invariant, detail });
     }
   }
@@ -351,6 +362,9 @@ export function createRun(description: RunDescription): Run {
     const id = nextPacket;
     nextPacket += 1;
     const sent = sim.send(from, to, { id, message });
+    if (!tracing) {
+      return;
+    }
     const at = sim.now();
     if (sent.kind === 'sent') {
       trace.add({ kind: 'sent', at, id, from, to, message, arrivals: sent.arrivals });
@@ -408,7 +422,7 @@ export function createRun(description: RunDescription): Run {
   function settle(node: NodeId, before: Server | null, stepped: Stepped): void {
     const { server } = stepped;
     servers[node] = server;
-    if (before?.role !== server.role || before.term !== server.term) {
+    if (tracing && (before?.role !== server.role || before.term !== server.term)) {
       trace.add({ kind: 'role', at: sim.now(), node, role: server.role, term: server.term });
     }
     carryOut(node, stepped.effects);
@@ -446,17 +460,21 @@ export function createRun(description: RunDescription): Run {
         }
         case 'invoked':
           history.invoked(at, node, effect.number, effect.op);
-          trace.add({ kind: 'invoked', at, client: node, number: effect.number, op: effect.op });
+          if (tracing) {
+            trace.add({ kind: 'invoked', at, client: node, number: effect.number, op: effect.op });
+          }
           break;
         case 'completed':
           history.completed(at, node, effect.number, effect.result);
-          trace.add({
-            kind: 'completed',
-            at,
-            client: node,
-            number: effect.number,
-            result: effect.result,
-          });
+          if (tracing) {
+            trace.add({
+              kind: 'completed',
+              at,
+              client: node,
+              number: effect.number,
+              result: effect.result,
+            });
+          }
           break;
         default:
           unreachable(effect);
@@ -490,14 +508,18 @@ export function createRun(description: RunDescription): Run {
     switch (occurrence.kind) {
       case 'delivered': {
         const { at, from, to, message: packet } = occurrence;
-        trace.add({ kind: 'delivered', at, id: packet.id, from, to, message: packet.message });
+        if (tracing) {
+          trace.add({ kind: 'delivered', at, id: packet.id, from, to, message: packet.message });
+        }
         deliver(from, to, packet.message);
         return true;
       }
       case 'lost': {
-        const { at, from, to, message: packet, why, held } = occurrence;
-        const { id, message } = packet;
-        trace.add({ kind: 'lost', at, id, from, to, message, why, held });
+        if (tracing) {
+          const { at, from, to, message: packet, why, held } = occurrence;
+          const { id, message } = packet;
+          trace.add({ kind: 'lost', at, id, from, to, message, why, held });
+        }
         return true;
       }
       case 'timer': {
@@ -516,7 +538,9 @@ export function createRun(description: RunDescription): Run {
       }
       case 'fault': {
         const { at, fault, applied } = occurrence;
-        trace.add({ kind: 'fault', at, fault, applied });
+        if (tracing) {
+          trace.add({ kind: 'fault', at, fault, applied });
+        }
         if (applied && fault.kind === 'crash') {
           servers[fault.node] = null;
           check(fault.node, NO_POSITIONS);

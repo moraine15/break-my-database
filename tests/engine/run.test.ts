@@ -245,6 +245,20 @@ describe('a run of the database', { timeout: 60_000 }, () => {
     }
   });
 
+  it('runs without a trace to the same end as with one', () => {
+    const traced = createRun(calm(1));
+    toEnd(traced);
+    const untraced = createRun(calm(1), { trace: false });
+    toEnd(untraced);
+    expect(untraced.fingerprint()).toBe(traced.fingerprint());
+    expect(untraced.events()).toBe(traced.events());
+    expect(untraced.operations()).toEqual(traced.operations());
+    expect(untraced.verdict()).toEqual(traced.verdict());
+    expect(untraced.description()).toEqual(traced.description());
+    expect(traced.trace().length).toBeGreaterThan(0);
+    expect(untraced.trace()).toEqual([]);
+  });
+
   it('disturbs messages without a schedule of faults', () => {
     const calmRun = createRun(calm(1));
     toEnd(calmRun);
