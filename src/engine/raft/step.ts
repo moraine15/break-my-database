@@ -69,7 +69,15 @@ export function step(server: Server, input: Input): Stepped {
   // Planted bug "forget-the-vote" breaks 5.2 and Figure 2: it saves the term and not the vote.
   const votedFor = server.bug === 'forget-the-vote' ? null : next.votedFor;
   const saved: Saved = { term: next.term, votedFor, log: next.log };
-  return { server: next, effects: [{ kind: 'save', saved, safe: true }, ...effects] };
+  // Planted bug "answer-before-saving" breaks Figure 2: a follower's new entries are written but
+  // not made safe before it answers. They become safe with its next save of a term or a vote.
+  const safe =
+    server.bug !== 'answer-before-saving' ||
+    input.kind !== 'message' ||
+    input.message.kind !== 'append-entries' ||
+    next.term !== server.term ||
+    next.votedFor !== server.votedFor;
+  return { server: next, effects: [{ kind: 'save', saved, safe }, ...effects] };
 }
 
 function handle(server: Server, input: Input, effects: Effect[]): Server {
