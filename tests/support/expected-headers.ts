@@ -17,7 +17,7 @@ export const EXPECTED_CSP: Readonly<Record<string, string>> = {
   'frame-ancestors': "'none'",
   'upgrade-insecure-requests': '',
   'require-trusted-types-for': "'script'",
-  'trusted-types': "'none'",
+  'trusted-types': 'lab-worker',
 };
 
 export const EXPECTED_HEADERS: Readonly<Record<string, string>> = {

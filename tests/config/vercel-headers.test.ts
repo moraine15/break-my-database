@@ -32,6 +32,13 @@ describe('vercel.json', () => {
     expect(parseCsp(headersFor('/(.*)')['content-security-policy'] ?? '')).toEqual(EXPECTED_CSP);
   });
 
+  // The Lab's worker is made through one named policy; every other script address stays refused.
+  it('allows the one lab-worker policy and still requires it for every script', () => {
+    const policy = parseCsp(headersFor('/(.*)')['content-security-policy'] ?? '');
+    expect(policy['trusted-types']).toBe('lab-worker');
+    expect(policy['require-trusted-types-for']).toBe("'script'");
+  });
+
   // A further rule could quietly replace a header for some addresses, so a
   // new one has to be named here first.
   it('has one rule for every address, one for fingerprinted files, and no other', () => {
