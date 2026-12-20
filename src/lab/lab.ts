@@ -1122,6 +1122,10 @@ if (
     forget();
     say('');
     lab.send({ kind: 'open', link });
+    // The page has forgotten the old run already: whatever is still on its way from it (a batch, a
+    // state) is ignored until the link's run starts, as for a damaged link.
+    reopening = true;
+    keepKnown = false;
   });
   document.addEventListener('visibilitychange', ask);
   wide.addEventListener('change', shape);

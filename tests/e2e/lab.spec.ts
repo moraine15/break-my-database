@@ -1199,3 +1199,64 @@ test('after running to a failure: focus goes to Play, and a new run starts at 1/
   await expect(page.locator('#lab-seed')).not.toHaveText('0000-000E');
   await expect(speed).toHaveValue('twentieth');
 });
+
+test('a link put into the address while the old run plays at full speed opens once, with nothing of the old run', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  // Every `open` the page asks the worker for, and every line the status line says.
+  await page.addInitScript(() => {
+    const seen = { opens: 0, said: [] as string[], watching: false };
+    (window as unknown as { __seen2: typeof seen }).__seen2 = seen;
+    const real = Reflect.get(Worker.prototype, 'postMessage') as (...args: unknown[]) => void;
+    Reflect.set(Worker.prototype, 'postMessage', function (this: Worker, ...args: unknown[]) {
+      if ((args[0] as { kind?: string } | null)?.kind === 'open') seen.opens += 1;
+      real.apply(this, args);
+    });
+    addEventListener('DOMContentLoaded', () => {
+      const line = document.getElementById('lab-status');
+      if (line === null) return;
+      new MutationObserver(() => {
+        if (seen.watching) seen.said.push(line.textContent);
+      }).observe(line, { childList: true, characterData: true, subtree: true });
+    });
+  });
+  await liveLab(page);
+  await page.getByRole('combobox', { name: 'Speed' }).selectOption('full');
+  await expect(page.locator('#lab-status')).toContainText('as fast as it goes');
+  const description: RunDescription = {
+    ...CALM_RUN,
+    seed: { high: 0, low: 0x0000_a11e },
+    interventions: [
+      { at: 100_000 as never, fault: { kind: 'crash', node: 1 as never } },
+      { at: 200_000 as never, fault: { kind: 'restart', node: 1 as never } },
+    ],
+  };
+  const link = linkTo(description, 3_000);
+  await page.evaluate((text) => {
+    (window as unknown as { __seen2: { watching: boolean } }).__seen2.watching = true;
+    location.hash = `#r=${text}`;
+  }, link);
+  await expect(page.locator('#lab-seed')).toHaveText('0000-A11E', { timeout: 15_000 });
+  await expect(page.locator('#lab-status')).toHaveText(
+    /^Run 0000-A11E, paused at .*, 3,000 events\./,
+  );
+  await expect(page.locator('#lab-faults-list li span:first-child')).toHaveText([
+    'crash n2',
+    'restart n2',
+  ]);
+  // Settled: nothing more comes.
+  await page.waitForTimeout(1_000);
+  await expect(page.locator('#lab-status')).toHaveText(
+    /^Run 0000-A11E, paused at .*, 3,000 events\./,
+  );
+  const seen = await page.evaluate(
+    () => (window as unknown as { __seen2: { opens: number; said: string[] } }).__seen2,
+  );
+  expect(seen.opens).toBe(1);
+  expect(seen.said.filter((line) => line.includes('Part of the trace was lost'))).toEqual([]);
+  // After the hash was set, no line names any run but the link's.
+  expect(
+    seen.said.filter((line) => line.startsWith('Run ') && !line.startsWith('Run 0000-A11E')),
+  ).toEqual([]);
+});
