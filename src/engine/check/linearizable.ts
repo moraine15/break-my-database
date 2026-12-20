@@ -98,8 +98,8 @@ interface Visited {
 
 const HEAD = 0;
 
-/** Reads a table of the search; an index outside it is a mistake in this file. */
-function cell(table: Int32Array | Uint32Array, at: number): number {
+/** Reads a table or list of the search; an index outside it is a mistake in this file. */
+function cell(table: Int32Array | Uint32Array | readonly number[], at: number): number {
   const value = table[at];
   assert(value !== undefined, 'the search reads inside its tables');
   return value;
@@ -384,7 +384,9 @@ function searchKey(keyed: KeyHistory, budget: number): KeyAnswer {
         place(number);
         const low =
           cell(next, HEAD) === tail ? operations.length : cell(operationOf, cell(next, HEAD));
-        const high = Math.max(highest[highest.length - 1] ?? 0, number);
+        // Before the first placement nothing is placed, so this one is the highest.
+        const high =
+          stack.length === 0 ? number : Math.max(cell(highest, highest.length - 1), number);
         const value = applied.store[key];
         const hash = (setHash ^ valueHash(value)) >>> 0;
         if (remember(memory, hash, bits, low >>> 5, high >>> 5, value)) {
@@ -401,7 +403,7 @@ function searchKey(keyed: KeyHistory, budget: number): KeyAnswer {
           if (stack.length > longest.length) {
             longest.length = shared;
             for (let at = shared; at < stack.length; at += 1) {
-              longest.push(stack[at] ?? 0);
+              longest.push(cell(stack, at));
             }
             shared = stack.length;
             longestValue = value;
@@ -423,7 +425,7 @@ function searchKey(keyed: KeyHistory, budget: number): KeyAnswer {
           steps,
           blocked: {
             key,
-            order: longest.map((placed) => keyed.positions[placed] ?? 0),
+            order: longest.map((placed) => cell(keyed.positions, placed)),
             value: longestValue,
             stuck: stuckAfter(keyed, longest),
           },
