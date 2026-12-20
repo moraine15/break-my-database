@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { MAX_RUN_MICROS } from '../../src/engine/kernel/sim.ts';
 import { micros } from '../../src/engine/kernel/units.ts';
 import { CALM, CHAOS, createRun, ENGINE_VERSION } from '../../src/engine/run.ts';
+import { failureOf } from '../../src/engine/search/hunt.ts';
+import { KNOWN_RUNS } from '../../src/engine/search/known.ts';
 
 // Runs the tool the way a person does: plain Node, no test runner in between. A whole run prints
 // far more than the default megabyte a spawned process may write.
@@ -76,6 +78,31 @@ describe('the trace command', { timeout: 60_000 }, () => {
     expect(stdout.trimEnd().split('\n').at(-1)).toBe(explanation?.sentence);
   });
 
+  it('runs the known run of a planted bug, faults and broken rule included', () => {
+    const { description } = KNOWN_RUNS['count-old-terms'];
+    const run = createRun(description);
+    run.runUntil(micros(MAX_RUN_MICROS));
+    const [violation] = run.verdict().violations;
+    const { status, stdout, stderr } = trace('--known', 'count-old-terms');
+    expect(stderr).toBe('');
+    expect(status).toBe(0);
+    const print = run.fingerprint().toString(16).padStart(8, '0');
+    expect(endLine(stdout)).toMatch(new RegExp(`, fingerprint ${print}$`));
+    expect(stdout).toContain('  2.001653  fault: isolate n2\n');
+    expect(violation?.invariant).toBe('leader-completeness');
+    expect(stdout).toContain(`  VIOLATION leader completeness: ${violation?.detail ?? ''}\n`);
+  });
+
+  it('ends the known run of a bug only the checker sees with its sentence', () => {
+    const failure = failureOf(KNOWN_RUNS['trust-the-clock'].description);
+    if (failure?.kind !== 'not-linearizable') {
+      throw new Error('the known run of "trust-the-clock" is linearizable');
+    }
+    const { status, stdout } = trace('--known', 'trust-the-clock');
+    expect(status).toBe(0);
+    expect(stdout.trimEnd().split('\n').at(-1)).toBe(failure.sentence);
+  });
+
   it.each([
     { args: [] },
     { args: ['--seed'] },
@@ -90,12 +117,19 @@ describe('the trace command', { timeout: 60_000 }, () => {
     { args: ['--seed', '1', '--bug', 'no-such-bug'] },
     { args: ['--seed', '1', '--bug'] },
     { args: ['--seed', '1', '--bug', 'apply-twice', '--bug', 'apply-twice'] },
+    { args: ['--known'] },
+    { args: ['--known', 'nothing-like-it'] },
+    { args: ['--known', 'apply-twice', '--known', 'apply-twice'] },
+    { args: ['--known', 'apply-twice', '--seed', '1'] },
+    { args: ['--known', 'apply-twice', '--calm'] },
+    { args: ['--known', 'apply-twice', '--bug', 'apply-twice'] },
+    { args: ['--known', 'apply-twice', '--until', '0'] },
   ])('answers $args with one line of usage and exit code 2', ({ args }) => {
     const { status, stdout, stderr } = trace(...args);
     expect(status).toBe(2);
     expect(stdout).toBe('');
     expect(stderr).toBe(
-      'usage: node tools/trace.ts --seed <0 to 4294967295, or 0000-0000 to FFFF-FFFF> [--calm] [--until <1 to 120>] [--bug <name>]\n',
+      'usage: node tools/trace.ts --seed <0 to 4294967295, or 0000-0000 to FFFF-FFFF> [--calm] [--until <1 to 120>] [--bug <name>], or --known <name> [--until <1 to 120>]\n',
     );
   });
 });

@@ -1,30 +1,36 @@
 // Prints one run of the database as text, one line per event of its trace, then how far it got
 // and its fingerprint, and last whether one order of its operations explains every answer. Seed n
 // is the same seed the fuzz command names; `--bug <name>` makes every server make that planted mistake.
+// `--known <name>` runs the one run known to show that planted bug (src/engine/search/known.ts).
 import { parseArgs } from 'node:util';
 import { unreachable } from '../src/engine/assert.ts';
 import { micros } from '../src/engine/kernel/units.ts';
 import { seconds, traceLine } from '../src/engine/record/print.ts';
 import { CALM, CHAOS, createRun, SERVERS } from '../src/engine/run.ts';
-import type { PlantedBug, Run, Verdict } from '../src/engine/run.ts';
+import type { Run, RunDescription, Verdict } from '../src/engine/run.ts';
+import { KNOWN_RUNS } from '../src/engine/search/known.ts';
 import { ownArguments, wholeNumber } from './arguments.ts';
 import { describeSeed, fingerprintText, parseBug, parseSeed } from './seeds.ts';
 
 const USAGE =
-  'usage: node tools/trace.ts --seed <0 to 4294967295, or 0000-0000 to FFFF-FFFF> [--calm] [--until <1 to 120>] [--bug <name>]';
+  'usage: node tools/trace.ts --seed <0 to 4294967295, or 0000-0000 to FFFF-FFFF> [--calm] [--until <1 to 120>] [--bug <name>], or --known <name> [--until <1 to 120>]';
 const LAST_SECOND = 120;
 const MICROS_PER_SECOND = 1_000_000;
 
 interface Asked {
-  readonly seed: number;
-  readonly calm: boolean;
+  readonly description: RunDescription;
   readonly until: number;
-  readonly bug: PlantedBug | null;
 }
 
 /** The run the command line asks for, or undefined if it asks for anything else. */
 function runAsked(args: string[]): Asked | undefined {
-  let values: { seed?: string[]; calm?: boolean[]; until?: string[]; bug?: string[] };
+  let values: {
+    seed?: string[];
+    calm?: boolean[];
+    until?: string[];
+    bug?: string[];
+    known?: string[];
+  };
   try {
     // An unknown option, a missing value or a stray word.
     ({ values } = parseArgs({
@@ -34,6 +40,7 @@ function runAsked(args: string[]): Asked | undefined {
         calm: { type: 'boolean', multiple: true },
         until: { type: 'string', multiple: true },
         bug: { type: 'string', multiple: true },
+        known: { type: 'string', multiple: true },
       },
     }));
   } catch {
@@ -44,18 +51,32 @@ function runAsked(args: string[]): Asked | undefined {
     calm: calms = [],
     until: untils = [String(LAST_SECOND)],
     bug: bugs = [],
+    known: knowns = [],
   } = values;
-  // A seed is required, and anything said twice is not an answer.
-  if (seeds.length !== 1 || untils.length !== 1 || calms.length > 1 || bugs.length > 1) {
+  // Anything said twice is not an answer.
+  if (untils.length !== 1 || calms.length > 1 || bugs.length > 1 || knowns.length > 1) {
     return undefined;
   }
-  const calm = calms.length === 1;
-  const seed = parseSeed(seeds[0]);
   const until = wholeNumber(untils[0], 1, LAST_SECOND);
+  if (until === undefined) {
+    return undefined;
+  }
+  // A known run is its own description: it takes no seed, chaos or bug.
+  if (knowns.length === 1) {
+    const known = parseBug(knowns[0]);
+    return known === undefined || seeds.length > 0 || calms.length > 0 || bugs.length > 0
+      ? undefined
+      : { description: KNOWN_RUNS[known].description, until };
+  }
+  // Otherwise a seed is required.
+  if (seeds.length !== 1) {
+    return undefined;
+  }
+  const seed = parseSeed(seeds[0]);
   const bug = bugs.length === 0 ? null : parseBug(bugs[0]);
-  return seed === undefined || until === undefined || bug === undefined
+  return seed === undefined || bug === undefined
     ? undefined
-    : { seed, calm, until, bug };
+    : { description: describeSeed(seed, calms.length === 1 ? CALM : CHAOS, bug), until };
 }
 
 /** The checker's answer as the last line: "linearizable", or why not in one sentence. */
@@ -72,11 +93,11 @@ function linearizability({ linearizable, explanation }: Verdict): string {
   }
 }
 
-function trace({ seed, calm, until, bug }: Asked): void {
+function trace({ description, until }: Asked): void {
   let run: Run | undefined;
   let stopped: string | undefined;
   try {
-    run = createRun(describeSeed(seed, calm ? CALM : CHAOS, bug));
+    run = createRun(description);
     run.runUntil(micros(until * MICROS_PER_SECOND));
   } catch (error) {
     // The engine never catches: an impossible state stops the run, and the lines before it show how.
