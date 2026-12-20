@@ -43,6 +43,16 @@ Static pages on Vercel. No server code, no cookies, nothing loaded from another 
 
 The reasons behind the main choices are in `docs/decisions/`.
 
+## The Lab
+
+The Lab, at `/lab`, runs the database in your browser, in a web worker, and draws it as it happens. A fresh run plays by itself, slowly. You can play, pause, step, go one event back or drag a slider back in time, and choose one of five speeds. "Cut off the leader" is one button; nine forms put in the other faults: cut a link, cut a server off, split the cluster, crash, restart, pause, run a clock fast or slow, slow a link, heal everything. A chaos switch makes the network lose, double and delay messages and adds random faults. Choosing a planted bug loads a run known to fail with it, and "Run to the failure" plays it to the point where the check catches it. A run pauses by itself where the check finds a failure.
+
+"Copy link" gives the address of the run: the text after `#r=` holds its description, a count of events and a fingerprint, in at most 4,600 characters. It is after the `#`, so the browser never sends it to a server. The worker decodes it strictly and replays the run, and says so if the replay gives another fingerprint.
+
+The worker is started through one Trusted Types policy, `lab-worker`. The content policy in `vercel.json` names it, and `src/lab/client.ts` makes it; it hands out a script address only for the site's own worker file.
+
+If a run fails with no planted bug switched on, that is a real bug in the database. The Lab then links to [the issue form](.github/ISSUE_TEMPLATE/violation.yml) with the run's address filled in.
+
 ## Licence
 
 MIT. See `LICENSE`.
