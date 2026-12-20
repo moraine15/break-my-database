@@ -51,3 +51,17 @@ Only the lines that matter are shown; `...` marks where lines are left out.
 ```
 
 The fix, made before the check first ran: a new leader is asked only for the positions committed in a term below its own. With it, seed 74 runs to its end with no rule broken. The test is "lets a late leader of an older term be" in `tests/engine/check/invariants.test.ts`.
+
+## The lease of "trust the clock" forgot its promise across a restart
+
+The mistake was in the rule of a planted case, not in the correct database, and it was seen by reading, not by the simulator's random runs. It is written down because the case is meant to teach one thing only: its lease is correct while clocks agree and wrong after a clock fault.
+
+Under that lease, a follower that takes a leader's append-entries promises not to vote for another candidate for 150 ms of its own clock, and the leader answers reads from its own store until 100 ms after the newest time stamp a majority has echoed. As first written, a follower kept its promise only in memory. A follower that crashed and restarted had forgotten it and could vote at once, inside the promise its echo stood for, with every clock agreeing.
+
+That was seen by reading the rule against restarts. A scripted run of five servers in the hand-wired test cluster then showed it, every clock reading the same. n1 leads and commits c1's write of x = 21 at 1 s, so its lease runs to 1.1 s; at 1.01 s n2 and n3 crash and restart, and at 1.02 s n4 stands for term 2, wins with their votes, and takes c2's write of x = 37. At 1.05 s n1 still answers c3's read from its lease, and the checker said:
+
+```
+c3 read x = 21 at 1.051000 s, after c2's write of x = 37 had been acknowledged at 1.031000 s.
+```
+
+The fix: a server that boots, at the start and after every restart, promises nobody and ignores every request for a vote until its own clock has passed its clock at boot plus 150 ms, the longest promise it could have made. A leader's lease now holds while clocks agree, restarts included: each server of the majority that echoed its stamp either still holds the promise it made when that message reached it, or restarted since and refuses for 150 ms from its restart, which is later still, and any other leader needs a vote from one of them. With the fix, n4 is not elected inside the lease and the history is linearizable. The test is "keeps the lease correct when followers restart inside it: they wait out their promise" in `tests/engine/bugs/trust-the-clock.test.ts`.
