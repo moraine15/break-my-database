@@ -100,6 +100,9 @@ function line(run: string, state: State, cluster: ClusterView, reduced: boolean)
     : said;
 }
 
+/** Words with their first letter in capitals: "forget the vote" is "Forget the vote". */
+const capital = (words: string): string => `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+
 /** An element of an SVG, with its attributes. */
 function svgElement(tag: string, attributes: Record<string, string | number>): SVGElement {
   const element = document.createElementNS(SVG, tag);
@@ -370,7 +373,7 @@ if (
     bugSaid.textContent =
       plantedBug === null
         ? 'None is switched on in this run; choosing one comes to the Lab in a later version.'
-        : `The planted bug ${plantedBug.replaceAll('-', ' ')} is switched on in this run.`;
+        : `This run has the planted bug “${capital(plantedBug.replaceAll('-', ' '))}” switched on.`;
   };
 
   /** The page is the live run's: its heading and verdict, and the controls. */
@@ -397,10 +400,16 @@ if (
     if (model.events() > 0 && model.indexAt(from) >= model.events()) return;
     if (changed) {
       changed = false;
-      const drawing = geometry(model.window(from, to, false), {
-        form: form(),
-        length: form() === 'wide' ? 780 : 640,
-      });
+      // The picture ends at the moment shown: in the run's past, the page holds the later part
+      // too, which has not happened yet at that moment. The frame keeps the window's width.
+      const picture = model.window(from, Math.max(from, at.now) as Micros, false);
+      const drawing = geometry(
+        { ...picture, to },
+        {
+          form: form(),
+          length: form() === 'wide' ? 780 : 640,
+        },
+      );
       room = {
         width: Math.max(room.width, drawing.width),
         height: Math.max(room.height, drawing.height),
@@ -625,7 +634,7 @@ if (
         break;
       case 'refused':
         if (message.what === 'seek') shown = null;
-        say(`${message.reason.charAt(0).toUpperCase()}${message.reason.slice(1)}.`);
+        say(`${capital(message.reason)}.`);
         showControls();
         break;
       default:
