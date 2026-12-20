@@ -1,11 +1,12 @@
 import { isDeepStrictEqual } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import type { Fault } from '../../src/engine/kernel/faults.ts';
+import { MAX_EVENTS, MAX_RUN_MICROS } from '../../src/engine/kernel/sim.ts';
 import { micros, nodeId } from '../../src/engine/kernel/units.ts';
 import { decodeRunLink, encodeRunLink } from '../../src/engine/record/link.ts';
 import type { RunLink } from '../../src/engine/record/link.ts';
 import type { TraceEvent } from '../../src/engine/record/trace.ts';
-import { CALM, createRun, ENGINE_VERSION } from '../../src/engine/run.ts';
+import { CALM, CHAOS, createRun, ENGINE_VERSION } from '../../src/engine/run.ts';
 import type { RunDescription, Verdict } from '../../src/engine/run.ts';
 import { KNOWN_RUNS } from '../../src/engine/search/known.ts';
 import type { FromWorker, ToWorker } from '../../src/lab/protocol.ts';
@@ -63,6 +64,11 @@ function work(page: Page, elapsed = FRAME): readonly FromWorker[] {
     if (message.kind === 'started') {
       page.trace = [];
     } else if (message.kind === 'kept') {
+      if (message.events > page.trace.length) {
+        throw new Error(
+          `kept ${String(message.events)} of a trace of ${String(page.trace.length)}`,
+        );
+      }
       page.trace.length = message.events;
     } else if (message.kind === 'trace-batch') {
       if (message.first > page.trace.length) {
@@ -88,9 +94,9 @@ function work(page: Page, elapsed = FRAME): readonly FromWorker[] {
 }
 
 /** `work` until the session has nothing to do; everything that came out. */
-function settle(page: Page): FromWorker[] {
+function settle(page: Page, most = MOST_CALLS): FromWorker[] {
   const out: FromWorker[] = [];
-  for (let call = 0; call < MOST_CALLS; call += 1) {
+  for (let call = 0; call < most; call += 1) {
     out.push(...work(page));
     if (!page.session.busy()) {
       return out;
@@ -367,17 +373,30 @@ describe('the session that drives a run', { timeout: 60_000 }, () => {
     return { description, events: run.events(), fingerprint: run.fingerprint() };
   }
 
+  /** The index in everything that came of the first message of a kind, and of the last. */
+  function places(page: Page, kind: FromWorker['kind']): { first: number; last: number } {
+    const at = page.all.flatMap((message, place) => (message.kind === kind ? [place] : []));
+    return { first: at[0] ?? -1, last: at.at(-1) ?? -1 };
+  }
+
   it('opens a link at its moment', () => {
     const link = encodeRunLink(twoFaultLink());
     const page = open();
     take(page, { kind: 'open', link });
+    const first = work(page);
+    expect(first[0]).toEqual({
+      kind: 'started',
+      description: decoded(link).description,
+      opened: 'link',
+      reason: null,
+    });
     settle(page);
-    const opened = last(ofKind(page.all, 'started'));
-    expect(opened.opened).toBe('link');
-    expect(opened.reason).toBeNull();
+    expect(ofKind(page.all, 'replayed')).toEqual([{ kind: 'replayed', matches: true }]);
+    expect(places(page, 'replayed').last).toBeGreaterThan(places(page, 'trace-batch').last);
     expect(lastState(page).events).toBe(2_500);
     expect(lastState(page).playing).toBe(false);
     expect(lastState(page).link).toBe(link);
+    expect(places(page, 'verdict').last).toBeGreaterThan(places(page, 'replayed').last);
     expect(page.trace).toHaveLength(lastState(page).traced);
   });
 
@@ -388,10 +407,118 @@ describe('the session that drives a run', { timeout: 60_000 }, () => {
     take(page, { kind: 'open', link });
     settle(page);
     const opened: Started = last(ofKind(page.all, 'started'));
-    expect(opened.opened).toBe('link-differs');
-    expect(opened.reason).not.toBeNull();
+    expect(opened.opened).toBe('link');
+    expect(ofKind(page.all, 'replayed')).toEqual([{ kind: 'replayed', matches: false }]);
     expect(lastState(page).events).toBe(2_500);
     expect(lastState(page).link).toBe(encodeRunLink(made));
+  });
+
+  describe('a link to a whole run', () => {
+    // The chaos run of seed 1 ends at 60,000 events.
+    function wholeRun(): string {
+      const description: RunDescription = { ...calm(1), chaos: CHAOS };
+      const run = createRun(description);
+      run.runUntil(micros(MAX_RUN_MICROS));
+      expect(run.events()).toBe(MAX_EVENTS);
+      return encodeRunLink({ description, events: run.events(), fingerprint: run.fingerprint() });
+    }
+
+    it('is replayed a slice at a time, said as it goes', () => {
+      const link = wholeRun();
+      const page = open();
+      take(page, { kind: 'open', link });
+      let events = 0;
+      let pinged = 0;
+      for (let call = 0; call < MOST_CALLS && page.session.busy(); call += 1) {
+        if (call % 5 === 1) {
+          pinged += 1;
+          take(page, { kind: 'ping', id: pinged });
+        }
+        const out = work(page);
+        if (call % 5 === 1) {
+          expect(out).toContainEqual({ kind: 'pong', id: pinged });
+        }
+        // One slice's worth: each batch of the replay is followed by the state it ends at, or by
+        // `replayed` and then that state (the run's first entries come with `started`).
+        for (const [place, message] of out.entries()) {
+          const after = out[place + 1];
+          const next = after?.kind === 'replayed' ? out[place + 2] : after;
+          if (message.kind === 'trace-batch' && out[place - 1]?.kind !== 'started') {
+            expect(next?.kind === 'state' ? next.traced : -1).toBe(
+              message.first + message.events.length,
+            );
+          }
+        }
+        const state = ofKind(out, 'state').at(0);
+        if (state !== undefined) {
+          expect(state.events - events).toBeLessThanOrEqual(SLICE_EVENTS);
+          expect(state.playing).toBe(false);
+          ({ events } = state);
+        }
+      }
+      expect(pinged).toBeGreaterThan(3);
+      expect(places(page, 'started').first).toBe(0);
+      expect(places(page, 'started').first).toBeLessThan(places(page, 'trace-batch').first);
+      expect(places(page, 'replayed').first).toBeGreaterThan(places(page, 'trace-batch').last);
+      expect(ofKind(page.all, 'replayed')).toEqual([{ kind: 'replayed', matches: true }]);
+      expect(lastState(page).events).toBe(MAX_EVENTS);
+      expect(lastState(page).link).toBe(link);
+      expect(page.trace).toHaveLength(lastState(page).traced);
+    });
+
+    it('keeps what acts on the run until the replay is done, and stops on cancel', () => {
+      const link = wholeRun();
+      const page = open();
+      take(page, { kind: 'open', link });
+      work(page);
+      work(page);
+      // Waits: it plays from the link's moment once the replay is done.
+      take(page, { kind: 'play', speed: 'full' }, { kind: 'step' });
+      const out = work(page);
+      expect(ofKind(out, 'state').every((state) => !state.playing)).toBe(true);
+      settle(page);
+      const replayedAt = places(page, 'replayed').first;
+      expect(replayedAt).toBeGreaterThan(0);
+      const after = page.all.slice(replayedAt);
+      // At the link's moment the run has ended, so the play does nothing and the step neither.
+      expect(ofKind(after, 'state').every((state) => !state.playing)).toBe(true);
+      expect(lastState(page).events).toBe(MAX_EVENTS);
+
+      const stopped = open();
+      take(stopped, { kind: 'open', link });
+      work(stopped);
+      work(stopped);
+      const reachedBefore = lastState(stopped).events;
+      take(stopped, { kind: 'cancel' });
+      settle(stopped);
+      expect(ofKind(stopped.all, 'replayed')).toEqual([]);
+      expect(lastState(stopped).events).toBe(reachedBefore);
+      expect(lastState(stopped).playing).toBe(false);
+      expect(stopped.session.busy()).toBe(false);
+      // The run is there to act on, at the moment the replay got to.
+      take(stopped, { kind: 'step' });
+      work(stopped);
+      expect(lastState(stopped).events).toBe(reachedBefore + 1);
+    });
+
+    it('waits with a play during the replay, and then plays', () => {
+      const page = open();
+      take(page, { kind: 'open', link: encodeRunLink(twoFaultLink()) });
+      take(page, { kind: 'play', speed: 'full' });
+      work(page);
+      expect(lastState(page).playing).toBe(false);
+      for (
+        let call = 0;
+        call < MOST_CALLS && ofKind(page.all, 'replayed').length === 0;
+        call += 1
+      ) {
+        work(page);
+      }
+      work(page);
+      work(page);
+      expect(lastState(page).playing).toBe(true);
+      expect(lastState(page).events).toBeGreaterThan(2_500);
+    });
   });
 
   it('starts fresh on a damaged link', () => {
@@ -437,22 +564,18 @@ describe('the session that drives a run', { timeout: 60_000 }, () => {
       expect(lastState(page).playing).toBe(false);
 
       take(page, { kind: 'play', speed: 'full' });
-      let before = lastState(page);
-      let out: readonly FromWorker[] = [];
-      for (let call = 0; call < MOST_CALLS && page.session.busy(); call += 1) {
-        before = lastState(page);
-        out = work(page);
-      }
+      const out = settle(page);
       const paused = last(ofKind(out, 'state'));
       expect(paused.playing).toBe(false);
       expect(paused.pausedBy).toBe('failure');
       expect(paused.ending).toBeNull();
       const { violations } = last(ofKind(out, 'verdict')).verdict;
       expect(violations.map(({ invariant }) => invariant)).toContain('one-leader-per-term');
-      const failedAt = violations[0]?.at ?? 0;
-      // Within one slice: the failure came during the last one.
-      expect(before.now).toBeLessThan(failedAt);
-      expect(paused.now).toBeGreaterThanOrEqual(failedAt);
+      // At the failure's own moment: the event that broke the rule, at 0.168318 s.
+      expect(violations[0]?.at).toBe(168_318);
+      expect(paused.now).toBe(168_318);
+      // State, cluster and verdict of that moment come last, together.
+      expect(out.slice(-3).map(({ kind }) => kind)).toEqual(['state', 'cluster', 'verdict']);
 
       take(page, { kind: 'play', speed: 'full' });
       const rest = settle(page);
@@ -460,18 +583,112 @@ describe('the session that drives a run', { timeout: 60_000 }, () => {
       expect(lastState(page).ending).not.toBeNull();
     });
 
-    // A long run: it plays tens of thousands of events.
-    it('pauses for a failure only the checker sees', { timeout: 120_000 }, () => {
+    it('pauses at the same moment at a slow speed', () => {
+      const page = open();
+      take(
+        page,
+        { kind: 'known', plantedBug: 'forget-the-vote' },
+        { kind: 'play', speed: 'twentieth' },
+      );
+      // 0.17 s of the run at 50 microseconds a millisecond: about 210 calls of 16 ms.
+      settle(page, 400);
+      expect(lastState(page).pausedBy).toBe('failure');
+      expect(lastState(page).now).toBe(168_318);
+    });
+
+    it('holds the pause only while the run rests where the failure paused it', () => {
+      const page = open();
+      take(page, { kind: 'known', plantedBug: 'forget-the-vote' }, { kind: 'play', speed: 'full' });
+      settle(page);
+      expect(lastState(page).pausedBy).toBe('failure');
+      // A refused fault changes nothing, and nothing is said of the run.
+      take(page, { kind: 'inject', fault: { kind: 'crash', node: n(9) }, atEvents: null });
+      expect(ofKind(work(page), 'state')).toEqual([]);
+      take(page, { kind: 'inject', fault: { kind: 'crash', node: n(1) }, atEvents: null });
+      work(page);
+      expect(lastState(page).pausedBy).toBeNull();
+    });
+
+    // A long run: the failure shows at 80.9 s, tens of thousands of events in.
+    it('pauses for a failure only the checker sees at its own moment', { timeout: 120_000 }, () => {
       const page = open();
       take(page, { kind: 'known', plantedBug: 'read-from-memory' });
       work(page);
       take(page, { kind: 'play', speed: 'full' });
       settle(page);
-      expect(lastState(page).pausedBy).toBe('failure');
+      const paused = lastState(page);
+      expect(paused.pausedBy).toBe('failure');
+      expect(paused.playing).toBe(false);
+      expect(paused.ending).toBeNull();
       const verdict = lastVerdict(page);
       expect(verdict.violations).toEqual([]);
       expect(verdict.linearizable.kind).toBe('violation');
-      expect(verdict.explanation).not.toBeNull();
+      const at = verdict.explanation?.at ?? 0;
+      expect(at).toBeGreaterThan(80_000_000);
+      // The explanation's time, or the first event past it.
+      const firstPast = createRun(KNOWN_RUNS['read-from-memory'].description);
+      firstPast.runUntil(micros(at + 1));
+      expect(paused.now).toBeGreaterThanOrEqual(at);
+      expect(paused.now).toBeLessThanOrEqual(firstPast.now());
+      // Going back kept the page's trace; playing on repeats what it has, entry for entry.
+      expect(ofKind(page.all, 'kept')).toEqual([]);
+      const held = page.trace.length;
+      expect(paused.traced).toBeLessThan(held);
+      take(page, { kind: 'play', speed: 'full' });
+      const rest = settle(page);
+      expect(page.repeated).toBeGreaterThan(0);
+      expect(page.differed).toBe(0);
+      expect(ofKind(rest, 'state').filter((state) => state.pausedBy === 'failure')).toEqual([]);
+      expect(lastState(page).ending).not.toBeNull();
+    });
+  });
+
+  describe('a fault injected, then the run gone back past it', () => {
+    it('keeps the fault when the run plays through its moment again', () => {
+      const page = started(calm(1));
+      playTo(page, 2_100);
+      take(page, { kind: 'inject', fault: { kind: 'crash', node: n(2) }, atEvents: null });
+      work(page);
+      take(page, { kind: 'seek', events: 1_100 }, { kind: 'play', speed: 'full' });
+      for (let call = 0; call < MOST_CALLS && lastState(page).events < 3_000; call += 1) {
+        work(page);
+      }
+      take(page, { kind: 'pause' });
+      settle(page);
+      const { link } = lastState(page);
+      expect(decoded(link).description.interventions).toHaveLength(1);
+      expect(page.differed).toBe(0);
+
+      const second = open();
+      take(second, { kind: 'open', link });
+      settle(second);
+      expect(ofKind(second.all, 'replayed')).toEqual([{ kind: 'replayed', matches: true }]);
+      expect(second.trace).toEqual(page.trace.slice(0, lastState(page).traced));
+    });
+
+    it('changes the past with a fault injected now, after a seek back', () => {
+      const page = started(calm(1));
+      playTo(page, 3_000);
+      take(page, { kind: 'seek', events: 1_200 });
+      work(page);
+      const { now: then, traced } = lastState(page);
+      take(page, { kind: 'inject', fault: { kind: 'crash', node: n(3) }, atEvents: null });
+      expect(ofKind(work(page), 'kept')).toEqual([{ kind: 'kept', events: traced }]);
+      take(page, { kind: 'play', speed: 'full' });
+      for (let call = 0; call < MOST_CALLS && lastState(page).events < 2_000; call += 1) {
+        work(page);
+      }
+      take(page, { kind: 'pause' });
+      settle(page);
+      const { link } = lastState(page);
+      expect(decoded(link).description.interventions).toEqual([
+        { at: then + 1, fault: { kind: 'crash', node: n(3) } },
+      ]);
+      const second = open();
+      take(second, { kind: 'open', link });
+      settle(second);
+      expect(ofKind(second.all, 'replayed')).toEqual([{ kind: 'replayed', matches: true }]);
+      expect(second.trace).toEqual(page.trace.slice(0, lastState(page).traced));
     });
   });
 
@@ -493,9 +710,8 @@ describe('the session that drives a run', { timeout: 60_000 }, () => {
     ] as unknown as ToWorker[];
     take(page, ...nonsense);
     const out = work(page);
+    // The three seeks in a row come to the last one.
     expect(ofKind(out, 'refused').map(({ what }) => what)).toEqual([
-      'seek',
-      'seek',
       'seek',
       'seek',
       'fault',
@@ -510,9 +726,27 @@ describe('the session that drives a run', { timeout: 60_000 }, () => {
       { kind: 'hunt-done', found: false, tried: 0, faults: 0, sentence: null },
     ]);
 
+    // A structured clone keeps holes: a side or a list of faults with one is refused, not run.
+    const side = [n(1), n(2), n(3)];
+    // eslint-disable-next-line @typescript-eslint/no-array-delete
+    delete side[0];
+    take(page, { kind: 'inject', fault: { kind: 'partition', side }, atEvents: null });
+    expect(ofKind(work(page), 'refused')).toEqual([
+      { kind: 'refused', what: 'fault', reason: 'that is not a fault this database knows' },
+    ]);
+    take(page, { kind: 'play', speed: 'full' });
+    work(page);
+    take(page, { kind: 'seek', events: 0 });
+    settle(page);
+    expect(lastState(page).link).toBe(before);
+    const holed: unknown[] = [{ at: 5, fault: { kind: 'heal-all' } }];
+    holed.length = 2;
+
     for (const message of [
       { kind: 'start', description: { ...calm(1), seed: null } },
       { kind: 'start', description: { ...calm(1), interventions: [{ at: 5, fault: {} }] } },
+      { kind: 'start', description: { ...calm(1), interventions: holed } },
+      { kind: 'start', description: { ...calm(1), engineVersion: 2 } },
       { kind: 'known', plantedBug: 'no-such-bug' },
       { kind: 'open', link: 42 },
     ] as unknown as ToWorker[]) {
@@ -525,9 +759,29 @@ describe('the session that drives a run', { timeout: 60_000 }, () => {
       expect(lastState(fresh).link).toBe(before);
     }
 
-    const fault: Fault = { kind: 'crash', node: n(1) };
+    // A fault is rebuilt from the fields its kind has; the page's object is not kept.
+    const fault = { kind: 'crash', node: n(1), extra: 'ignored' } as Fault;
     take(page, { kind: 'inject', fault, atEvents: null });
     work(page);
-    expect(decoded(lastState(page).link).description.interventions).toHaveLength(1);
+    expect(decoded(lastState(page).link).description.interventions).toEqual([
+      { at: 1, fault: { kind: 'crash', node: n(1) } },
+    ]);
+  });
+
+  it('only takes a message: the work is done in work, and seeks in a row come to the last', () => {
+    const page = started(calm(1));
+    playTo(page, 3_000);
+    settle(page);
+    const before = page.all.length;
+    take(page, { kind: 'seek', events: 1_000 }, { kind: 'seek', events: 2_000 });
+    take(page, { kind: 'seek', events: 1_700 });
+    expect(page.all).toHaveLength(before);
+    const out = work(page);
+    expect(ofKind(out, 'state').map(({ events }) => events)).toEqual([1_700]);
+    // The checker has a call of its own after a seek that stepped.
+    expect(ofKind(out, 'verdict')).toEqual([]);
+    expect(page.session.busy()).toBe(true);
+    expect(ofKind(work(page), 'verdict')).toHaveLength(1);
+    expect(page.session.busy()).toBe(false);
   });
 });

@@ -1,18 +1,29 @@
-import type { Fault } from '../engine/kernel/faults.ts';
+import { assert } from '../engine/assert.ts';
+import type { Fault, Intervention } from '../engine/kernel/faults.ts';
 import { MAX_EVENTS, MAX_INTERVENTIONS, MAX_RUN_MICROS } from '../engine/kernel/sim.ts';
 import { MAX_NODES } from '../engine/kernel/units.ts';
-import type { NodeId } from '../engine/kernel/units.ts';
+import type { Micros, NodeId } from '../engine/kernel/units.ts';
 import { decodeRunLink, encodeRunLink } from '../engine/record/link.ts';
 import type { RunLink } from '../engine/record/link.ts';
 import { CALM, checkDescription, createRun, ENGINE_VERSION, PLANTED_BUGS } from '../engine/run.ts';
-import type { ClusterView, RunDescription, RunSnapshot, Verdict } from '../engine/run.ts';
+import type {
+  ClusterView,
+  PlantedBug,
+  RunDescription,
+  RunSnapshot,
+  Verdict,
+} from '../engine/run.ts';
 import { KNOWN_RUNS } from '../engine/search/known.ts';
 import type { FromWorker, Speed, ToWorker } from './protocol.ts';
 
 // Everything the Lab does with a run, as a plain synchronous object: the page's messages come in
-// through `take`, and `work` does a slice and says what to post back. Nothing here touches a
-// browser: real time comes in only as the `elapsed` of `work`, so the tests drive it by hand and
-// the worker (worker.ts) is a thin shell around it.
+// through `take`, which only keeps them, and `work` does what they ask and a slice, and says what
+// to post back. Nothing here touches a browser: real time comes in only as the `elapsed` of
+// `work`, so the tests drive it by hand and the worker (worker.ts) is a thin shell around it.
+//
+// One call to `work` stays within one slice's worth of time: it steps at most SLICE_EVENTS events
+// (the messages' own stepping counted), or runs the checker, not both. A seek steps at most
+// SNAPSHOT_EVERY events from its snapshot.
 //
 // Going back in time: the session keeps a snapshot every SNAPSHOT_EVERY events, restores the
 // nearest one at or before the moment asked for and replays from it. The faults the session
@@ -20,6 +31,10 @@ import type { FromWorker, Speed, ToWorker } from './protocol.ts';
 // reaches that count, so a replay from before one of them still has it. A fault injected in the
 // past begins a new timeline: the faults and snapshots after it are dropped, and the page is told
 // to forget the trace past it.
+//
+// A failure pauses a playing run at the failure's own moment: a slice stops on the event that
+// breaks a rule, and a failure only the checker sees, noticed up to VERDICT_EVERY later, makes the
+// session go back to the answer the checker's explanation ends with.
 
 export const SNAPSHOT_EVERY = 500;
 export const SLICE_EVENTS = 2_000; // the most events one call to `work` steps
@@ -28,6 +43,8 @@ export const SLICE_EVENTS = 2_000; // the most events one call to `work` steps
 export const VERDICT_EVERY = 250;
 /** The most real time one call to `work` counts, in milliseconds: a long gap does not make the run leap. */
 export const LONGEST_GAP = 250;
+/** The most messages kept for the next `work`; a page that sends more in between loses the rest. */
+export const MOST_WAITING = 256;
 
 export interface Session {
   /** A message from the page. What to send back comes out of `work`. */
@@ -60,8 +77,6 @@ const NO_LEADER = 'no server leads right now';
 const NOT_A_FAULT = 'that is not a fault this database knows';
 const NOT_A_MOMENT = 'a moment is a whole number of events from 0';
 const NOT_REACHED = 'the run has not reached that moment';
-const DIFFERS =
-  'the run went differently here than where the link was made, so the engine has changed since';
 
 /** A fault the session injected, and the event count it went in at. */
 interface Injected {
@@ -69,13 +84,47 @@ interface Injected {
   readonly fault: Fault;
 }
 
-/** A snapshot, and how many of the session's injected faults the run held when it was taken. */
+/** A snapshot, its run's time, and how many of the session's injected faults the run held then. */
 interface Kept {
   readonly snapshot: RunSnapshot;
+  readonly now: Micros;
   readonly injected: number;
 }
 
+/** Where a failure shows: its time, and the trace entry that shows it there. */
+interface Failing {
+  readonly at: Micros;
+  /** A broken rule's own entry, or the answer the checker's explanation ends with. */
+  readonly shownBy: 'violation' | 'answer';
+}
+
+/**
+ * Coming to rest at a failure noticed after its moment: back to the moment, the checker there,
+ * and, if it does not see the failure there yet, back to where it was noticed. One step a call.
+ */
+interface Rest {
+  readonly phase: 'back' | 'judge' | 'return';
+  readonly failing: Failing;
+  /** Where the failure was noticed, in events, and the verdict that noticed it. */
+  readonly noticed: number;
+  readonly verdict: Verdict;
+}
+
 type Opened = Extract<FromWorker, { kind: 'started' }>['opened'];
+type Kind = ToWorker['kind'];
+
+/** Messages that act on the run, and wait while a link is replayed or a failure is reached. */
+const ACTS_ON_RUN: ReadonlySet<string> = new Set<Kind>([
+  'play',
+  'pause',
+  'step',
+  'seek',
+  'inject',
+  'cut-off-the-leader',
+  'hunt',
+]);
+/** Messages that replace the run at once, whatever it is doing. */
+const REPLACES_RUN: ReadonlySet<string> = new Set<Kind>(['start', 'known', 'open']);
 
 // Checks of what comes from the page. Its messages are typed, but the session answers anything
 // without throwing, so a fault or a description is looked at before the engine sees it.
@@ -93,51 +142,120 @@ function isSpeed(value: unknown): value is Speed {
   return typeof value === 'string' && Object.hasOwn(RATES, value);
 }
 
-/** The shape of a fault; `checkFault`, through `Run.inject`, says whether it can happen. */
-function isFault(value: unknown): value is Fault {
+/** A whole number, as a server id: the kernel's `checkFault` says whether there is such a server. */
+function asNode(value: unknown): NodeId | null {
+  return isWhole(value) ? (value as NodeId) : null;
+}
+
+/** A whole number of microseconds; the kernel's checks say whether it is in range. */
+function asMicros(value: unknown): Micros | null {
+  return isWhole(value) ? (value as Micros) : null;
+}
+
+/**
+ * The servers of a partition's side. A for..of gives a hole as undefined, so a hole is seen (a
+ * structured clone keeps holes, and `every` would skip one). At most MAX_NODES turns: a longer
+ * side is refused first.
+ */
+function asSide(value: unknown): NodeId[] | null {
+  if (!Array.isArray(value) || value.length > MAX_NODES) {
+    return null;
+  }
+  const side: NodeId[] = [];
+  for (const item of value as readonly unknown[]) {
+    const member = asNode(item);
+    if (member === null) {
+      return null;
+    }
+    side.push(member);
+  }
+  return side;
+}
+
+/**
+ * A fault from the page, rebuilt from the fields its kind has and nothing else, or null when it
+ * is not shaped like one. `checkFault`, through `Run.inject`, says whether it can happen.
+ */
+function cleanFault(value: unknown): Fault | null {
   if (!isRecord(value)) {
-    return false;
+    return null;
   }
   switch (value.kind) {
-    case 'cut-link':
-      return isWhole(value.a) && isWhole(value.b);
-    case 'slow-link':
-      return isWhole(value.a) && isWhole(value.b) && isWhole(value.extraMicros);
+    case 'cut-link': {
+      const [a, b] = [asNode(value.a), asNode(value.b)];
+      return a === null || b === null ? null : { kind: 'cut-link', a, b };
+    }
+    case 'slow-link': {
+      const [a, b, extraMicros] = [asNode(value.a), asNode(value.b), asMicros(value.extraMicros)];
+      return a === null || b === null || extraMicros === null
+        ? null
+        : { kind: 'slow-link', a, b, extraMicros };
+    }
     case 'isolate':
     case 'crash':
-    case 'restart':
-      return isWhole(value.node);
-    case 'pause':
-      return isWhole(value.node) && isWhole(value.forMicros);
-    case 'clock-rate':
-      return isWhole(value.node) && isWhole(value.partsPerMillion);
+    case 'restart': {
+      const node = asNode(value.node);
+      return node === null ? null : { kind: value.kind, node };
+    }
+    case 'pause': {
+      const [node, forMicros] = [asNode(value.node), asMicros(value.forMicros)];
+      return node === null || forMicros === null ? null : { kind: 'pause', node, forMicros };
+    }
+    case 'clock-rate': {
+      const node = asNode(value.node);
+      const partsPerMillion = value.partsPerMillion;
+      return node === null || !isWhole(partsPerMillion)
+        ? null
+        : { kind: 'clock-rate', node, partsPerMillion };
+    }
     case 'partition': {
-      const side = value.side;
-      // A side names each server once, so it is no longer than the most nodes a run has.
-      return Array.isArray(side) && side.length <= MAX_NODES && side.every(isWhole);
+      const side = asSide(value.side);
+      return side === null ? null : { kind: 'partition', side };
     }
     case 'heal-all':
-      return true;
+      return { kind: 'heal-all' };
     default:
-      return false;
+      return null;
   }
 }
 
-/** The shape of a description; `checkDescription` says whether it can run. */
-function isDescription(value: unknown): value is RunDescription {
+/**
+ * A description from the page, rebuilt from its known fields, or null when it is not shaped like
+ * one; `checkDescription` then says whether it can run. A for..of gives a hole in its faults as
+ * undefined, so a hole is seen; at most MAX_INTERVENTIONS + 1 turns, since checkDescription refuses a longer list.
+ */
+function cleanDescription(value: unknown): RunDescription | null {
   if (!isRecord(value)) {
-    return false;
+    return null;
   }
-  const { seed, interventions } = value;
-  return (
-    isRecord(seed) &&
-    Array.isArray(interventions) &&
-    // checkDescription refuses a longer list; this bounds the loop below first.
-    interventions.length <= MAX_INTERVENTIONS + 1 &&
-    interventions.every(
-      (intervention: unknown) => isRecord(intervention) && isFault(intervention.fault),
-    )
-  );
+  const { engineVersion, plantedBug, chaos, seed, interventions } = value;
+  if (
+    !isRecord(seed) ||
+    !isRecord(chaos) ||
+    !Array.isArray(interventions) ||
+    interventions.length > MAX_INTERVENTIONS + 1
+  ) {
+    return null;
+  }
+  const faults: Intervention[] = [];
+  for (const intervention of interventions as readonly unknown[]) {
+    if (!isRecord(intervention)) {
+      return null;
+    }
+    const at = asMicros(intervention.at);
+    const fault = cleanFault(intervention.fault);
+    if (at === null || fault === null) {
+      return null;
+    }
+    faults.push({ at, fault });
+  }
+  return {
+    engineVersion: engineVersion as number,
+    plantedBug: plantedBug as PlantedBug | null,
+    chaos: { messages: chaos.messages as boolean, schedule: chaos.schedule as boolean },
+    seed: { high: seed.high as number, low: seed.low as number },
+    interventions: faults,
+  };
 }
 
 function leaderOf(cluster: ClusterView): NodeId | null {
@@ -151,17 +269,23 @@ function leaderOf(cluster: ClusterView): NodeId | null {
   return leader === null ? null : leader.node;
 }
 
-/** A copy of a fault from the page, so a later change to the page's object changes nothing here. */
-function own(fault: Fault): Fault {
-  return fault.kind === 'partition' ? { ...fault, side: fault.side.slice() } : { ...fault };
-}
-
 function failed(verdict: Verdict): boolean {
   return verdict.violations.length > 0 || verdict.linearizable.kind === 'violation';
 }
 
+/** Where a failed verdict's failure shows: the first broken rule, or the checker's explanation. */
+function failingOf(verdict: Verdict): Failing | null {
+  const [first] = verdict.violations;
+  if (first !== undefined) {
+    return { at: first.at, shownBy: 'violation' };
+  }
+  return verdict.explanation === null ? null : { at: verdict.explanation.at, shownBy: 'answer' };
+}
+
 export function createSession(): Session {
   let outbox: FromWorker[] = [];
+  // Messages taken and not yet done, in the order they came.
+  let inbox: ToWorker[] = [];
 
   let run = createRun(FALLBACK);
   // By event count over SNAPSHOT_EVERY: the snapshot taken when the run had made that many.
@@ -173,7 +297,7 @@ export function createSession(): Session {
   // The furthest moment of this timeline, in events: a seek goes no further.
   let reached = 0;
   // How many trace events the page holds.
-  let held = 0;
+  let pageHolds = 0;
 
   let playing = false;
   let speed: Speed = 'twentieth';
@@ -182,25 +306,34 @@ export function createSession(): Session {
   let pausedBy: 'failure' | null = null;
   // Whether the session will pause the next time a failure shows on this timeline.
   let watching = true;
+  // A verdict is owed: the checker runs in the next call that has room for it.
+  let verdictDue = false;
   // Real time since the last verdict, in milliseconds, and how many rules it said were broken.
   let sinceVerdict = 0;
   let shownViolations = 0;
   // A link being replayed to its moment, a slice at a time.
   let opening: RunLink | null = null;
+  // A failure being come to rest at.
+  let rest: Rest | null = null;
 
   function post(message: FromWorker): void {
     outbox.push(message);
   }
 
   function keep(): void {
-    snapshots.push({ snapshot: run.snapshot(), injected: applied });
+    snapshots.push({ snapshot: run.snapshot(), now: run.now(), injected: applied });
   }
 
-  /** The session's faults that belong at this moment and are not in the run yet. At most MAX_INTERVENTIONS turns. */
+  /** Puts back the session's faults that belong at this moment. At most MAX_INTERVENTIONS turns. */
   function applyDue(): void {
-    for (let next = injected[applied]; next?.events === run.events(); next = injected[applied]) {
-      // It went in at this very moment before, so it goes in again.
-      run.inject(next.fault);
+    for (
+      let next = injected[applied];
+      next !== undefined && next.events <= run.events();
+      next = injected[applied]
+    ) {
+      assert(next.events === run.events(), 'an injected fault goes back in at its own moment');
+      const result = run.inject(next.fault);
+      assert(result.ok, 'an injected fault goes back in as it did the first time');
       applied += 1;
     }
   }
@@ -219,23 +352,33 @@ export function createSession(): Session {
     return true;
   }
 
-  /** Puts the run at the moment after `events` events of this timeline; `events` is at most `reached`. */
-  function goTo(events: number): void {
+  function restoreTo(kept: Kept): void {
+    run.restore(kept.snapshot);
+    applied = kept.injected;
+    applyDue();
+  }
+
+  /**
+   * Puts the run at the moment after `events` events of this timeline (at most `reached`), and
+   * says how many events that stepped: at most SNAPSHOT_EVERY, from a snapshot.
+   */
+  function goTo(events: number): number {
     const current = run.events();
     const base = Math.min(Math.floor(events / SNAPSHOT_EVERY), snapshots.length - 1);
     const kept = snapshots[base];
     // Forward from where the run is when no snapshot lies between; otherwise from the snapshot.
     if (kept !== undefined && (current > events || current < base * SNAPSHOT_EVERY)) {
-      run.restore(kept.snapshot);
-      applied = kept.injected;
-      applyDue();
+      restoreTo(kept);
     }
-    // At most SNAPSHOT_EVERY turns from a snapshot; MAX_EVENTS bounds it whatever happens.
+    let stepped = 0;
+    // MAX_EVENTS bounds it whatever happens.
     for (let turn = 0; turn < MAX_EVENTS && run.events() < events; turn += 1) {
       if (!stepOne()) {
-        return;
+        break;
       }
+      stepped += 1;
     }
+    return stepped;
   }
 
   function link(): string {
@@ -251,26 +394,31 @@ export function createSession(): Session {
     const trace = run.trace();
     if (trace.length > first) {
       post({ kind: 'trace-batch', first, events: trace.slice(first) });
-      held = Math.max(held, trace.length);
+      pageHolds = Math.max(pageHolds, trace.length);
     }
   }
 
-  /** Runs the checker. A failure seen while watching pauses a run that plays, once a timeline. */
-  function judge(): Verdict {
-    const verdict = run.verdict();
-    sinceVerdict = 0;
-    shownViolations = verdict.violations.length;
-    if (watching && failed(verdict)) {
-      watching = false;
-      if (playing) {
-        playing = false;
-        pausedBy = 'failure';
+  /** Whether the trace entries from `first` on hold the entry that shows this failure. */
+  function shows(first: number, failing: Failing): boolean {
+    const trace = run.trace();
+    // The entries of one event: a handful.
+    for (let place = first; place < trace.length; place += 1) {
+      const entry = trace[place];
+      if (entry?.at !== failing.at) {
+        continue;
+      }
+      if (
+        failing.shownBy === 'violation'
+          ? entry.kind === 'violation'
+          : entry.kind === 'completed' || entry.kind === 'invoked'
+      ) {
+        return true;
       }
     }
-    return verdict;
+    return false;
   }
 
-  /** The state, the cluster and, when there is one, the verdict, in that order. */
+  /** The state and the cluster, then the verdict when there is one. */
   function report(verdict: Verdict | null): void {
     const cluster = run.cluster();
     post({
@@ -291,6 +439,94 @@ export function createSession(): Session {
     }
   }
 
+  function noteVerdict(verdict: Verdict): void {
+    sinceVerdict = 0;
+    shownViolations = verdict.violations.length;
+  }
+
+  /**
+   * The checker, in a call of its own. A failure it shows while watching pauses a playing run at
+   * the failure's own moment; otherwise only the verdict is posted, unless the run has just ended.
+   */
+  function judge(): void {
+    verdictDue = false;
+    const verdict = run.verdict();
+    noteVerdict(verdict);
+    if (watching && failed(verdict)) {
+      watching = false;
+      if (playing) {
+        playing = false;
+        const failing = failingOf(verdict);
+        if (failing !== null && run.now() > failing.at) {
+          // Noticed after its moment: nothing is posted until the run rests there.
+          rest = { phase: 'back', failing, noticed: run.events(), verdict };
+          return;
+        }
+        pausedBy = 'failure';
+        report(verdict);
+        return;
+      }
+    }
+    if (playing && run.finished()) {
+      playing = false;
+      report(verdict);
+      return;
+    }
+    post({ kind: 'verdict', verdict });
+  }
+
+  /** Rests at the failure's moment and says so: state, cluster and verdict, all at that moment. */
+  function restAtFailure(verdict: Verdict): void {
+    rest = null;
+    pausedBy = 'failure';
+    noteVerdict(verdict);
+    report(verdict);
+  }
+
+  /** One step of coming to rest at a failure, a call each: a restore and a replay, or the checker. */
+  function restStep(going: Rest): void {
+    switch (going.phase) {
+      case 'back': {
+        const { at } = going.failing;
+        // The last snapshot from before the failure's time. At most one turn per snapshot.
+        let base = snapshots.length - 1;
+        while (base > 0 && (snapshots[base]?.now ?? 0) >= at) {
+          base -= 1;
+        }
+        const kept = snapshots[base];
+        if (kept !== undefined) {
+          restoreTo(kept);
+        }
+        // To the event that shows the failure, or the first one past its time. From a snapshot
+        // before the time, the next snapshot is at or past it: about SNAPSHOT_EVERY turns, and
+        // twice that leaves room for the events of the instant itself.
+        for (let turn = 0; turn < 2 * SNAPSHOT_EVERY && run.now() <= at; turn += 1) {
+          const first = run.trace().length;
+          if (!stepOne() || shows(first, going.failing)) {
+            break;
+          }
+        }
+        rest = { ...going, phase: 'judge' };
+        return;
+      }
+      case 'judge': {
+        const verdict = run.verdict();
+        if (failed(verdict)) {
+          restAtFailure(verdict);
+        } else {
+          // The checker needs a later answer to see it: back to where it was noticed.
+          rest = { ...going, phase: 'return' };
+        }
+        return;
+      }
+      case 'return':
+        goTo(going.noticed);
+        restAtFailure(going.verdict);
+        return;
+      default:
+    }
+  }
+
   /** A new run of this description, paused at 0 events or, for a link, on its way to its moment. */
   function begin(description: RunDescription, toLink: RunLink | null): void {
     run = createRun(description);
@@ -298,39 +534,48 @@ export function createSession(): Session {
     injected = [];
     applied = 0;
     reached = 0;
-    held = 0;
+    pageHolds = 0;
     playing = false;
     pausedBy = null;
+    watching = true;
+    verdictDue = false;
     sinceVerdict = 0;
+    shownViolations = 0;
     opening = toLink;
+    rest = null;
     keep();
   }
 
-  /** Says the run has started, gives the page its trace so far and the run as it stands. */
-  function announce(opened: Opened, reason: string | null): void {
-    post({ kind: 'started', description: run.description(), opened, reason });
-    postTrace(0);
-    // A run opened at a moment past its first failure does not pause for it.
-    watching = true;
-    report(judge());
-  }
-
+  /** A new run, paused at 0 events: it is said, with its first trace, state, cluster and verdict. */
   function startFresh(description: RunDescription, opened: Opened, reason: string | null): void {
     begin(description, null);
-    announce(opened, reason);
+    post({ kind: 'started', description: run.description(), opened, reason });
+    postTrace(0);
+    report(null);
+    // The checker here finds nothing in a run of no events; a run known to fail does not pause
+    // for a failure it shows already.
+    verdictDue = true;
   }
 
-  function start(description: unknown): void {
-    if (!isDescription(description)) {
+  function start(asked: unknown): void {
+    const description = cleanDescription(asked);
+    if (description === null) {
       startFresh(FALLBACK, 'fresh', 'that is not a run this database knows');
       return;
     }
     const checked = checkDescription(description);
-    if (checked.ok) {
-      startFresh(description, 'fresh', null);
-    } else {
+    if (!checked.ok) {
       startFresh(FALLBACK, 'fresh', checked.reason);
+      return;
     }
+    const version = description.engineVersion;
+    startFresh(
+      description,
+      'fresh',
+      version === ENGINE_VERSION
+        ? null
+        : `this run was described for engine version ${String(version)}; it runs on version ${String(ENGINE_VERSION)}`,
+    );
   }
 
   function known(plantedBug: unknown): void {
@@ -359,21 +604,42 @@ export function createSession(): Session {
       return;
     }
     begin(decoded.link.description, decoded.link);
+    post({ kind: 'started', description: run.description(), opened: 'link', reason: null });
+    postTrace(0);
   }
 
-  /** A slice of the replay to a link's moment; at the moment, says how it went. */
-  function continueOpening(goal: RunLink): void {
-    for (let turn = 0; turn < SLICE_EVENTS && run.events() < goal.events; turn += 1) {
+  /** A slice of the replay to a link's moment, posted as it goes; at the moment, says how it went. */
+  function continueOpening(goal: RunLink, most: number): void {
+    const first = run.trace().length;
+    for (let turn = 0; turn < most && run.events() < goal.events; turn += 1) {
       if (!stepOne()) {
         break;
       }
     }
+    postTrace(first);
     if (run.events() < goal.events && !run.finished()) {
+      report(null);
       return;
     }
     opening = null;
-    const same = run.events() === goal.events && run.fingerprint() === goal.fingerprint;
-    announce(same ? 'link' : 'link-differs', same ? null : DIFFERS);
+    const matches = run.events() === goal.events && run.fingerprint() === goal.fingerprint;
+    post({ kind: 'replayed', matches });
+    // The link says where to stop, so nothing paused on the way. From here the timeline is one
+    // on which a failure the verdict shows already has been seen.
+    report(null);
+    verdictDue = true;
+  }
+
+  function cancel(): void {
+    if (opening === null) {
+      // Nothing else to cancel until there is a hunt.
+      return;
+    }
+    // A replay that was stopped is not a mismatch: no `replayed` is posted for it. The run stays
+    // paused where the replay got to.
+    opening = null;
+    report(null);
+    verdictDue = true;
   }
 
   function play(asked: unknown): void {
@@ -392,19 +658,22 @@ export function createSession(): Session {
       return;
     }
     playing = false;
-    report(judge());
+    report(null);
+    verdictDue = true;
   }
 
-  function step(): void {
+  function step(): number {
     if (run.finished()) {
-      return;
+      return 0;
     }
     playing = false;
     pausedBy = null;
     const first = run.trace().length;
     stepOne();
     postTrace(first);
-    report(judge());
+    report(null);
+    verdictDue = true;
+    return 1;
   }
 
   /** A moment of this timeline the run can go to, or null after saying why not. */
@@ -420,29 +689,33 @@ export function createSession(): Session {
     return events;
   }
 
-  function seek(asked: unknown): void {
+  function seek(asked: unknown): number {
     const events = moment(asked);
     if (events === null) {
-      return;
+      return 0;
     }
-    goTo(events);
+    const stepped = goTo(events);
     playing = false;
     pausedBy = null;
-    report(judge());
+    report(null);
+    verdictDue = true;
+    return stepped;
   }
 
-  function inject(fault: unknown, atEvents: unknown): void {
-    if (!isFault(fault)) {
+  function inject(asked: unknown, atEvents: unknown): number {
+    const fault = cleanFault(asked);
+    if (fault === null) {
       post({ kind: 'refused', what: 'fault', reason: NOT_A_FAULT });
-      return;
+      return 0;
     }
     const events = moment(atEvents ?? run.events());
     if (events === null) {
-      return;
+      return 0;
     }
     const moved = events !== run.events();
+    let stepped = 0;
     if (moved) {
-      goTo(events);
+      stepped = goTo(events);
       playing = false;
       pausedBy = null;
     }
@@ -450,113 +723,149 @@ export function createSession(): Session {
     if (!result.ok) {
       post({ kind: 'refused', what: 'fault', reason: result.reason });
       if (moved) {
-        report(judge());
+        report(null);
+        verdictDue = true;
       }
-      return;
+      return stepped;
     }
     const past = events < reached;
     // The faults after this moment belong to the old future, and so do the snapshots.
     injected = injected.slice(0, applied);
-    injected.push({ events, fault: own(fault) });
+    injected.push({ events, fault });
     applied = injected.length;
     snapshots = snapshots.slice(0, Math.floor(events / SNAPSHOT_EVERY) + 1);
     reached = events;
     const traced = run.trace().length;
-    if (held > traced) {
+    if (pageHolds > traced) {
       post({ kind: 'kept', events: traced });
-      held = traced;
+      pageHolds = traced;
     }
+    // The run changed: it no longer rests where a failure paused it.
+    pausedBy = null;
     if (past) {
-      // A new timeline: it pauses at its first failure, unless the run has failed already.
+      // A new timeline: it pauses at its first failure, unless the verdict shows one already.
       watching = true;
-      pausedBy = null;
     }
-    report(judge());
+    report(null);
+    if (moved || past) {
+      verdictDue = true;
+    }
+    return stepped;
   }
 
-  function cutOffTheLeader(): void {
+  function cutOffTheLeader(): number {
     const leader = leaderOf(run.cluster());
     if (leader === null) {
       post({ kind: 'refused', what: 'fault', reason: NO_LEADER });
-      return;
+      return 0;
     }
-    inject({ kind: 'isolate', node: leader }, null);
+    return inject({ kind: 'isolate', node: leader }, null);
   }
 
-  /** A slice of play: events until the run's time reaches the target, or a slice's worth. */
-  function playSlice(elapsed: number): void {
+  /**
+   * A slice of play: events until the run's time reaches the target, `most` of them at most, or
+   * the event that breaks a rule while the session watches for a failure.
+   */
+  function playSlice(most: number): void {
     const first = run.trace().length;
-    // At full speed the target is the run's end; 0 ms times no limit would be no number at all.
-    const rate = RATES[speed];
-    target =
-      rate === Number.POSITIVE_INFINITY
-        ? MAX_RUN_MICROS
-        : Math.min(target + elapsed * rate, MAX_RUN_MICROS);
-    for (let turn = 0; turn < SLICE_EVENTS && run.now() < target; turn += 1) {
+    for (let turn = 0; turn < most && run.now() < target; turn += 1) {
+      const before = run.trace().length;
       if (!stepOne()) {
+        break;
+      }
+      if (watching && run.violations().length > 0 && hasViolation(before)) {
         break;
       }
     }
     postTrace(first);
-    sinceVerdict += elapsed;
-    const ended = run.finished();
-    const due =
-      ended || sinceVerdict >= VERDICT_EVERY || run.violations().length !== shownViolations;
-    // judge() may pause the run, so it comes before the state that says so. A failure first seen
-    // at the run's end still says the run failed.
-    const verdict = due ? judge() : null;
-    if (ended) {
-      playing = false;
+    if (
+      run.finished() ||
+      sinceVerdict >= VERDICT_EVERY ||
+      run.violations().length !== shownViolations
+    ) {
+      verdictDue = true;
     }
-    report(verdict);
+    report(null);
   }
 
-  function handle(message: ToWorker): void {
+  /** Whether the trace entries from `first` on hold a broken rule: the entries of one event. */
+  function hasViolation(first: number): boolean {
+    const trace = run.trace();
+    for (let place = first; place < trace.length; place += 1) {
+      if (trace[place]?.kind === 'violation') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Does what one message asks; says how many events that stepped. */
+  function handle(message: ToWorker): number {
     switch (message.kind) {
       case 'start':
         start(message.description);
-        return;
+        return 0;
       case 'known':
         known(message.plantedBug);
-        return;
+        return 0;
       case 'open':
         openLink(message.link);
-        return;
+        return 0;
       case 'ping':
         post({ kind: 'pong', id: message.id });
-        return;
-      default:
-    }
-    // While a link is replayed to its moment, the page has no run to act on yet.
-    if (opening !== null) {
-      return;
-    }
-    switch (message.kind) {
+        return 0;
+      case 'cancel':
+        cancel();
+        return 0;
       case 'play':
         play(message.speed);
-        return;
+        return 0;
       case 'pause':
         pause();
-        return;
+        return 0;
       case 'step':
-        step();
-        return;
+        return step();
       case 'seek':
-        seek(message.events);
-        return;
+        return seek(message.events);
       case 'inject':
-        inject(message.fault, message.atEvents);
-        return;
+        return inject(message.fault, message.atEvents);
       case 'cut-off-the-leader':
-        cutOffTheLeader();
-        return;
+        return cutOffTheLeader();
       case 'hunt':
         // Task 8 replaces this with the hunt and the shrink.
         post({ kind: 'hunt-done', found: false, tried: 0, faults: 0, sentence: null });
-        return;
+        return 0;
       default:
-      // `cancel` has nothing to cancel until there is a hunt; anything else is not a message.
+        // Anything else is not a message.
+        return 0;
     }
+  }
+
+  /**
+   * Does the messages taken since the last call, in order, and says how many events they stepped.
+   * While a link is replayed or a failure is reached, a message that acts on the run waits, and so
+   * does every one of its kind after it, so they are still done in the order they came. At most
+   * MOST_WAITING turns.
+   */
+  function takeInbox(): number {
+    const taken = inbox;
+    inbox = [];
+    let stepped = 0;
+    let waiting = false;
+    for (const message of taken) {
+      if (ACTS_ON_RUN.has(message.kind) && (waiting || opening !== null || rest !== null)) {
+        inbox.push(message);
+        waiting = true;
+        continue;
+      }
+      if (REPLACES_RUN.has(message.kind)) {
+        // What waited was for the run this one replaces.
+        inbox = [];
+        waiting = false;
+      }
+      stepped += handle(message);
+    }
+    return stepped;
   }
 
   // The fallback run is there before any message, so every message has a run to act on.
@@ -564,21 +873,47 @@ export function createSession(): Session {
 
   return {
     take(message) {
-      if (isRecord(message)) {
-        handle(message);
+      if (!isRecord(message) || inbox.length >= MOST_WAITING) {
+        return;
       }
+      // Seeks in a row, as from a dragged slider, come to the last one.
+      if (message.kind === 'seek' && inbox.at(-1)?.kind === 'seek') {
+        inbox[inbox.length - 1] = message;
+        return;
+      }
+      inbox.push(message);
     },
     work(elapsed) {
       const gap = Number.isFinite(elapsed) ? Math.min(Math.max(elapsed, 0), LONGEST_GAP) : 0;
-      if (opening !== null) {
-        continueOpening(opening);
+      const stepped = takeInbox();
+      if (playing) {
+        // At full speed the target is the run's end; 0 ms times no limit would be no number.
+        const rate = RATES[speed];
+        target =
+          rate === Number.POSITIVE_INFINITY
+            ? MAX_RUN_MICROS
+            : Math.min(target + gap * rate, MAX_RUN_MICROS);
+        sinceVerdict += gap;
+      }
+      // One of these at most: a step of coming to rest, the checker, or a slice. The checker and
+      // the rest's steps each have a call of their own; a single step leaves room for the checker.
+      if (rest !== null) {
+        if (stepped === 0) {
+          restStep(rest);
+        }
+      } else if (verdictDue) {
+        if (stepped <= 1) {
+          judge();
+        }
+      } else if (opening !== null) {
+        continueOpening(opening, SLICE_EVENTS - stepped);
       } else if (playing) {
-        playSlice(gap);
+        playSlice(SLICE_EVENTS - stepped);
       }
       const out = outbox;
       outbox = [];
       return out;
     },
-    busy: () => playing || opening !== null,
+    busy: () => playing || verdictDue || opening !== null || rest !== null || inbox.length > 0,
   };
 }
