@@ -164,11 +164,62 @@ describe('the lanes of a picture', () => {
   });
 });
 
+describe('the lines that cross the edge of a picture', () => {
+  const lost = (time: number, id: number, from: number, to: number): TraceEvent => ({
+    kind: 'lost',
+    at: at(time),
+    id,
+    from: n(from),
+    to: n(to),
+    message: entries,
+    why: 'server-down',
+    held: false,
+  });
+
+  it('says that a line sent inside the window and lost after it runs on past the window', () => {
+    const trace = [...booted, sent(800, 1, 0, 1, entries, [1_500]), lost(1_500, 1, 0, 1)];
+    const [line] = picture(trace, SERVERS, window(100, 1_000)).lines;
+    expect(line).toMatchObject({ sentAt: 800, endedAt: 1_000, startsBefore: false });
+    expect(line?.endsAfter).toBe(true);
+  });
+
+  it('says that a copy still on its way when the trace ends runs on past the window', () => {
+    const trace = [...booted, sent(900, 2, 0, 1, entries, [1_100])];
+    const [line] = picture(trace, SERVERS, window(100, 1_000)).lines;
+    expect(line).toMatchObject({ sentAt: 900, endedAt: 1_000, startsBefore: false });
+    expect(line?.endsAfter).toBe(true);
+  });
+
+  it('says that a line sent before the window and delivered inside it starts before the window', () => {
+    const trace = [...booted, sent(50, 3, 0, 1, entries, [150]), delivered(150, 3, 0, 1, entries)];
+    const [line] = picture(trace, SERVERS, window(100, 1_000)).lines;
+    expect(line).toMatchObject({ sentAt: 100, endedAt: 150, outcome: 'delivered' });
+    expect(line?.startsBefore).toBe(true);
+    expect(line?.endsAfter).toBe(false);
+  });
+
+  it('says neither of a line wholly inside the window', () => {
+    const trace = [...booted, sent(200, 4, 0, 1, entries, [250]), delivered(250, 4, 0, 1, entries)];
+    const [line] = picture(trace, SERVERS, window(100, 1_000)).lines;
+    expect(line).toMatchObject({ startsBefore: false, endsAfter: false, outcome: 'delivered' });
+  });
+});
+
 describe('the lines of a picture', () => {
   it('clamps a message sent before the window and delivered inside it', () => {
     const trace = [...booted, sent(50, 1, 0, 1, entries, [150]), delivered(150, 1, 0, 1, entries)];
     expect(picture(trace, SERVERS, window(100, 1_000)).lines).toEqual([
-      { id: 1, from: 0, to: 1, kind: 'entries', sentAt: 100, endedAt: 150, outcome: 'delivered' },
+      {
+        id: 1,
+        from: 0,
+        to: 1,
+        kind: 'entries',
+        sentAt: 100,
+        endedAt: 150,
+        outcome: 'delivered',
+        startsBefore: true,
+        endsAfter: false,
+      },
     ]);
   });
 
@@ -178,7 +229,17 @@ describe('the lines of a picture', () => {
       { kind: 'dropped', at: at(200), id: 2, from: n(0), to: n(2), message: vote, why: 'link-cut' },
     ];
     expect(picture(trace, SERVERS, window(0, 1_000)).lines).toEqual([
-      { id: 2, from: 0, to: 2, kind: 'vote', sentAt: 200, endedAt: 200, outcome: 'dropped' },
+      {
+        id: 2,
+        from: 0,
+        to: 2,
+        kind: 'vote',
+        sentAt: 200,
+        endedAt: 200,
+        outcome: 'dropped',
+        startsBefore: false,
+        endsAfter: false,
+      },
     ]);
   });
 
@@ -198,7 +259,17 @@ describe('the lines of a picture', () => {
       },
     ];
     expect(picture(trace, SERVERS, window(0, 1_000)).lines).toEqual([
-      { id: 3, from: 2, to: 3, kind: 'vote-request', sentAt: 200, endedAt: 260, outcome: 'lost' },
+      {
+        id: 3,
+        from: 2,
+        to: 3,
+        kind: 'vote-request',
+        sentAt: 200,
+        endedAt: 260,
+        outcome: 'lost',
+        startsBefore: false,
+        endsAfter: false,
+      },
     ]);
   });
 
@@ -210,8 +281,28 @@ describe('the lines of a picture', () => {
       delivered(250, 4, 0, 4, entries),
     ];
     expect(picture(trace, SERVERS, window(0, 1_000)).lines).toEqual([
-      { id: 4, from: 0, to: 4, kind: 'entries', sentAt: 200, endedAt: 230, outcome: 'delivered' },
-      { id: 4, from: 0, to: 4, kind: 'entries', sentAt: 200, endedAt: 250, outcome: 'delivered' },
+      {
+        id: 4,
+        from: 0,
+        to: 4,
+        kind: 'entries',
+        sentAt: 200,
+        endedAt: 230,
+        outcome: 'delivered',
+        startsBefore: false,
+        endsAfter: false,
+      },
+      {
+        id: 4,
+        from: 0,
+        to: 4,
+        kind: 'entries',
+        sentAt: 200,
+        endedAt: 250,
+        outcome: 'delivered',
+        startsBefore: false,
+        endsAfter: false,
+      },
     ]);
   });
 
@@ -240,9 +331,39 @@ describe('the lines of a picture', () => {
       delivered(140, 3, 1, 6, redirect),
     ];
     expect(picture(trace, SERVERS, window(0, 1_000)).lines).toEqual([
-      { id: 1, from: 5, to: 0, kind: 'request', sentAt: 100, endedAt: 110, outcome: 'delivered' },
-      { id: 2, from: 0, to: 5, kind: 'reply', sentAt: 110, endedAt: 120, outcome: 'delivered' },
-      { id: 3, from: 1, to: 6, kind: 'reply', sentAt: 130, endedAt: 140, outcome: 'delivered' },
+      {
+        id: 1,
+        from: 5,
+        to: 0,
+        kind: 'request',
+        sentAt: 100,
+        endedAt: 110,
+        outcome: 'delivered',
+        startsBefore: false,
+        endsAfter: false,
+      },
+      {
+        id: 2,
+        from: 0,
+        to: 5,
+        kind: 'reply',
+        sentAt: 110,
+        endedAt: 120,
+        outcome: 'delivered',
+        startsBefore: false,
+        endsAfter: false,
+      },
+      {
+        id: 3,
+        from: 1,
+        to: 6,
+        kind: 'reply',
+        sentAt: 130,
+        endedAt: 140,
+        outcome: 'delivered',
+        startsBefore: false,
+        endsAfter: false,
+      },
     ]);
   });
 
@@ -370,7 +491,17 @@ describe('the picture of the recorded run', { timeout: 60_000 }, () => {
     const said = summary(run);
     expect(said).toContain(`n${String(run.oldLeader + 1)} led term`);
     expect(said).toContain(`At ${seconds(run.cutAt)} s it was cut off from the other servers`);
-    expect(said).toContain(`n${String(run.newLeader + 1)} won term`);
+    // The first server to lead a later term than the one cut off, read from the trace itself.
+    const roles = run.trace.filter((event) => event.kind === 'role');
+    const cutTerm = roles.findLast(
+      (event) => event.node === run.oldLeader && event.role === 'leader' && event.at <= run.cutAt,
+    )?.term;
+    const won = roles.find(
+      (event) => event.role === 'leader' && event.at > run.cutAt && event.term > (cutTerm ?? 0),
+    );
+    expect(cutTerm).toBeDefined();
+    expect(won).toBeDefined();
+    expect(said).toContain(`n${String((won?.node ?? -1) + 1)} won term ${String(won?.term)} `);
     expect(said).toContain(`After the heal at ${seconds(run.healedAt)} s`);
     expect(said).toContain('no rule was broken.');
     expect(said).toMatch(/ \d+\.\d\d s later\. /);

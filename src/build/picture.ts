@@ -32,7 +32,18 @@ export interface Line {
   readonly sentAt: Micros;
   /** Delivered, lost, or (dropped at sending) sentAt. */
   readonly endedAt: Micros;
+  /**
+   * What became of it. Meaningful only when `endsAfter` is false: past the window, it may be
+   * what happened later, or (for a copy whose end the trace never records) nothing known.
+   */
   readonly outcome: 'delivered' | 'lost' | 'dropped';
+  /** Sent before the window: `sentAt` is the window's start, not when it was sent. */
+  readonly startsBefore: boolean;
+  /**
+   * Ends after the window, or the trace never records its end: `endedAt` is the window's end,
+   * and nothing happened to it there.
+   */
+  readonly endsAfter: boolean;
 }
 /** One client operation. */
 export interface Bar {
@@ -63,6 +74,7 @@ export interface Picture {
 export interface Window {
   readonly from: Micros;
   readonly to: Micros;
+  /** `false` leaves out the heartbeats that carry no entries, and their results. */
   readonly quiet: boolean;
 }
 
@@ -300,8 +312,8 @@ function bars(trace: readonly TraceEvent[], servers: number, from: Micros, to: M
  * heartbeats that carry no entries can be left out with `quiet: false`.
  *
  * A line belongs to the window if any part of it does, and its times are clamped to the window.
- * A line clamped at `to` goes on past the window; its outcome is what became of it later in the
- * trace, or 'delivered' if the trace ends while it is still on its way.
+ * `startsBefore` and `endsAfter` say where a clamped line goes on past the window's edge; a line
+ * whose end the trace never records (still on its way when the trace ends) ends after it.
  */
 export function picture(trace: readonly TraceEvent[], servers: number, window: Window): Picture {
   const { from, to, quiet } = window;
@@ -314,14 +326,17 @@ export function picture(trace: readonly TraceEvent[], servers: number, window: W
     if (copy.sentAt > to || end < from || (copy.quiet && !quiet)) {
       continue;
     }
+    const endsAfter = copy.ended === null || copy.ended > to;
     lines.push({
       id: copy.id,
       from: copy.from,
       to: copy.to,
       kind: copy.kind,
       sentAt: clamp(copy.sentAt),
-      endedAt: clamp(end),
+      endedAt: endsAfter ? to : clamp(end),
       outcome: copy.outcome,
+      startsBefore: copy.sentAt < from,
+      endsAfter,
     });
   }
 
@@ -352,7 +367,7 @@ function hundredths(time: number): string {
   return `${String(Math.floor(rounded / 100))}.${String(rounded % 100).padStart(2, '0')}`;
 }
 
-/** Two or three plain sentences saying what the picture shows: who led, what was cut, who took over, and the verdict. */
+/** A few plain sentences saying what the picture shows: who led, what was cut, who took over, and the verdict. */
 export function summary(run: RecordedRun): string {
   const { trace, oldLeader, newLeader, cutAt, healedAt } = run;
   const called = (node: NodeId): string => name(node, SERVERS);
