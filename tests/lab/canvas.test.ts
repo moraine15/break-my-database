@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { drawOn, windowFor } from '../../src/lab/canvas.ts';
+import { drawOn, upToNow, windowFor } from '../../src/lab/canvas.ts';
 import type { CanvasLike, Look, PathLook } from '../../src/lab/canvas.ts';
 import type { Speed } from '../../src/lab/protocol.ts';
 import type { Drawing } from '../../src/picture/geometry.ts';
+import type { Picture } from '../../src/picture/model.ts';
 import { micros } from '../../src/engine/kernel/units.ts';
 
 const SECOND = 1_000_000;
@@ -290,5 +291,52 @@ describe('a drawing on a canvas', () => {
     const { canvas, calls } = recorder(800);
     drawOn(canvas, drawing, look);
     expect(calls[0]?.op).toBe('clearRect');
+  });
+});
+
+describe('a picture of a running trace', () => {
+  const span = (from: number, to: number, state: 'follower' | 'leader') => ({
+    from: micros(from),
+    to: micros(to),
+    state,
+    term: 1,
+  });
+  const running: Picture = {
+    from: micros(0),
+    to: micros(SECOND),
+    lanes: [
+      {
+        node: 0 as Picture['lanes'][number]['node'],
+        name: 'n1',
+        spans: [span(0, 200_000, 'follower'), span(200_000, SECOND, 'leader')],
+      },
+      {
+        node: 1 as Picture['lanes'][number]['node'],
+        name: 'n2',
+        spans: [span(0, 150_000, 'follower'), span(400_000, SECOND, 'leader')],
+      },
+    ],
+    lines: [],
+    bars: [],
+    marks: [],
+    violations: [],
+    knownUntil: micros(300_000),
+  };
+
+  it('ends every lane at the newest moment the page knows, and drops what comes after it', () => {
+    const cut = upToNow(running);
+    expect(cut.lanes.map((lane) => lane.spans.map((each) => [each.from, each.to]))).toEqual([
+      [
+        [0, 200_000],
+        [200_000, 300_000],
+      ],
+      [[0, 150_000]],
+    ]);
+    expect({ ...cut, lanes: [] }).toEqual({ ...running, lanes: [] });
+  });
+
+  it('leaves a picture known to its end as it is', () => {
+    const whole = { ...running, knownUntil: micros(SECOND) };
+    expect(upToNow(whole)).toEqual(whole);
   });
 });

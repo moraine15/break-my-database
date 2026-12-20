@@ -5,7 +5,7 @@ import type { ClusterView, RunDescription } from '../engine/run.ts';
 import { geometry } from '../picture/geometry.ts';
 import type { Drawing, Form } from '../picture/geometry.ts';
 import { createPictureModel } from '../picture/model.ts';
-import { drawOn, readLook, windowFor } from './canvas.ts';
+import { drawOn, readLook, upToNow, windowFor } from './canvas.ts';
 import type { Look, View } from './canvas.ts';
 import { startLab } from './client.ts';
 import type { FromWorker, Speed } from './protocol.ts';
@@ -180,7 +180,7 @@ if (status !== null && figure !== null && caption !== null) {
     if (model.events() === 0 || model.indexAt(from) >= model.events()) return;
     if (changed) {
       changed = false;
-      const drawing = geometry(model.window(from, to, false), {
+      const drawing = geometry(upToNow(model.window(from, to, false)), {
         form: form(),
         length: form() === 'wide' ? 780 : 640,
       });
@@ -204,7 +204,7 @@ if (status !== null && figure !== null && caption !== null) {
       stripChanged = false;
       stripAt = now;
       const end = Math.max(state.now, to, SECOND) as Micros;
-      const drawing = geometry(model.window(0 as Micros, end, false), {
+      const drawing = geometry(upToNow(model.window(0 as Micros, end, false)), {
         form: 'strip',
         length: form() === 'wide' ? 780 : 300,
         marked: { from, to },
