@@ -19,3 +19,38 @@ describe('the home page', () => {
     expect(weight).toBeLessThan(BUDGET);
   });
 });
+
+// Text only the engine's run loop holds (createRun's first check, in src/engine/run.ts).
+const RUN_LOOP = 'a run is made from a description that was checked';
+
+/** The files under /_astro/ that a script imports by name, statically. */
+function imported(code: string): string[] {
+  return [...code.matchAll(/(?:import|from)\s*["']\.\/([\w.-]+\.js)["']/g)].map(
+    (found) => `/_astro/${found[1] ?? ''}`,
+  );
+}
+
+describe("the Lab page's script", () => {
+  it('holds none of the run loop, which is in the worker alone', () => {
+    const html = readFileSync('dist/lab.html', 'utf8');
+    const loaded = [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map((tag) => tag[1] ?? '');
+    expect(loaded.length).toBeGreaterThan(0);
+    // Every script the page loads, and every file those import, one level after another.
+    const seen = new Set<string>();
+    for (let next = loaded; next.length > 0;) {
+      const fresh = next.filter((src) => !seen.has(src));
+      for (const src of fresh) seen.add(src);
+      next = fresh.flatMap((src) => imported(readFileSync(`dist${src}`, 'utf8')));
+    }
+    const code = [...seen].map((src) => readFileSync(`dist${src}`, 'utf8'));
+
+    // The worker's file is named in the page's script as a string, and is not loaded as a script.
+    const workers = new Set(code.join('\n').match(/\/_astro\/worker-[\w-]+\.js/g) ?? []);
+    expect(workers.size).toBe(1);
+    const worker = readFileSync(`dist${[...workers][0] ?? ''}`, 'utf8');
+    expect(worker).toContain(RUN_LOOP);
+    for (const [place, text] of code.entries()) {
+      expect(text.includes(RUN_LOOP), [...seen][place]).toBe(false);
+    }
+  });
+});
