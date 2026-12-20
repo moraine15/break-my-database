@@ -16,7 +16,9 @@ import type { Blocked } from './linearizable.ts';
 // Common shapes get their own sentence, tried in this order: a change reported as failed that
 // happened, a value that cannot be, a lost write, a stale read. Anything else gets the plain one.
 // A sentence says only what the history shows: a read is "after" a write only if the write was
-// acknowledged before the read was asked for. Every time is when the client heard its answer, as
+// acknowledged before the read was asked for, and a value is older than another only if the
+// history shows it was set first (`shownOlder`). When in doubt the plain sentence, which is
+// always true, is the answer. Every time is when the client heard its answer, as
 // the trace prints it ("c2 hears ...").
 //
 // Bounds: each loop below is one turn per operation of the history or of the order, and a
@@ -139,6 +141,49 @@ function seenBy(
   );
 }
 
+/**
+ * Whether the history itself shows that `seen` was set before `newer` set its value, whatever
+ * order the search chose. It rests on the clients' values being unique (src/engine/clients/client.ts
+ * makes each from the client's id and its request's number): a value is set by one operation at
+ * most, and once overwritten it never comes back. Any one of these is a proof:
+ * (a) the operation that set `seen` was acknowledged at or before `newer` was asked for;
+ * (b) a read of `seen` was answered at or before `newer` was asked for;
+ * (c) a read of `seen` was answered at or before a read of `newer`'s value was asked for: had
+ *     `newer`'s value been set first, `seen` would have replaced it for good before that read.
+ */
+function shownOlder(
+  history: readonly Operation[],
+  key: Key,
+  seen: number,
+  newer: Operation,
+): boolean {
+  const value = written(newer.op);
+  // The earliest answer of a read of `seen`, and the latest invocation of a read of `value`.
+  let seenFirst: number | null = null;
+  let askedLast: number | null = null;
+  for (const operation of history) {
+    const { op, result, invokedAt, completedAt } = operation;
+    if (op.key !== key) {
+      continue;
+    }
+    if (written(op) === seen && acknowledgedBy(operation, newer.invokedAt)) {
+      return true;
+    }
+    if (result?.kind === 'read' && completedAt !== null) {
+      if (result.value === seen && (seenFirst === null || completedAt < seenFirst)) {
+        seenFirst = completedAt;
+      }
+      if (result.value === value && (askedLast === null || invokedAt > askedLast)) {
+        askedLast = invokedAt;
+      }
+    }
+  }
+  return (
+    seenFirst !== null &&
+    (seenFirst <= newer.invokedAt || (askedLast !== null && seenFirst <= askedLast))
+  );
+}
+
 /** Why no order of the operations on one key explains what the clients heard, in one sentence. */
 export function explain(
   history: readonly Operation[],
@@ -231,6 +276,11 @@ export function explain(
   }
   // Otherwise the witness saw a value the key held once, before the newest one.
   if (seen === value || !held.has(seen)) {
+    return unexplained;
+  }
+  // The order is only one the search chose: if the write of `seen` overlapped the newest, it may
+  // have come last, and then the read was not stale and the newest was overwritten, not lost.
+  if (!shownOlder(history, key, seen, newest)) {
     return unexplained;
   }
   // Lost: no later read saw the newest value or anything that could have been written after it,

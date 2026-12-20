@@ -237,6 +237,113 @@ describe('a linearizability violation in one sentence', () => {
     });
   });
 
+  describe('calls a read stale, or a write lost, only when the history shows the value read is older', () => {
+    // c1's write of 21 overlaps c2's write of 37, so 21 may have been written last; c3's read of
+    // 21 was asked for after 37 was acknowledged. Nothing in these histories shows 21 older than 37.
+    const overlapping = [
+      op(C1, 1, write('x', 21), 0, 100_000, WRITTEN),
+      op(C2, 1, write('x', 37), 10_000, 20_000, WRITTEN),
+      op(C3, 1, read('x'), 50_000, 500_000, saw(21)),
+    ];
+    const UNEXPLAINED: Explanation = {
+      shape: 'unexplained',
+      sentence: "No order of the operations on x explains c3's read of x = 21 at 0.500000 s.",
+    };
+
+    it('does not call 37 lost when three later changes from 21 are told they did not happen', () => {
+      const history = [
+        ...overlapping,
+        op(C4, 1, cas('x', 21, 61), 110_000, 120_000, NOT_SWAPPED),
+        op(C4, 2, cas('x', 21, 62), 130_000, 140_000, NOT_SWAPPED),
+        op(C4, 3, cas('x', 21, 63), 150_000, 160_000, NOT_SWAPPED),
+      ];
+      expect(explained(history)).toEqual(UNEXPLAINED);
+    });
+
+    it('does not call the read of 21 stale when three later reads see 37', () => {
+      const history = [
+        ...overlapping,
+        op(C4, 1, read('x'), 110_000, 120_000, saw(37)),
+        op(C4, 2, read('x'), 130_000, 140_000, saw(37)),
+        op(C4, 3, read('x'), 150_000, 160_000, saw(37)),
+      ];
+      expect(explained(history)).toEqual(UNEXPLAINED);
+    });
+
+    it('does not call the read of 21 stale when one later read sees 37', () => {
+      // With nothing after it the pair is no violation: 37 may have been written first.
+      expect(checkLinearizable(overlapping).kind).toBe('linearizable');
+      const history = [...overlapping, op(C4, 1, read('x'), 110_000, 120_000, saw(37))];
+      expect(explained(history)).toEqual(UNEXPLAINED);
+    });
+
+    // In each history below exactly one of the three ways holds: (a) the write of 21 was
+    // acknowledged before the write of 37 was asked for; (b) a read of 21 was answered by then;
+    // (c) a read of 21 was answered before a read of 37 was asked for.
+    const STALE: Explanation = {
+      shape: 'stale-read',
+      sentence:
+        "c2 read x = 21 at 3.204500 s, after c4's write of x = 37 had been acknowledged at 3.101200 s.",
+    };
+    const LOST: Explanation = {
+      shape: 'lost-write',
+      sentence:
+        "c4's write of x = 37 was acknowledged at 3.101200 s and then lost: c2 read x = 21 at 3.204500 s, and no later read saw 37.",
+    };
+    const acknowledgedFirst = [
+      op(C1, 1, write('x', 21), 1_000_000, 1_100_000, WRITTEN),
+      op(C4, 1, write('x', 37), 3_000_000, 3_101_200, WRITTEN),
+    ];
+    // c1's write of 21 is answered after c4's write of 37 was asked for.
+    const late21 = op(C1, 1, write('x', 21), 1_000_000, 3_050_000, WRITTEN);
+    const write37 = op(C4, 1, write('x', 37), 3_000_000, 3_101_200, WRITTEN);
+    const witness = op(C2, 1, read('x'), 3_200_000, 3_204_500, saw(21));
+
+    it('(a) the write of the value read was acknowledged first', () => {
+      // c3's read of 37 is asked for before c2's read of 21 is answered, so (c) does not hold.
+      const later = op(C3, 1, read('x'), 3_150_000, 3_500_000, saw(37));
+      expect(explained([...acknowledgedFirst, later, witness])).toEqual(STALE);
+      expect(explained([...acknowledgedFirst, witness])).toEqual(LOST);
+    });
+
+    it('(b) a read of the value was answered before the newer write was asked for', () => {
+      const early = op(C3, 1, read('x'), 2_000_000, 2_500_000, saw(21));
+      // No read sees 37, so (c) does not hold; the later read sees a write never answered.
+      const stale = [
+        late21,
+        early,
+        write37,
+        witness,
+        op(C3, 2, write('x', 50), 3_300_000, null, null),
+        op(C4, 2, read('x'), 3_400_000, 3_500_000, saw(50)),
+      ];
+      expect(explained(stale)).toEqual(STALE);
+      expect(explained([late21, early, write37, witness])).toEqual(LOST);
+    });
+
+    it('(c) a read of the value was answered before a read of the newer one was asked for', () => {
+      // c3 reads 21 after c4's write of 37 was asked for, so (b) does not hold.
+      const between = op(C3, 1, read('x'), 3_060_000, 3_080_000, saw(21));
+      const stale = [
+        late21,
+        write37,
+        between,
+        op(C3, 2, read('x'), 3_100_000, 3_500_000, saw(37)),
+        witness,
+      ];
+      expect(explained(stale)).toEqual(STALE);
+      // The read of 37 is answered before c2's read of 21 is asked for: it is not later.
+      const lost = [
+        late21,
+        write37,
+        between,
+        op(C3, 2, read('x'), 3_100_000, 3_150_000, saw(37)),
+        witness,
+      ];
+      expect(explained(lost)).toEqual(LOST);
+    });
+  });
+
   it('leaves a change that cannot be placed unexplained', () => {
     const history = [
       op(C1, 1, write('y', 21), 1_000_000, 1_100_000, WRITTEN),
