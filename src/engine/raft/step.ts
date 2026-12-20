@@ -219,7 +219,9 @@ function onRequestVote(
   // term wins; with equal last terms the longer log wins.
   const last = lastIndex(server.log);
   const lastTerm = termAt(server.log, last);
+  // Planted bug "vote-for-anyone" breaks 5.4.1: it grants the vote without comparing logs.
   const upToDate =
+    server.bug === 'vote-for-anyone' ||
     message.lastLogTerm > lastTerm ||
     (message.lastLogTerm === lastTerm && message.lastLogIndex >= last);
   const free = server.votedFor === null || server.votedFor === from;
