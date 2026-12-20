@@ -497,6 +497,28 @@ button.lab-control:active:not(:disabled) {
   }
 }
 
+/* Below a wide screen the trace runs downward, taller than the screen: the transport row stays at
+   the foot of the screen while the trace's block is in view, on the paper and clear of the phone's
+   own bottom edge. In the flow it comes after the trace, so at the trace's end it stands under its
+   last rows, never over them. */
+@media (max-width: 79.99rem) {
+  .lab-transport {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    gap: var(--space-2) var(--space-4);
+    margin-inline: calc(-1 * var(--panel-pad));
+    padding: var(--space-2) var(--panel-pad) calc(var(--space-2) + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--edge);
+    background: var(--paper);
+  }
+
+  /* No empty line at the foot of the screen: the note takes room only when it says something. */
+  .lab-note:empty {
+    display: none;
+  }
+}
+
 /* A tablet and a small laptop: the trace runs downward in a column of its own, and the blocks
    that say where the run stands are beside it. */
 @media (min-width: 46rem) {

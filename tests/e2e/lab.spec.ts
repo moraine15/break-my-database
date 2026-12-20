@@ -539,3 +539,33 @@ test('opened from a link, the page shows no other run’s rows while the run rep
     }
   }
 });
+
+test('on a phone the transport row stays in view at the foot of the screen over a tall trace', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await liveLab(page);
+  const trace = page.locator('.panel--trace');
+  expect((await trace.boundingBox())?.height ?? 0).toBeGreaterThan(844);
+  await page.locator('#trace').evaluate((heading) => {
+    heading.scrollIntoView({ block: 'start' });
+  });
+  const play = page.locator('#lab-play');
+  const box = await play.boundingBox();
+  expect(box).not.toBeNull();
+  if (box === null) return;
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(844);
+  // Nothing covers it: the button is what lies under its middle.
+  const under = await page.evaluate(
+    ({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.id ?? '',
+    { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+  );
+  expect(under).toBe('lab-play');
+});
+
+test('on a wide screen the transport row stays in the flow', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await liveLab(page);
+  await expect(page.locator('#lab-transport')).toHaveCSS('position', 'static');
+});
