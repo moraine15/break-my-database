@@ -1,6 +1,9 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { encodeRunLink } from '../../src/engine/record/link.ts';
+import { createRun } from '../../src/engine/run.ts';
+import { KNOWN_RUNS } from '../../src/engine/search/known.ts';
 
 // The Lab's own script under the real content policy: the page starts the worker through the one
 // named policy, a fresh run plays, its trace is drawn on a canvas as it comes, and the status line
@@ -148,6 +151,21 @@ async function leaveControls(page: Page): Promise<void> {
   });
 }
 
+/**
+ * The server that leads in the cluster table: of the rows marked leader, the one of the highest
+ * term (a leader cut off goes on believing it leads its own, older term).
+ */
+async function tableLeader(page: Page): Promise<string> {
+  return page.locator('#lab-cluster-rows').evaluate((body) => {
+    let found = { name: '', term: -1 };
+    for (const row of body.querySelectorAll('tr.is-leader')) {
+      const term = Number(row.querySelectorAll('td')[1]?.textContent);
+      if (term > found.term) found = { name: row.querySelector('th')?.textContent ?? '', term };
+    }
+    return found.name;
+  });
+}
+
 async function liveLab(page: Page, address = '/lab'): Promise<void> {
   await page.goto(address);
   await expect(page.locator('canvas.lab-live')).toBeVisible({ timeout: 5_000 });
@@ -169,9 +187,12 @@ test('the controls show with the live run, and the page names that run', async (
   await expect(page.getByRole('combobox', { name: 'Speed' })).toHaveValue('twentieth');
 });
 
-test('by keyboard: pause, step, go back, change the speed and play', async ({ page }) => {
+test('by keyboard: pause, step, speed, cut off the leader, go back and change the past', async ({
+  page,
+}) => {
   await liveLab(page);
   const status = page.locator('#lab-status');
+  const announce = page.locator('#lab-announce');
 
   // The space bar pauses.
   await leaveControls(page);
@@ -197,6 +218,66 @@ test('by keyboard: pause, step, go back, change the speed and play', async ({ pa
   await leaveControls(page);
   await page.keyboard.press('Space');
   await expect(status).toContainText('playing at real time');
+
+  // A leader, well after the run's first election.
+  await expect
+    .poll(async () => (await shownTime(page)) >= 1.5 && (await tableLeader(page)) !== '', {
+      timeout: 10_000,
+    })
+    .toBe(true);
+  const oldLeader = await tableLeader(page);
+  expect(oldLeader).toMatch(/^n[1-5]$/);
+
+  // Cut off the leader, by keyboard: within 3 s of run time another server leads.
+  await tabTo(page, page.getByRole('button', { name: 'Cut off the leader' }));
+  await page.keyboard.press('Enter');
+  const faults = page.locator('#lab-faults-list li');
+  await expect(faults).toHaveCount(1);
+  await expect(faults.first()).toContainText(`isolate ${oldLeader}`);
+  const cutAt = Number((await faults.first().locator('.num').textContent())?.replace(/\s*s$/, ''));
+  await expect
+    .poll(
+      async () => {
+        const leader = await tableLeader(page);
+        return leader !== '' && leader !== oldLeader;
+      },
+      { timeout: 10_000 },
+    )
+    .toBe(true);
+  expect(await shownTime(page)).toBeLessThanOrEqual(cutAt + 3);
+
+  // Pause, then move the slider back with its own keys to before the cut: the old leader again.
+  await leaveControls(page);
+  await page.keyboard.press('Space');
+  await expect(status).toContainText('paused at');
+  const slider = page.getByRole('slider', { name: 'Time' });
+  await tabTo(page, slider);
+  // The time the slider points at, as its label says it.
+  const sliderTime = async () =>
+    Number(/^(\d+\.\d\d) s/.exec((await slider.getAttribute('aria-valuetext')) ?? '')?.[1]);
+  for (let press = 0; press < 20 && (await sliderTime()) >= cutAt; press += 1) {
+    await page.keyboard.press('PageDown');
+  }
+  expect(await sliderTime()).toBeLessThan(cutAt);
+  await expect.poll(() => tableLeader(page)).toBe(oldLeader);
+  await expect(faults).toHaveText(['None so far']);
+
+  // Cut off the leader there: the past changes, once, and only the new fault is listed.
+  await tabTo(page, page.getByRole('button', { name: 'Cut off the leader' }));
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#lab-note')).toHaveText(
+    /^The run continues from \d+\.\d\d s on a new timeline\.$/,
+  );
+  // The fault happens a microsecond after the moment it was asked at: play on to it.
+  await leaveControls(page);
+  await page.keyboard.press('Space');
+  await expect(faults.locator('.num')).toHaveCount(1);
+  await expect(faults).toHaveCount(1);
+  const newAt = Number((await faults.first().locator('.num').textContent())?.replace(/\s*s$/, ''));
+  expect(newAt).toBeLessThan(cutAt);
+
+  // A correct database broke no rule: nothing was announced.
+  await expect(announce).toHaveText('');
 });
 
 test('the live Lab passes the accessibility check with its controls shown', async ({ page }) => {
@@ -217,3 +298,46 @@ for (const width of [390, 1440]) {
     }
   });
 }
+
+test('a run that breaks a rule pauses there, shows it in the red with a word, and says it once', async ({
+  page,
+}) => {
+  const { description } = KNOWN_RUNS['forget-the-vote'];
+  const link = encodeRunLink({
+    description,
+    events: 0,
+    fingerprint: createRun(description).fingerprint(),
+  });
+  await liveLab(page, `/lab#r=${link}`);
+  const announce = page.locator('#lab-announce');
+  await expect(announce).toHaveText('');
+  await leaveControls(page);
+  await page.keyboard.press('Space');
+  await expect(page.locator('#lab-note')).toHaveText('Paused: the run has just failed.', {
+    timeout: 20_000,
+  });
+  await expect(page.locator('#lab-status')).toContainText('paused at');
+  const badge = page.locator('#lab-verdict');
+  await expect(badge).toHaveText('Rule broken: one leader per term');
+  await expect(badge).toHaveClass(/\bis-broken\b/);
+  const broken = page.locator('#lab-verdict-list li.is-broken');
+  await expect(broken).toHaveCount(1);
+  await expect(broken).toContainText(/One leader per term\s*broken at \d+\.\d{6} s/);
+  await expect(announce).toHaveText(/^A rule was broken: one leader per term, at \d+\.\d\d s\. /);
+  // The red is on the failure alone: the badge and its row.
+  const red = await page.evaluate(() => {
+    const signal = getComputedStyle(document.documentElement).getPropertyValue('--signal').trim();
+    const probe = document.createElement('i');
+    probe.style.color = signal;
+    document.body.append(probe);
+    const wanted = getComputedStyle(probe).color;
+    probe.remove();
+    return [...document.querySelectorAll('.lab *')]
+      .filter(
+        (element) => element.childNodes.length > 0 && getComputedStyle(element).color === wanted,
+      )
+      .filter((element) => !element.parentElement?.closest('.is-broken'))
+      .map((element) => element.id || element.className);
+  });
+  expect(red.sort()).toEqual(['is-broken', 'lab-verdict']);
+});

@@ -1,7 +1,8 @@
 import type { Micros, NodeId } from '../engine/kernel/units.ts';
 import { seedText } from '../engine/record/print.ts';
 import { CALM, ENGINE_VERSION, SERVERS } from '../engine/run.ts';
-import type { ClusterView, RunDescription, Verdict } from '../engine/run.ts';
+import type { TraceEvent } from '../engine/record/trace.ts';
+import type { ClusterView, PlantedBug, RunDescription, Verdict } from '../engine/run.ts';
 import { geometry } from '../picture/geometry.ts';
 import type { Drawing, Form } from '../picture/geometry.ts';
 import { createPictureModel } from '../picture/model.ts';
@@ -11,7 +12,16 @@ import { startLab } from './client.ts';
 import { createMoments, createSeekLater, enabled, messagesFor, pressFor } from './controls.ts';
 import type { Control, Moment, Where } from './controls.ts';
 import type { FromWorker, Speed } from './protocol.ts';
-import { verdictSaid } from './tables.ts';
+import {
+  eventRows,
+  faultRows,
+  fillCluster,
+  fillEvents,
+  fillFaults,
+  fillVerdict,
+  verdictRows,
+  verdictSaid,
+} from './tables.ts';
 import workerUrl from './worker.ts?worker&url';
 
 // The Lab page's script. It starts the worker with a fresh run, which plays at 1/20 speed (or
@@ -162,6 +172,13 @@ const speed = document.getElementById('lab-speed') as HTMLSelectElement | null;
 const slider = document.getElementById('lab-time') as HTMLInputElement | null;
 const timeSaid = document.getElementById('lab-time-said');
 const note = document.getElementById('lab-note');
+const clusterBody = document.getElementById('lab-cluster-rows') as HTMLTableSectionElement | null;
+const eventsBody = document.getElementById('lab-events-rows') as HTMLTableSectionElement | null;
+const eventsNote = document.getElementById('lab-events-note');
+const faultsList = document.getElementById('lab-faults-list');
+const verdictList = document.getElementById('lab-verdict-list');
+const bugSaid = document.getElementById('lab-bug-said');
+const announce = document.getElementById('lab-announce');
 if (
   status !== null &&
   figure !== null &&
@@ -178,13 +195,24 @@ if (
   speed !== null &&
   slider !== null &&
   timeSaid !== null &&
-  note !== null
+  note !== null &&
+  clusterBody !== null &&
+  eventsBody !== null &&
+  eventsNote !== null &&
+  faultsList !== null &&
+  verdictList !== null &&
+  bugSaid !== null &&
+  announce !== null
 ) {
   const stillStatus = status.textContent;
   const stillCaption = [...caption.childNodes];
   const stillSeed = seed.textContent;
   const stillBadge = badge.textContent;
   const stillBroken = badge.classList.contains('is-broken');
+  // The recorded run's panels, put back on the still page.
+  const stills = [clusterBody, eventsBody, eventsNote, faultsList, verdictList, bugSaid].map(
+    (element) => ({ element, children: [...element.childNodes] }),
+  );
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const wide = matchMedia('(min-width: 80rem)');
   const lab = startLab(workerUrl);
@@ -195,6 +223,12 @@ if (
   let noticeEnds: number | null = null;
   let state: State | null = null;
   let verdict: Verdict | null = null;
+  let cluster: ClusterView | null = null;
+  let plantedBug: PlantedBug | null = null;
+  // Every trace entry of this timeline the page has been sent, by index.
+  let trace: TraceEvent[] = [];
+  // The last verdict said in the live region, or null for none broken.
+  let announced: string | null = null;
   let model = createPictureModel(SERVERS);
   const view: View = { kind: 'following' };
   // The moments of this timeline the page has heard of, for the slider.
@@ -302,6 +336,41 @@ if (
       verdict === null ? { failed: false, badge: 'No rule broken so far' } : verdictSaid(verdict);
     badge.textContent = said.badge;
     badge.classList.toggle('is-broken', said.failed);
+    if (verdict !== null) fillVerdict(verdictList, verdictRows(verdict));
+  };
+
+  /** Says the verdict in the live region when it changes, and only then. */
+  const announceVerdict = (): void => {
+    if (verdict === null) return;
+    const { said } = verdictSaid(verdict);
+    if (said === announced) return;
+    announce.textContent = said ?? 'No rule is broken at this moment.';
+    announced = said;
+  };
+
+  /** The faults and the events up to the moment the page shows. */
+  const showPanels = (): void => {
+    const at = moment();
+    if (!isLive() || at === null) return;
+    const events = eventRows(trace, at.traced);
+    fillEvents(eventsBody, events);
+    eventsNote.textContent =
+      events.length === 0
+        ? `None yet at ${hundredths(at.now)} s`
+        : `The last ${String(events.length)} up to ${hundredths(at.now)} s`;
+    fillFaults(faultsList, faultRows(trace, at.traced));
+  };
+
+  const showCluster = (): void => {
+    if (isLive() && cluster !== null) fillCluster(clusterBody, cluster);
+  };
+
+  const showBug = (): void => {
+    if (!isLive()) return;
+    bugSaid.textContent =
+      plantedBug === null
+        ? 'None is switched on in this run; choosing one comes to the Lab in a later version.'
+        : `The planted bug ${plantedBug.replaceAll('-', ' ')} is switched on in this run.`;
   };
 
   /** The page is the live run's: its heading and verdict, and the controls. */
@@ -313,6 +382,9 @@ if (
     cut.hidden = false;
     showVerdict();
     showControls();
+    showPanels();
+    showCluster();
+    showBug();
   };
 
   const paint = (now: number): void => {
@@ -334,6 +406,7 @@ if (
         height: Math.max(room.height, drawing.height),
       };
       drawOn(live.canvas, { ...drawing, ...room }, live.look);
+      showPanels();
       // The still page gives way only to a drawn picture. Hidden until then, the canvas had no
       // width on the page to draw for, so it is drawn once more at the width it now has.
       if (!isLive()) {
@@ -433,6 +506,8 @@ if (
     badge.classList.toggle('is-broken', stillBroken);
     finding.hidden = false;
     meta.hidden = false;
+    for (const still of stills) still.element.replaceChildren(...still.children);
+    announce.textContent = '';
     transport.hidden = true;
     cut.hidden = true;
     say('');
@@ -444,6 +519,10 @@ if (
     moments = createMoments();
     state = null;
     verdict = null;
+    cluster = null;
+    trace = [];
+    announced = null;
+    announce.textContent = '';
     shown = null;
     changedThePast = false;
     ready = false;
@@ -473,7 +552,9 @@ if (
     switch (message.kind) {
       case 'started':
         run = seedText(message.description.seed);
+        plantedBug = message.description.plantedBug;
         forget();
+        showBug();
         say('');
         live?.canvas.setAttribute('aria-label', `The trace of run ${run} as it runs`);
         if (isLive()) seed.textContent = run;
@@ -485,6 +566,7 @@ if (
         if (message.first <= held && message.first + message.events.length > held) {
           const added = message.events.slice(held - message.first);
           model.add(added);
+          trace.push(...added);
           changed = true;
           stripChanged = true;
         }
@@ -492,6 +574,7 @@ if (
       }
       case 'kept':
         model.keep(message.events);
+        trace.length = Math.min(trace.length, message.events);
         changedThePast = true;
         changed = true;
         stripChanged = true;
@@ -518,6 +601,8 @@ if (
         break;
       }
       case 'cluster':
+        cluster = message.cluster;
+        showCluster();
         // A state comes just before its cluster: the line is written when both are in.
         if (state !== null && run !== '') {
           // The restart is said at the head of the line of the run that replaced it, for a few
@@ -536,6 +621,7 @@ if (
       case 'verdict':
         verdict = message.verdict;
         showVerdict();
+        announceVerdict();
         break;
       case 'refused':
         if (message.what === 'seek') shown = null;
