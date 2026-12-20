@@ -748,7 +748,8 @@ export function createSession(): Session {
     snapshots = snapshots.slice(0, Math.floor(events / SNAPSHOT_EVERY) + 1);
     reached = events;
     const traced = run.trace().length;
-    if (pageHolds > traced) {
+    // A change of the past drops the page's later trace by contract, whatever the trace's length.
+    if (past || pageHolds > traced) {
       post({ kind: 'kept', events: traced });
       pageHolds = traced;
     }

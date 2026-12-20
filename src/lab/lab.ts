@@ -13,6 +13,7 @@ import { placeBatch, startLab } from './client.ts';
 import { createMoments, createSeekLater, enabled, messagesFor, pressFor } from './controls.ts';
 import type { Control, Moment, Where } from './controls.ts';
 import type { FromWorker, Speed } from './protocol.ts';
+import type { TimedRow } from './tables.ts';
 import {
   dueRows,
   eventRows,
@@ -46,6 +47,8 @@ type State = Extract<FromWorker, { kind: 'state' }>;
 const RESTARTED = 'The simulation stopped answering and was restarted.';
 const REOPENED =
   'Part of the trace was lost on its way to the page, so the run was opened again from its link.';
+/** The same, before the page knew the run's link: a fresh run takes its place. */
+const REFRESHED = 'Part of the trace was lost on its way to the page, so a fresh run was started.';
 /**
  * How long the restart is said at the head of the status line once the new run speaks, in
  * milliseconds. A playing run rewrites the line many times a second, so a notice written once would
@@ -235,6 +238,15 @@ if (
   let plantedBug: PlantedBug | null = null;
   // Every trace entry of this timeline the page has been sent, by index.
   let trace: TraceEvent[] = [];
+  // The faults up to the moment shown, and what they were worked out for.
+  let faultsFor: { trace: number; traced: number; rows: TimedRow[] } = {
+    trace: -1,
+    traced: -1,
+    rows: [],
+  };
+  // How many times in a row part of the trace was lost; reset when a reopened run has replayed.
+  let gaps = 0;
+  let freshAfterGap = false;
   // The last verdict said in the live region, or null for none broken.
   let announced: string | null = null;
   let model = createPictureModel(SERVERS);
@@ -290,25 +302,45 @@ if (
     const here = where();
     const at = moment();
     const playing = state?.playing ?? false;
+    // Its name says what it will do, so it carries no pressed state; it looks pressed in.
     play.textContent = playing ? 'Pause' : 'Play';
-    play.setAttribute('aria-pressed', String(playing));
+    play.classList.toggle('is-playing', playing);
     const on = here === null || !ready ? null : enabled(here);
-    back.disabled = on?.back !== true;
-    play.disabled = on?.play !== true;
-    step.disabled = on?.step !== true;
+    const off = new Map<HTMLElement, boolean>([
+      [back, on?.back !== true],
+      [play, on?.play !== true],
+      [step, on?.step !== true],
+      [cut, !ready],
+      [slider, !ready],
+      [speed, !ready],
+    ]);
+    // A control turned off under the keyboard's focus would drop it: it goes to Play first.
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && off.get(focused) === true && off.get(play) === false) {
+      play.focus();
+    }
+    back.disabled = off.get(back) === true;
+    play.disabled = off.get(play) === true;
+    step.disabled = off.get(step) === true;
     cut.disabled = !ready;
     slider.disabled = !ready;
     speed.disabled = !ready;
-    if (state?.playing === true) speed.value = state.speed;
+    // The speed shown follows the run's, but never under the visitor's hand.
+    if (
+      state?.playing === true &&
+      document.activeElement !== speed &&
+      speed.value !== state.speed
+    ) {
+      speed.value = state.speed;
+    }
     if (here !== null && at !== null) {
       slider.max = String(here.furthest);
       if (shown === null) slider.value = String(state?.events ?? 0);
       const time = `${hundredths(at.now)} s`;
       timeSaid.textContent = time;
-      slider.setAttribute(
-        'aria-valuetext',
-        `${time}, after ${here.shown.toLocaleString('en')} of ${here.furthest.toLocaleString('en')} events`,
-      );
+      // The time only when the page knows the time of the slider's own moment exactly.
+      const after = `after ${here.shown.toLocaleString('en')} of ${here.furthest.toLocaleString('en')} events`;
+      slider.setAttribute('aria-valuetext', at.events === here.shown ? `${time}, ${after}` : after);
     }
   };
 
@@ -371,7 +403,11 @@ if (
     const decoded =
       state !== null && !state.playing && shown === null ? decodeRunLink(state.link) : null;
     const due = decoded?.ok === true ? dueRows(decoded.link.description.interventions, at.now) : [];
-    fillFaults(faultsList, [...faultRows(trace, at.traced), ...due]);
+    // The faults are worked out again only when the trace or the moment shown has changed.
+    if (faultsFor.trace !== trace.length || faultsFor.traced !== at.traced) {
+      faultsFor = { trace: trace.length, traced: at.traced, rows: faultRows(trace, at.traced) };
+    }
+    fillFaults(faultsList, [...faultsFor.rows, ...due]);
   };
 
   const showCluster = (): void => {
@@ -391,6 +427,24 @@ if (
         : `This run has the planted bug “${capital(plantedBug.replaceAll('-', ' '))}” switched on.`;
   };
 
+  /**
+   * The status line, once the page is live and a state and its cluster are in (a state comes just
+   * before its cluster). The restart is said at the head of the line of the run that replaced it,
+   * for a few seconds, and then not again.
+   */
+  const writeLine = (): void => {
+    if (!isLive() || state === null || cluster === null || run === '') return;
+    const now = performance.now();
+    if (notice !== '') {
+      noticeEnds ??= now + NOTICE_FOR;
+      if (now > noticeEnds) {
+        notice = '';
+        noticeEnds = null;
+      }
+    }
+    status.textContent = `${notice}${line(run, state, cluster, reduced.matches)}`;
+  };
+
   /** The page is the live run's: its heading and verdict, and the controls. */
   const showLive = (): void => {
     seed.textContent = run;
@@ -403,6 +457,7 @@ if (
     showPanels();
     showCluster();
     showBug();
+    writeLine();
   };
 
   const paint = (now: number): void => {
@@ -586,12 +641,22 @@ if (
    * what the worker sends before that run starts belongs to the run with the hole.
    */
   const reopen = (): void => {
+    gaps += 1;
+    if (gaps > 1) {
+      // Lost again before the run could be replayed: the page stops trying and is still again.
+      lab.stop();
+      goStill();
+      return;
+    }
     const link = state?.link ?? null;
     reopening = true;
-    notice = `${REOPENED} `;
+    const said = link === null ? REFRESHED : REOPENED;
+    // A fresh run in its place has no replay to wait for: its first state is the run back whole.
+    freshAfterGap = link === null;
+    notice = `${said} `;
     noticeEnds = null;
     forget();
-    status.textContent = REOPENED;
+    if (isLive()) status.textContent = said;
     if (link === null) {
       begin();
     } else {
@@ -642,6 +707,10 @@ if (
           say(`The run continues from ${hundredths(message.now)} s on a new timeline.`);
         }
         moments.remember({ events: message.events, now: message.now, traced: message.traced });
+        if (freshAfterGap) {
+          freshAfterGap = false;
+          gaps = 0;
+        }
         if (message.pausedBy === 'failure' && state?.pausedBy !== 'failure') {
           say('Paused: the run has just failed.');
         }
@@ -658,20 +727,11 @@ if (
       case 'cluster':
         cluster = message.cluster;
         showCluster();
-        // A state comes just before its cluster: the line is written when both are in.
-        if (state !== null && run !== '') {
-          // The restart is said at the head of the line of the run that replaced it, for a few
-          // seconds, and then not again.
-          const now = performance.now();
-          if (notice !== '') {
-            noticeEnds ??= now + NOTICE_FOR;
-            if (now > noticeEnds) {
-              notice = '';
-              noticeEnds = null;
-            }
-          }
-          status.textContent = `${notice}${line(run, state, message.cluster, reduced.matches)}`;
-        }
+        writeLine();
+        break;
+      case 'replayed':
+        // The reopened run came back whole.
+        gaps = 0;
         break;
       case 'verdict':
         verdict = message.verdict;
@@ -696,7 +756,7 @@ if (
     run = '';
     forget();
     say('');
-    status.textContent = RESTARTED;
+    if (isLive()) status.textContent = RESTARTED;
     begin();
   });
   // No worker would start: the page is the still page again, with its own pictures and sentence.

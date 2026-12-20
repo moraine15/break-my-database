@@ -403,8 +403,8 @@ button.lab-control:active:not(:disabled) {
   transform: translateY(1px);
 }
 
-/* Play, while the run plays: pressed in. */
-.lab-play[aria-pressed='true'] {
+/* Pause, while the run plays: pressed in. */
+.lab-play.is-playing {
   background: var(--paper-2);
 }
 

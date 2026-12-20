@@ -131,7 +131,7 @@ test('without script the Lab is the still page', async ({ browser }) => {
 /** The run's event count on the status line. */
 async function shownEvents(page: Page): Promise<number> {
   const said = (await page.locator('#lab-status').textContent()) ?? '';
-  const events = /([\d,]+) events?\.$/.exec(said)?.[1];
+  const events = /(\d[\d,]*) events?\./.exec(said)?.[1];
   return events === undefined ? Number.NaN : Number(events.replaceAll(',', ''));
 }
 
@@ -182,7 +182,8 @@ test('the controls show with the live run, and the page names that run', async (
   await expect(page.locator('#finding')).toBeHidden();
   await expect(page.locator('#lab-meta')).toBeHidden();
   await expect(page.getByRole('button', { name: 'Cut off the leader' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Pause' })).toHaveAttribute('aria-pressed', 'true');
+  // Its name says what it does, so it has no pressed state.
+  await expect(page.getByRole('button', { name: 'Pause' })).not.toHaveAttribute('aria-pressed');
   await expect(page.getByRole('slider', { name: 'Time' })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Speed' })).toHaveValue('twentieth');
 });
@@ -200,7 +201,6 @@ test('by keyboard: pause, step, speed, cut off the leader, go back and change th
   await page.keyboard.press('Space');
   await expect(status).toContainText('paused at');
   await expect(page.locator('#lab-play')).toHaveText('Play');
-  await expect(page.locator('#lab-play')).toHaveAttribute('aria-pressed', 'false');
 
   // The right arrow steps, one event a press.
   const before = await shownEvents(page);
@@ -571,4 +571,29 @@ test('on a wide screen the transport row stays in the flow', async ({ page }) =>
   await page.setViewportSize({ width: 1440, height: 900 });
   await liveLab(page);
   await expect(page.locator('#lab-transport')).toHaveCSS('position', 'static');
+});
+
+test('a control turned off under the focus hands it to Play: Back at the start', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await liveLab(page);
+  await expect(page.locator('#lab-status')).toContainText('paused at 0.00 s');
+  await leaveControls(page);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => shownEvents(page)).toBe(2);
+  const back = page.getByRole('button', { name: 'Back' });
+  await tabTo(page, back);
+  await page.keyboard.press('Enter');
+  await expect.poll(() => shownEvents(page)).toBe(1);
+  await page.keyboard.press('Enter');
+  await expect.poll(() => shownEvents(page)).toBe(0);
+  await expect(back).toBeDisabled();
+  await expect(page.locator('#lab-play')).toBeFocused();
+  // The slider's own moment is known: its time is said with its place.
+  await expect(page.getByRole('slider', { name: 'Time' })).toHaveAttribute(
+    'aria-valuetext',
+    /^0\.00 s, after 0 of 2 events$/,
+  );
 });

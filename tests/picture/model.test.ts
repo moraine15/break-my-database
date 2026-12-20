@@ -917,7 +917,9 @@ describe('the picture model, fed as the trace arrives', { timeout: 120_000 }, ()
         const drawn = model.window(shown.from, shown.to, shown.heartbeats);
         // Lanes now end at the newest moment the model knows: where a window reaches past the
         // trace's last event, the scan's lanes, which ran on to the window's end, are cut there.
-        const known = drawn.knownUntil;
+        // The cut is worked out from the trace itself, not taken from the model it checks.
+        const newest = trace.at(-1)?.at ?? shown.from;
+        const known = Math.min(Math.max(newest, shown.from), shown.to);
         expect(same(drawn, doubled)).toEqual({
           ...scanned,
           knownUntil: undefined,

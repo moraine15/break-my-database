@@ -284,6 +284,19 @@ describe('the session that drives a run', { timeout: 60_000 }, () => {
     ]);
   });
 
+  it('says the past changed for a fault one event back, so the page drops its later trace', () => {
+    const page = started(calm(1));
+    playTo(page, 3_000);
+    const reached = lastState(page).events;
+    take(page, { kind: 'seek', events: reached - 1 });
+    work(page);
+    const { traced } = lastState(page);
+    take(page, { kind: 'cut-off-the-leader' });
+    const out = work(page);
+    expect(ofKind(out, 'kept')).toEqual([{ kind: 'kept', events: traced }]);
+    expect(page.trace).toHaveLength(traced);
+  });
+
   it('changes the past twice, and the link says only the last timeline', () => {
     const page = started(calm(1));
     playTo(page, 3_000);
