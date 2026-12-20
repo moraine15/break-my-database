@@ -5,6 +5,7 @@ import { MAX_EVENTS, MAX_RUN_MICROS } from '../../src/engine/kernel/sim.ts';
 import { micros } from '../../src/engine/kernel/units.ts';
 import type { Micros, NodeId } from '../../src/engine/kernel/units.ts';
 import { traceLine } from '../../src/engine/record/print.ts';
+import { KNOWN_RUNS } from '../../src/engine/search/known.ts';
 import {
   CALM,
   CHAOS,
@@ -143,6 +144,18 @@ describe('a run of the database', { timeout: 60_000 }, () => {
     const after = run.verdict().linearizable;
     expect(after).not.toBe(before);
     expect(after).toEqual(before);
+  });
+
+  it('lists the rules broken so far without checking, as the verdict does', () => {
+    // It breaks one-leader-per-term at 0.168318 s.
+    const run = createRun(KNOWN_RUNS['forget-the-vote'].description);
+    for (const moment of [100_000, 200_000, 5 * SECOND]) {
+      run.runUntil(micros(moment));
+      expect(run.violations()).toEqual(run.verdict().violations);
+    }
+    expect(run.violations().map(({ invariant }) => invariant)).toContain('one-leader-per-term');
+    // A copy each time: the caller cannot change the run's own list.
+    expect(run.violations()).not.toBe(run.violations());
   });
 
   it("keeps every server's log and commit index close together", () => {

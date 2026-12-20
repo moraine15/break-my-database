@@ -223,6 +223,8 @@ export interface Run {
   cluster(): ClusterView;
   /** Runs the checker if the history has grown since the last call; otherwise its answer then. */
   verdict(): Verdict;
+  /** The rules seen broken so far, as a copy, without running the checker: cheap to ask often. */
+  violations(): readonly Violation[];
   fingerprint(): number;
   snapshot(): RunSnapshot;
   restore(snapshot: RunSnapshot): void;
@@ -661,6 +663,7 @@ export function createRun(description: RunDescription, options: RunOptions = { t
       const { linearizable, explanation } = answered;
       return { violations: invariants.violations().slice(), linearizable, explanation };
     },
+    violations: () => invariants.violations().slice(),
     fingerprint: () => sim.fingerprint(),
     snapshot: () => ({
       sim: sim.snapshot(),
