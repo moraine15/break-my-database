@@ -43,7 +43,9 @@ const items = [
         {item.lines.map((line) => (
           <line class={line.kind} x1={line.x1} y1={line.y1} x2={line.x2} y2={line.y2} />
         ))}
-        {item.lines.length === 0 && <rect class="operation" x="2" y="2" width="24" height="10" />}
+        {item.lines.length === 0 && (
+          <path class="operation" d="M2 1H4V3H24V1H26V13H24V11H4V13H2Z" />
+        )}
       </svg>
       {item.text}
     </li>

@@ -6,7 +6,8 @@ import type { Micros } from '../engine/kernel/units.ts';
 
 // A trace drawn as one inline SVG, from the layout src/picture/geometry.ts gives it: one path for
 // each class of mark, and the words. Everything is placed by its own geometry and styled by class,
-// so the content policy holds.
+// so the content policy holds. The paths are cut to the drawing's frame by a clip path, which is
+// geometry, not style.
 
 interface Props {
   picture: Picture;
@@ -44,7 +45,7 @@ const drawing = geometry(picture, {
   roles,
   ...(marked === undefined ? {} : { marked }),
 });
-const { width, height, ticks, names, paths, operationLabels, labels } = drawing;
+const { width, height, frame, ticks, names, paths, operationLabels, labels } = drawing;
 const id = `trace-${form}-${String(width)}-${String(picture.from)}-${String(picture.to)}`;
 ---
 
@@ -83,10 +84,15 @@ const id = `trace-${form}-${String(width)}-${String(picture.from)}-${String(pict
       height={drawing.marked.height}
     />
   )}
+  <clipPath id={`${id}-frame`}>
+    <rect x={frame.x} y={frame.y} width={frame.width} height={frame.height} />
+  </clipPath>
   {/* The lanes come after the messages: where messages crowd, each server's line runs unbroken. */}
-  {paths.map((path) => (
-    <path class={path.kind} d={path.d} />
-  ))}
+  <g clip-path={`url(#${id}-frame)`}>
+    {paths.map((path) => (
+      <path class={path.kind} d={path.d} />
+    ))}
+  </g>
   {operationLabels.map((label) => (
     <text class="operation-label" x={label.x} y={label.y}>
       {label.text}
@@ -105,15 +111,25 @@ const id = `trace-${form}-${String(width)}-${String(picture.from)}-${String(pict
           />
         ),
     )}
-    {labels.map((label) => (
-      <text
-        class:list={{ 'mark-label': label.strong }}
-        x={label.x}
-        y={label.y}
-        text-anchor={label.anchor}
-      >
-        {label.text}
-      </text>
-    ))}
+    {labels.map((label) =>
+      label.scale === 1 ? (
+        <text
+          class:list={{ 'mark-label': label.strong }}
+          x={label.x}
+          y={label.y}
+          text-anchor={label.anchor}
+        >
+          {label.text}
+        </text>
+      ) : (
+        <text
+          class:list={{ 'mark-label': label.strong }}
+          transform={`translate(${String(label.x)} ${String(label.y)}) scale(${String(label.scale)})`}
+          text-anchor={label.anchor}
+        >
+          {label.text}
+        </text>
+      ),
+    )}
   </g>
 </svg>

@@ -1,5 +1,5 @@
 import type { Micros } from '../engine/kernel/units.ts';
-import type { LineKind, Picture } from './model.ts';
+import type { Bar, LineKind, Picture } from './model.ts';
 
 // A picture laid out for drawing: one path for each class of mark, and the words with where they
 // go, in the picture's own units. Every coordinate is rounded to one decimal. Three forms share one
@@ -10,7 +10,12 @@ import type { LineKind, Picture } from './model.ts';
 // - strip: a thin overview of a whole run, to the right: the lanes and the faults only.
 //
 // Meaning is carried by shape, and by class: a leader is a heavy lane, a follower a light one, a
-// candidate dashed; a vote request is a dashed line; a dropped or lost message ends in a cross.
+// candidate dashed; a vote request is a dashed line; a dropped or lost message ends in a cross. An
+// operation's own start and its answer are ends wider than its bar; where the window cuts it, it
+// ends square at the edge; with no answer yet, it is open at its far end.
+//
+// Everything is drawn true to time and cut by the frame, the stretch of the axis the window
+// covers: a message that runs past the window's edge leaves it on its own slope.
 
 export type Form = 'wide' | 'tall' | 'strip';
 
@@ -41,6 +46,8 @@ export interface Label extends Words {
   readonly strong: boolean;
   /** A small ground of paper under words set over the drawing, so no line runs through them. */
   readonly ground: Box | null;
+  /** 1, or less for a word too long for its room: drawn smaller from (x, y), never cut. */
+  readonly scale: number;
 }
 /** Every mark of one class, as one path: "M x y L x y M ...". */
 export interface Path {
@@ -50,6 +57,8 @@ export interface Path {
 export interface Drawing {
   readonly width: number;
   readonly height: number;
+  /** The stretch of the time axis the window covers, across the whole picture: the paths are cut to it. */
+  readonly frame: Box;
   readonly ticks: readonly Words[];
   /** The servers' names, then the clients'. */
   readonly names: readonly Words[];
@@ -77,6 +86,11 @@ const CROSS = 4.5;
 const STUB = 12;
 /** A line of text at 14px, in the tall picture's gutter. */
 const LINE = 16;
+/** How far an operation's own start or answer reaches past its bar on either side, and how long it is. */
+const CAP = 3;
+const CAP_LENGTH = 2;
+/** How far an operation with no answer is cut back at the middle of its far end. */
+const NOTCH = 6;
 
 function round(value: number): number {
   return Math.round(value * 10) / 10;
@@ -170,6 +184,70 @@ function sizes(form: Form, length: number | undefined): Sizes {
   }
 }
 
+/**
+ * The outline of an operation's bar from `begin` to `finish` along the time axis, at `across`, as
+ * points of (along, across). Its own start, and its answer, reach past the bar on either side; a
+ * start before the window is square at the edge; with no answer, its far end is cut back to a
+ * point at its middle. A bar too short for those shapes is a plain block.
+ */
+function operation(
+  begin: number,
+  finish: number,
+  across: number,
+  half: number,
+  bar: Bar,
+): [number, number][] {
+  const top = across - half;
+  const bottom = across + half;
+  const ownStart = !bar.startsBefore;
+  const answered = bar.to !== null;
+  // How far the open end is cut back: less on a short bar, and not at all on the shortest.
+  const notch = Math.min(NOTCH, finish - begin - (ownStart ? CAP_LENGTH : 0) - 2);
+  if (finish - begin < 2 * CAP_LENGTH + 2) {
+    const reach = ownStart || answered ? CAP : 0;
+    return [
+      [begin, top - reach],
+      [finish, top - reach],
+      [finish, bottom + reach],
+      [begin, bottom + reach],
+    ];
+  }
+  const start: [number, number][] = ownStart
+    ? [
+        [begin, top - CAP],
+        [begin + CAP_LENGTH, top - CAP],
+        [begin + CAP_LENGTH, top],
+      ]
+    : [[begin, top]];
+  const end: [number, number][] = answered
+    ? [
+        [finish - CAP_LENGTH, top],
+        [finish - CAP_LENGTH, top - CAP],
+        [finish, top - CAP],
+        [finish, bottom + CAP],
+        [finish - CAP_LENGTH, bottom + CAP],
+        [finish - CAP_LENGTH, bottom],
+      ]
+    : notch >= 2
+      ? [
+          [finish, top],
+          [finish - notch, across],
+          [finish, bottom],
+        ]
+      : [
+          [finish, top],
+          [finish, bottom],
+        ];
+  const back: [number, number][] = ownStart
+    ? [
+        [begin + CAP_LENGTH, bottom],
+        [begin + CAP_LENGTH, bottom + CAP],
+        [begin, bottom + CAP],
+      ]
+    : [[begin, bottom]];
+  return [...start, ...end, ...back];
+}
+
 /** One picture, laid out in one form. */
 export function geometry(picture: Picture, layout: Layout): Drawing {
   const { form, roles = false, marked } = layout;
@@ -212,11 +290,14 @@ export function geometry(picture: Picture, layout: Layout): Drawing {
   for (const mark of marks) {
     const [x, y] = at(mark.at, 0);
     if (tall) {
-      wrap(mark.text, gutter - 8).forEach((line, place) => {
+      // A single word longer than the gutter is drawn smaller to fit it.
+      const room = gutter - 8;
+      wrap(mark.text, room).forEach((line, place) => {
         labels.push({
-          ...words(gutter - 8, y + 24 + place * LINE, line, 'end'),
+          ...words(room, y + 24 + place * LINE, line, 'end'),
           strong: true,
           ground: null,
+          scale: Math.min(1, Math.floor((room / textWidth(line)) * 100) / 100),
         });
       });
     } else {
@@ -225,11 +306,17 @@ export function geometry(picture: Picture, layout: Layout): Drawing {
         ...words(x + 8, baseline, mark.text, 'start'),
         strong: true,
         ground: box(x + 4, baseline - 14, textWidth(mark.text) + 8, 18),
+        scale: 1,
       });
     }
   }
   for (const { said, across } of roleNames) {
-    labels.push({ ...words(end + 12, across + 5, said, 'start'), strong: false, ground: null });
+    labels.push({
+      ...words(end + 12, across + 5, said, 'start'),
+      strong: false,
+      ground: null,
+      scale: 1,
+    });
   }
 
   const height = tall
@@ -267,20 +354,27 @@ export function geometry(picture: Picture, layout: Layout): Drawing {
     const start = laneAt(line.from);
     const target = laneAt(line.to);
     const part = (share: number): number => start + (target - start) * share;
-    // A line that goes on past the window's edge runs to that edge, half way across, with no mark
-    // at the edge: nothing happened to it there.
-    const begin = at(line.sentAt, line.startsBefore ? part(0.5) : start);
-    if (line.endsAfter) {
+    if (line.trueEndedAt === null) {
+      // Still on its way when the trace ends, so when it gets there is not known: it runs to the
+      // window's edge, half way across, with no mark at the edge.
+      const begin = at(line.sentAt, line.startsBefore ? part(0.5) : start);
       stroke(kind, begin, at(line.endedAt, part(0.5)));
     } else if (line.outcome === 'dropped') {
       const stub = start + Math.sign(target - start) * STUB;
-      stroke(kind, begin, at(line.sentAt, stub));
+      stroke(kind, at(line.sentAt, start), at(line.sentAt, stub));
       cross(line.sentAt, stub);
-    } else if (line.outcome === 'lost') {
-      stroke(kind, begin, at(line.endedAt, part(0.6)));
-      cross(line.endedAt, part(0.6));
     } else {
-      stroke(kind, begin, at(line.endedAt, target));
+      // From where it was sent to where it ended, on its true slope, cut where it crosses the
+      // frame's edge. Past the edge it carries no mark: nothing happened to it there.
+      const across = line.outcome === 'lost' ? part(0.6) : target;
+      const sent = line.trueSentAt;
+      const ended = line.trueEndedAt;
+      const place = (time: number): number =>
+        ended === sent ? start : start + ((across - start) * (time - sent)) / (ended - sent);
+      stroke(kind, at(line.sentAt, place(line.sentAt)), at(line.endedAt, place(line.endedAt)));
+      if (line.outcome === 'lost' && !line.endsAfter) {
+        cross(line.endedAt, across);
+      }
     }
   }
 
@@ -300,20 +394,17 @@ export function geometry(picture: Picture, layout: Layout): Drawing {
   const operationLabels: Words[] = [];
   for (const bar of strip ? [] : bars) {
     const across = clientAt(bar.client - servers);
-    const [x1, y1] = at(bar.from, across);
-    const [x2, y2] = at(bar.to ?? to, across);
-    const half = size.opWidth / 2;
-    const shape = tall
-      ? box(x1 - half, y1, size.opWidth, Math.max(2, y2 - y1))
-      : box(x1, y1 - half, Math.max(2, x2 - x1), size.opWidth);
+    const begin = along(bar.from);
+    const length = Math.max(2, along(bar.to ?? to) - begin);
+    const outline = operation(begin, begin + length, across, size.opWidth / 2, bar);
     const kind = bar.to === null ? 'operation operation--open' : 'operation';
     const list = filled.get(kind) ?? [];
     list.push(
-      `M${text(shape.x)} ${text(shape.y)}h${text(shape.width)}v${text(shape.height)}h${text(-shape.width)}z`,
+      `M${outline.map(([on, off]) => (tall ? [off, on] : [on, off]).map(text).join(' ')).join('L')}z`,
     );
     filled.set(kind, list);
-    if (!tall && shape.width >= labelWidth(bar.label)) {
-      operationLabels.push(words(x1 + 8, y1 + 5, bar.label, 'start'));
+    if (!tall && round(length) >= labelWidth(bar.label)) {
+      operationLabels.push(words(begin + 8, across + 5, bar.label, 'start'));
     }
   }
 
@@ -375,9 +466,14 @@ export function geometry(picture: Picture, layout: Layout): Drawing {
         )
       : null;
 
+  const frame = tall
+    ? box(0, size.start, Math.ceil(width), size.length)
+    : box(size.start, 0, size.length, Math.ceil(height));
+
   return {
     width: Math.ceil(width),
     height: Math.ceil(height),
+    frame,
     ticks,
     names,
     marked: window,
