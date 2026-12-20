@@ -4,11 +4,25 @@ import { describe, expect, it } from 'vitest';
 const directory = '.github/workflows';
 const workflows = readdirSync(directory).map((name) => `${directory}/${name}`);
 
-/** The script of every `run:` step, with the lines of a block that follows `run: |` or `run: >`. */
+/**
+ * The script of every `run:` key, whether it opens its step or follows another key: its own line,
+ * and the lines below it indented deeper than the key, as a block after `run: |` or `run: >` is.
+ */
 function scripts(text: string): string[] {
-  return [...text.matchAll(/^(\s*)-?\s*run:(.*(?:\n\1\s{3,}\S.*)*)/gm)].map((match) =>
-    (match[2] ?? '').trim(),
-  );
+  const lines = text.split('\n');
+  return lines.flatMap((line, at) => {
+    const key = /^(\s*(?:-\s+)?)run:(.*)$/.exec(line);
+    if (key === null) {
+      return [];
+    }
+    const column = (key[1] ?? '').length;
+    const below = lines.slice(at + 1);
+    const end = below.findIndex(
+      (next) => next.trim() !== '' && next.length - next.trimStart().length <= column,
+    );
+    const block = end === -1 ? below : below.slice(0, end);
+    return [[key[2] ?? '', ...block].join('\n').trim()];
+  });
 }
 
 /** The lines of one job, from its name to the next job or the end of the file. */
@@ -27,6 +41,27 @@ function actions(text: string): string[] {
 describe('CI workflows', () => {
   it('exist', () => {
     expect(workflows.length).toBeGreaterThan(0);
+  });
+
+  it('finds every script, a block under a step whose first key is another too', () => {
+    const text = [
+      'steps:',
+      '      - run: one line',
+      '      - name: a block',
+      '        run: |',
+      '          first line',
+      '',
+      '          second line',
+      '        env:',
+      '          A: b',
+      '      - run: >',
+      '          folded',
+    ].join('\n');
+    expect(scripts(text)).toEqual([
+      'one line',
+      '|\n          first line\n\n          second line',
+      '>\n          folded',
+    ]);
   });
 
   it.each(workflows)('%s pins every action and starts read-only', (file) => {
@@ -82,6 +117,8 @@ describe('CI workflows', () => {
     it('reads nothing secret and puts no expression in a script', () => {
       const text = read('fuzz.yml');
       expect(text).not.toMatch(/secrets\./);
+      // Nowhere in the file, so no script can hold one, however it is written.
+      expect(text).not.toContain('${{');
       const run = scripts(text);
       expect(run.length).toBeGreaterThan(0);
       for (const script of run) {
