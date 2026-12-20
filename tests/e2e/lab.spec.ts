@@ -268,9 +268,7 @@ test('by keyboard: pause, step, speed, cut off the leader, go back and change th
   await expect(page.locator('#lab-note')).toHaveText(
     /^The run continues from \d+\.\d\d s on a new timeline\.$/,
   );
-  // The fault happens a microsecond after the moment it was asked at: play on to it.
-  await leaveControls(page);
-  await page.keyboard.press('Space');
+  // Asked for while the run rests, the fault is listed at once, a microsecond on, as it will happen.
   await expect(faults.locator('.num')).toHaveCount(1);
   await expect(faults).toHaveCount(1);
   const newAt = Number((await faults.first().locator('.num').textContent())?.replace(/\s*s$/, ''));

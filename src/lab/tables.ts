@@ -1,4 +1,5 @@
 import type { InvariantName } from '../engine/check/invariants.ts';
+import type { Intervention } from '../engine/kernel/faults.ts';
 import type { Micros } from '../engine/kernel/units.ts';
 import { eventText, faultText, invariantWords, seconds } from '../engine/record/print.ts';
 import type { TraceEvent } from '../engine/record/trace.ts';
@@ -63,6 +64,20 @@ export function faultRows(trace: readonly TraceEvent[], upTo: number): TimedRow[
     }
   }
   return rows;
+}
+
+/**
+ * The faults asked for at the moment `now` that the run has not reached yet: a fault takes effect
+ * a microsecond after it is asked for, so one asked while the run rests is not in its trace until
+ * the run goes on. From the run's description (its link), whose faults are in time order.
+ */
+export function dueRows(asked: readonly Intervention[], now: Micros): TimedRow[] {
+  return asked
+    .filter((intervention) => intervention.at === now + 1)
+    .map((intervention) => ({
+      text: faultText(intervention.fault, SERVERS),
+      at: seconds(intervention.at),
+    }));
 }
 
 /** The last SHOWN_EVENTS of the first `upTo` trace entries. */

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   clusterRows,
+  dueRows,
   eventRows,
   faultRows,
   SHOWN_EVENTS,
@@ -63,6 +64,19 @@ describe('the faults list', () => {
       { text: 'isolate n2 (not applied)', at: '3.000000' },
     ]);
     expect(faultRows(trace, 1)).toEqual([]);
+  });
+});
+
+describe('a fault asked for while the run rests', () => {
+  it('is listed as due: it happens a microsecond after the moment it was asked at', () => {
+    const asked = [
+      { at: micros(1_000_000), fault: { kind: 'crash' as const, node: nodeId(1) } },
+      { at: micros(2_310_001), fault: { kind: 'isolate' as const, node: nodeId(2) } },
+      { at: micros(4_000_000), fault: { kind: 'heal-all' as const } },
+    ];
+    expect(dueRows(asked, micros(2_310_000))).toEqual([{ text: 'isolate n3', at: '2.310001' }]);
+    // Faults of an earlier or a later moment are the trace's, or not yet asked on this timeline.
+    expect(dueRows(asked, micros(2_309_999))).toEqual([]);
   });
 });
 

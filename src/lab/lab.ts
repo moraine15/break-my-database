@@ -1,4 +1,5 @@
 import type { Micros, NodeId } from '../engine/kernel/units.ts';
+import { decodeRunLink } from '../engine/record/link.ts';
 import { seedText } from '../engine/record/print.ts';
 import { CALM, ENGINE_VERSION, SERVERS } from '../engine/run.ts';
 import type { TraceEvent } from '../engine/record/trace.ts';
@@ -13,6 +14,7 @@ import { createMoments, createSeekLater, enabled, messagesFor, pressFor } from '
 import type { Control, Moment, Where } from './controls.ts';
 import type { FromWorker, Speed } from './protocol.ts';
 import {
+  dueRows,
   eventRows,
   faultRows,
   fillCluster,
@@ -365,7 +367,11 @@ if (
       events.length === 0
         ? `None yet at ${hundredths(at.now)} s`
         : `The last ${String(events.length)} up to ${hundredths(at.now)} s`;
-    fillFaults(faultsList, faultRows(trace, at.traced));
+    // A fault asked for while the run rests is in the run's link before it is in its trace.
+    const decoded =
+      state !== null && !state.playing && shown === null ? decodeRunLink(state.link) : null;
+    const due = decoded?.ok === true ? dueRows(decoded.link.description.interventions, at.now) : [];
+    fillFaults(faultsList, [...faultRows(trace, at.traced), ...due]);
   };
 
   const showCluster = (): void => {
