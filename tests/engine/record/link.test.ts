@@ -30,6 +30,8 @@ const n = nodeId;
 const at = micros;
 
 const CALM_SEED = { high: 0, low: 0x9c4107e2 };
+// Of the 100,000 changed links the fuzz below decodes, how many are still valid links.
+const ACCEPTED_AFTER_CHANGES = 11_276;
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 
 function description(overrides: Partial<RunDescription> = {}): RunDescription {
@@ -406,14 +408,17 @@ describe('a link that is not one', () => {
     );
   });
 
-  it('names only servers there are, through the check of the description', () => {
+  it('refuses itself a server id no run can have, past the 16 a node id holds', () => {
     expect(decodeRunLink(textOf(raw({ faults: [[0, 3, ...varint(200)]] })))).toEqual(
       refused('no such server'),
     );
-    expect(decodeRunLink(textOf(raw({ faults: [[0, 0, 1, 7]] })))).toEqual(
+    expect(decodeRunLink(textOf(raw({ faults: [[0, 2, ...varint(1 << 20)]] })))).toEqual(
       refused('no such server'),
     );
-    expect(decodeRunLink(textOf(raw({ faults: [[0, 2, ...varint(1 << 20)]] })))).toEqual(
+  });
+
+  it('leaves the rest of a fault to the check of the description', () => {
+    expect(decodeRunLink(textOf(raw({ faults: [[0, 0, 1, 7]] })))).toEqual(
       refused('no such server'),
     );
     expect(decodeRunLink(textOf(raw({ faults: [[0, 2, 0b10_0001]] })))).toEqual(
@@ -471,6 +476,82 @@ describe('a link from a stranger', { timeout: 60_000 }, () => {
       // The same bytes behind a good first byte, so that the reader goes past it.
       expect(() => decodeRunLink(textOf([LINK_FORMAT, ...bytes]))).not.toThrow();
     }
+  });
+
+  // Random text is refused at its first bytes. Small changes to valid links reach every field of
+  // every kind of fault: a changed link is refused, or it is a link whose own text it is, so two
+  // texts never give one link.
+  it('never throws for 100,000 valid links changed a little, and accepts only their one text', () => {
+    const rng = createRng({ high: 8, low: 8 }, 'faults');
+    const many = link(
+      {
+        plantedBug: 'apply-twice',
+        chaos: { messages: true, schedule: false },
+        seed: { high: 0x0102_0304, low: 0xa0b0_c0d0 },
+        interventions: Array.from({ length: 36 }, (_, index) => ({
+          at: at(1000 + index * 70_000),
+          fault: NINE[index % NINE.length] ?? { kind: 'heal-all' },
+        })),
+      },
+      5000,
+      0x583dea73,
+    );
+    const drawn = drawLink(createRng({ high: 8, low: 9 }, 'clients'));
+    const valid = [bytesOf(encodeRunLink(many)), bytesOf(encodeRunLink(drawn))];
+    const letter = () => ALPHABET[rng.below(64)] ?? 'A';
+    let accepted = 0;
+    for (let input = 0; input < 100_000; input += 1) {
+      const first = valid[rng.below(2)] ?? [];
+      let bytes = first.slice();
+      if (rng.chance(1, 8)) {
+        // Splice the start of one valid link to the end of another.
+        const second = valid[rng.below(2)] ?? [];
+        bytes = [
+          ...first.slice(0, rng.below(first.length)),
+          ...second.slice(rng.below(second.length)),
+        ];
+      }
+      for (let edit = rng.between(1, 3); edit > 0; edit -= 1) {
+        const place = rng.below(bytes.length + 1);
+        switch (rng.below(4)) {
+          case 0:
+            bytes[place] = (bytes[place] ?? 0) ^ (1 << rng.below(8));
+            break;
+          case 1:
+            bytes[place] = [0, 1, 4, 7, 8, 9, 0x0f, 0x10, 0x7f, 0x80, 0xff][rng.below(11)] ?? 0;
+            break;
+          case 2:
+            bytes.splice(place, 0, rng.below(256));
+            break;
+          default:
+            bytes.splice(place, 1);
+        }
+      }
+      let text = textOf(bytes);
+      if (rng.chance(1, 4)) {
+        const place = rng.below(text.length + 1);
+        switch (rng.below(4)) {
+          case 0:
+            text = `${text.slice(0, place)}${letter()}${text.slice(place + 1)}`;
+            break;
+          case 1:
+            text = `${text.slice(0, place)}${letter()}${text.slice(place)}`;
+            break;
+          case 2:
+            text = `${text.slice(0, place)}${text.slice(place + 1)}`;
+            break;
+          default:
+            text = text.slice(0, place);
+        }
+      }
+      const decoded = decodeRunLink(text);
+      if (decoded.ok) {
+        accepted += 1;
+        expect(encodeRunLink(decoded.link)).toBe(text);
+      }
+    }
+    // The same every time: the changes are drawn from a seed.
+    expect(accepted).toBe(ACCEPTED_AFTER_CHANGES);
   });
 
   it('decodes the longest valid link in well under 5 ms', () => {

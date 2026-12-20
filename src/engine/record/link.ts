@@ -27,10 +27,17 @@ import type { DescriptionProblem, RunDescription } from '../run.ts';
 // A number is unsigned LEB128: seven bits to a byte, low bits first, the top bit set on every
 // byte but the last; at most five bytes and 2^32 - 1, and never written longer than it needs, so
 // every link has exactly one text. The decoder takes text from anyone: it never throws, and every
-// loop in it has a bound that does not depend on what the text says.
+// loop in it has a bound that does not depend on what the text says. Since a partition's side is
+// one bit per server, a decoded partition lists its servers in ascending order, whatever order
+// the description that was encoded gave them in.
 
 export const LINK_FORMAT = 1;
-export const MAX_LINK_CHARS = 4_600; // 256 faults at their longest, and the header, in base64url
+/**
+ * The longest valid link today is 3,519 characters (2,639 bytes: 256 slow links of 7 bytes, their
+ * time gaps, and the header; the tests build it). The limit is deliberately above that: a roomy
+ * bound on a stranger's text costs nothing, and leaves room for a later format.
+ */
+export const MAX_LINK_CHARS = 4_600;
 
 /** A run as a link carries it: what to run, how far, and what that must give. */
 export interface RunLink {
