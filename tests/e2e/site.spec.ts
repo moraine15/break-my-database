@@ -288,8 +288,9 @@ test.describe('the Lab', () => {
     await expect(page.getByRole('table', { name: 'Events' }).locator('tbody tr')).toHaveCount(12);
     await expect(page.getByRole('heading', { name: 'Planted bug' })).toBeVisible();
 
-    // A still screen: no control that does nothing.
-    await expect(page.locator('button')).toHaveCount(0);
+    // A still screen: no control that does nothing. The live controls are in the page, hidden.
+    await expect(page.locator('button:visible, select:visible, input:visible')).toHaveCount(0);
+    await expect(page.getByRole('button')).toHaveCount(0);
     await context.close();
   });
 
