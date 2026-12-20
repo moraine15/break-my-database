@@ -191,7 +191,7 @@ describe('the lines that cross the edge of a picture', () => {
     const trace = [...booted, sent(800, 1, 0, 1, entries, [1_500]), lost(1_500, 1, 0, 1)];
     const [line] = picture(trace, SERVERS, window(100, 1_000)).lines;
     expect(line).toMatchObject({ sentAt: 800, endedAt: 1_000, startsBefore: false });
-    expect(line).toMatchObject({ trueSentAt: 800, trueEndedAt: 1_500 });
+    expect(line).toMatchObject({ trueSentAt: 800, trueEndedAt: 1_500, dueAt: 1_500 });
     expect(line?.endsAfter).toBe(true);
   });
 
@@ -199,7 +199,7 @@ describe('the lines that cross the edge of a picture', () => {
     const trace = [...booted, sent(900, 2, 0, 1, entries, [1_100])];
     const [line] = picture(trace, SERVERS, window(100, 1_000)).lines;
     expect(line).toMatchObject({ sentAt: 900, endedAt: 1_000, startsBefore: false });
-    expect(line).toMatchObject({ trueSentAt: 900, trueEndedAt: null });
+    expect(line).toMatchObject({ trueSentAt: 900, trueEndedAt: null, dueAt: 1_100 });
     expect(line?.endsAfter).toBe(true);
   });
 
@@ -231,6 +231,7 @@ describe('the lines of a picture', () => {
         endedAt: 150,
         trueSentAt: 50,
         trueEndedAt: 150,
+        dueAt: 150,
         outcome: 'delivered',
         startsBefore: true,
         endsAfter: false,
@@ -253,6 +254,7 @@ describe('the lines of a picture', () => {
         endedAt: 200,
         trueSentAt: 200,
         trueEndedAt: 200,
+        dueAt: null,
         outcome: 'dropped',
         startsBefore: false,
         endsAfter: false,
@@ -285,6 +287,7 @@ describe('the lines of a picture', () => {
         endedAt: 260,
         trueSentAt: 200,
         trueEndedAt: 260,
+        dueAt: 260,
         outcome: 'lost',
         startsBefore: false,
         endsAfter: false,
@@ -309,6 +312,7 @@ describe('the lines of a picture', () => {
         endedAt: 230,
         trueSentAt: 200,
         trueEndedAt: 230,
+        dueAt: 230,
         outcome: 'delivered',
         startsBefore: false,
         endsAfter: false,
@@ -322,6 +326,7 @@ describe('the lines of a picture', () => {
         endedAt: 250,
         trueSentAt: 200,
         trueEndedAt: 250,
+        dueAt: 250,
         outcome: 'delivered',
         startsBefore: false,
         endsAfter: false,
@@ -387,6 +392,7 @@ describe('the lines of a picture', () => {
         endedAt: 110,
         trueSentAt: 100,
         trueEndedAt: 110,
+        dueAt: 110,
         outcome: 'delivered',
         startsBefore: false,
         endsAfter: false,
@@ -400,6 +406,7 @@ describe('the lines of a picture', () => {
         endedAt: 120,
         trueSentAt: 110,
         trueEndedAt: 120,
+        dueAt: 120,
         outcome: 'delivered',
         startsBefore: false,
         endsAfter: false,
@@ -413,6 +420,7 @@ describe('the lines of a picture', () => {
         endedAt: 140,
         trueSentAt: 130,
         trueEndedAt: 140,
+        dueAt: 140,
         outcome: 'delivered',
         startsBefore: false,
         endsAfter: false,
@@ -464,7 +472,7 @@ describe('the lines of a picture', () => {
 });
 
 describe('the bars of a picture', () => {
-  it('leaves the end of an operation with no answer inside the window open', () => {
+  it('cuts an operation answered after the window at its end, and leaves one with no answer open', () => {
     const trace = [
       ...booted,
       invoked(300, 5, 1, { kind: 'write', key: 'x', value: 21 }),
@@ -472,8 +480,56 @@ describe('the bars of a picture', () => {
       completed(1_200, 6, 1, { kind: 'read', value: 37 }),
     ];
     expect(picture(trace, SERVERS, window(0, 1_000)).bars).toEqual([
-      { client: C1, name: 'c1', from: 300, to: null, label: 'write x = 21', startsBefore: false },
-      { client: C2, name: 'c2', from: 400, to: null, label: 'read y', startsBefore: false },
+      {
+        client: C1,
+        name: 'c1',
+        from: 300,
+        to: null,
+        label: 'write x = 21',
+        startsBefore: false,
+        endsAfter: false,
+        openUntil: 1_000,
+      },
+      {
+        client: C2,
+        name: 'c2',
+        from: 400,
+        to: 1_000,
+        label: 'read y',
+        startsBefore: false,
+        endsAfter: true,
+        openUntil: null,
+      },
+    ]);
+  });
+
+  it('leaves an operation with no answer open up to the newest moment the model knows', () => {
+    const trace = [
+      ...booted,
+      invoked(300, 5, 1, { kind: 'read', key: 'x' }),
+      role(700, 0, 'follower', 0),
+    ];
+    const drawn = picture(trace, SERVERS, window(0, 1_000));
+    expect(drawn.knownUntil).toBe(700);
+    expect(drawn.bars).toMatchObject([{ to: null, endsAfter: false, openUntil: 700 }]);
+    // A window that ends before the newest moment knows the run to its end.
+    expect(picture(trace, SERVERS, window(0, 500)).knownUntil).toBe(500);
+  });
+
+  it('ends an operation given up when its client asks again, and draws it in no later window', () => {
+    const trace = [
+      ...booted,
+      invoked(100, 5, 1, { kind: 'read', key: 'x' }),
+      invoked(400, 5, 2, { kind: 'read', key: 'y' }),
+      completed(600, 5, 2, { kind: 'read', value: 1 }),
+      role(2_000, 0, 'follower', 0),
+    ];
+    expect(picture(trace, SERVERS, window(0, 1_000)).bars).toMatchObject([
+      { from: 100, to: null, openUntil: 400 },
+      { from: 400, to: 600 },
+    ]);
+    expect(picture(trace, SERVERS, window(500, 1_000)).bars).toMatchObject([
+      { from: 500, to: 600, startsBefore: true },
     ]);
   });
 
@@ -492,8 +548,26 @@ describe('the bars of a picture', () => {
       completed(550, 6, 3, { kind: 'read', value: null }),
     ];
     expect(picture(trace, SERVERS, window(100, 1_000)).bars).toEqual([
-      { client: C1, name: 'c1', from: 100, to: 150, label: 'write x = 21', startsBefore: true },
-      { client: C1, name: 'c1', from: 200, to: 250, label: 'read y: 37', startsBefore: false },
+      {
+        client: C1,
+        name: 'c1',
+        from: 100,
+        to: 150,
+        label: 'write x = 21',
+        startsBefore: true,
+        endsAfter: false,
+        openUntil: null,
+      },
+      {
+        client: C1,
+        name: 'c1',
+        from: 200,
+        to: 250,
+        label: 'read y: 37',
+        startsBefore: false,
+        endsAfter: false,
+        openUntil: null,
+      },
       {
         client: C2,
         name: 'c2',
@@ -501,6 +575,8 @@ describe('the bars of a picture', () => {
         to: 350,
         label: 'x from 21 to 37: swapped',
         startsBefore: false,
+        endsAfter: false,
+        openUntil: null,
       },
       {
         client: C2,
@@ -509,6 +585,8 @@ describe('the bars of a picture', () => {
         to: 450,
         label: 'z from 1 to 2: not swapped',
         startsBefore: false,
+        endsAfter: false,
+        openUntil: null,
       },
       {
         client: C2,
@@ -517,6 +595,8 @@ describe('the bars of a picture', () => {
         to: 550,
         label: 'read z: nothing written yet',
         startsBefore: false,
+        endsAfter: false,
+        openUntil: null,
       },
     ]);
   });
@@ -588,6 +668,22 @@ describe('the picture of the recorded run', { timeout: 60_000 }, () => {
           expect(next.from).toBe(span.to);
         }
       });
+    }
+  });
+
+  it("cuts the operations answered just after the pages' windows at the window's end, and leaves none open", () => {
+    // The home page's window, then the Lab's.
+    const home = picture(run.trace, SERVERS, window(1_900_000, 2_600_000, false));
+    const lab = picture(run.trace, SERVERS, window(1_800_000, 2_800_000, false));
+    const cut = (drawn: Picture): string[] =>
+      drawn.bars.filter((bar) => bar.endsAfter).map((bar) => bar.name);
+    expect(cut(home)).toEqual(['c3']);
+    expect(cut(lab)).toEqual(['c2', 'c3']);
+    for (const drawn of [home, lab]) {
+      expect(drawn.bars.filter((bar) => bar.to === null)).toEqual([]);
+      for (const bar of drawn.bars.filter((one) => one.endsAfter)) {
+        expect(bar.to).toBe(drawn.to);
+      }
     }
   });
 

@@ -217,8 +217,9 @@ describe('the geometry of a picture', () => {
       // Asked inside it and answered inside it.
       asked(500, 5, 2),
       { kind: 'completed', at: at(700), client: n(5), number: 2, result: { kind: 'written' } },
-      // Asked inside it and not answered.
+      // Asked inside it and not answered: the trace goes on past the window without an answer.
       asked(800, 5, 3),
+      role(1_500, 0, 'follower', 0),
     ] satisfies TraceEvent[];
     const [before = [], inside = [], open = []] = points(
       [
@@ -250,6 +251,114 @@ describe('the geometry of a picture', () => {
       // The far end is cut back to a point in the middle: the bar is open there.
       expect(open).toContainEqual([1_194, C1]);
     });
+
+    it('cuts one answered after the window square at the edge, with no notch', () => {
+      const later = [
+        ...trace.slice(0, -1),
+        { kind: 'completed', at: at(1_100), client: n(5), number: 3, result: { kind: 'written' } },
+      ] satisfies TraceEvent[];
+      const drawing = geometry(drawn(later, 100, 1_000), { form: 'wide' });
+      expect(kinds(drawing)).not.toContain('operation operation--open');
+      const cut = points(path(drawing, 'operation')).at(-1) ?? [];
+      expect(Math.max(...cut.map(([x]) => x))).toBe(1_200);
+      expect(across(cut, 1_200).sort((a, b) => a - b)).toEqual([C1 - 11, C1 + 11]);
+      expect(cut.filter(([x]) => x > 1_190 && x < 1_200)).toEqual([]);
+    });
+
+    it('draws one with no answer open only up to the newest moment the model knows', () => {
+      const drawing = geometry(drawn(trace.slice(0, -1), 100, 1_000), { form: 'wide' });
+      const stub = points(path(drawing, 'operation operation--open')).at(-1) ?? [];
+      // Asked at 800, the newest event: nothing is known after it, so there is nothing to draw
+      // but the plainest stub.
+      expect(Math.min(...stub.map(([x]) => x))).toBeCloseTo(40 + (700 / 900) * 1_160, 1);
+      expect(Math.max(...stub.map(([x]) => x))).toBeLessThan(950);
+    });
+
+    it('keeps the square start of a short bar cut by the window, and draws a short open one plain', () => {
+      const short = [
+        ...booted,
+        // Asked before the window and answered 3 microseconds into it: about 4 px long.
+        asked(50, 5, 1),
+        { kind: 'completed', at: at(103), client: n(5), number: 1, result: { kind: 'written' } },
+        // Asked 2 microseconds before the newest event and not answered.
+        asked(500, 6, 1),
+        role(502, 0, 'follower', 0),
+      ] satisfies TraceEvent[];
+      const drawing = geometry(drawn(short, 100, 1_000), { form: 'wide' });
+      const [cut = []] = points(path(drawing, 'operation'));
+      expect(Math.max(...cut.map(([x]) => x)) - 40).toBeLessThan(6);
+      expect(across(cut, 40).sort((a, b) => a - b)).toEqual([C1 - 11, C1 + 11]);
+      // The open stub is a plain block: no end wider than its bar, no notch.
+      const [stub = []] = points(path(drawing, 'operation operation--open'));
+      expect(stub).toHaveLength(4);
+      expect(new Set(stub.map(([, y]) => y))).toEqual(new Set([C1 + 30 - 11, C1 + 30 + 11]));
+    });
+  });
+
+  describe('a message on its way', () => {
+    // n1 at 68 to n2 at 108, sent at 800 and due at 1,500.
+    const onItsWay = [...booted, sent(800, 1, 0, 1, entries, 1_500)];
+    const newest = (time: number): TraceEvent => role(time, 0, 'follower', 0);
+
+    it('is drawn on its true slope toward its due arrival, up to the newest moment known, with no end mark', () => {
+      const drawing = geometry(drawn([...onItsWay, newest(900)], 100, 1_000), { form: 'wide' });
+      // At 900, 1/7 of the way to its arrival: 68 + 40 / 7.
+      expect(path(drawing, 'message message--entries')).toBe('M942.2 68L1071.1 73.7');
+      expect(kinds(drawing)).not.toContain('message message--cross');
+    });
+
+    it('keeps its slope once its arrival is known, and then ends at its target', () => {
+      const along = (time: number): number => 40 + ((time - 100) / 1_900) * 1_160;
+      const [before = []] = points(
+        path(
+          geometry(drawn([...onItsWay, newest(900)], 100, 2_000), { form: 'wide' }),
+          'message message--entries',
+        ),
+      );
+      const [after = []] = points(
+        path(
+          geometry(drawn([...onItsWay, delivered(1_500, 1, 0, 1, entries)], 100, 2_000), {
+            form: 'wide',
+          }),
+          'message message--entries',
+        ),
+      );
+      expect(after).toEqual([
+        [Math.round(along(800) * 10) / 10, 68],
+        [Math.round(along(1_500) * 10) / 10, 108],
+      ]);
+      expect(before[0]).toEqual(after[0]);
+      const slope = (line: [number, number][]): number => {
+        const [[x1, y1] = [0, 0], [x2, y2] = [0, 0]] = line;
+        return (y2 - y1) / (x2 - x1);
+      };
+      expect(slope(before)).toBeCloseTo(slope(after), 2);
+    });
+
+    it('is cut by the frame on that slope when it is due after the window', () => {
+      const drawing = geometry(drawn([...onItsWay, newest(1_600)], 100, 1_000), { form: 'wide' });
+      expect(path(drawing, 'message message--entries')).toBe('M942.2 68L1200 79.4');
+    });
+  });
+
+  it('cuts messages and operations to the frame, and draws lanes, crosses and fault marks whole', () => {
+    const drawing = geometry(
+      drawn([...elected, ...clients, fault(100, { kind: 'isolate', node: n(2) })], 100, 1_000),
+      { form: 'wide' },
+    );
+    expect(drawing.paths.filter((one) => one.clipped).map((one) => one.kind)).toEqual([
+      'message message--vote-request',
+      'message message--vote',
+      'message message--entries',
+      'operation operation--open',
+    ]);
+    expect(drawing.paths.filter((one) => !one.clipped).map((one) => one.kind)).toEqual([
+      'mark',
+      'message message--cross',
+      'lane lane--follower',
+      'lane lane--candidate',
+      'lane lane--leader',
+    ]);
   });
 
   it('ends a dropped line in a cross near where it was sent', () => {

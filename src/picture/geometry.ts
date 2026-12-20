@@ -53,6 +53,11 @@ export interface Label extends Words {
 export interface Path {
   readonly kind: string;
   readonly d: string;
+  /**
+   * Cut to the frame: the messages and the operations. Lanes end at the frame, and the fault marks
+   * and the crosses are drawn whole, even at an edge.
+   */
+  readonly clipped: boolean;
 }
 export interface Drawing {
   readonly width: number;
@@ -91,6 +96,8 @@ const CAP = 3;
 const CAP_LENGTH = 2;
 /** How far an operation with no answer is cut back at the middle of its far end. */
 const NOTCH = 6;
+/** The shortest bar that has room for its ends' shapes: two ends and 2 px between them. */
+const SHORTEST = 2 * CAP_LENGTH + 2;
 
 function round(value: number): number {
   return Math.round(value * 10) / 10;
@@ -186,9 +193,12 @@ function sizes(form: Form, length: number | undefined): Sizes {
 
 /**
  * The outline of an operation's bar from `begin` to `finish` along the time axis, at `across`, as
- * points of (along, across). Its own start, and its answer, reach past the bar on either side; a
- * start before the window is square at the edge; with no answer, its far end is cut back to a
- * point at its middle. A bar too short for those shapes is a plain block.
+ * points of (along, across).
+ * - Its own start, and its answer, are ends that reach past the bar on either side.
+ * - Where the window cuts it (asked before the window, or answered after it), it ends square at
+ *   the frame's edge.
+ * - With no answer in the trace so far, its far end is open: cut back to a point at its middle.
+ * A bar too short for those shapes is drawn plain, so that it claims nothing it cannot show.
  */
 function operation(
   begin: number,
@@ -200,16 +210,13 @@ function operation(
   const top = across - half;
   const bottom = across + half;
   const ownStart = !bar.startsBefore;
-  const answered = bar.to !== null;
-  // How far the open end is cut back: less on a short bar, and not at all on the shortest.
-  const notch = Math.min(NOTCH, finish - begin - (ownStart ? CAP_LENGTH : 0) - 2);
-  if (finish - begin < 2 * CAP_LENGTH + 2) {
-    const reach = ownStart || answered ? CAP : 0;
+  const end = bar.to === null ? 'open' : bar.endsAfter ? 'cut' : 'answer';
+  if (finish - begin < SHORTEST) {
     return [
-      [begin, top - reach],
-      [finish, top - reach],
-      [finish, bottom + reach],
-      [begin, bottom + reach],
+      [begin, top],
+      [finish, top],
+      [finish, bottom],
+      [begin, bottom],
     ];
   }
   const start: [number, number][] = ownStart
@@ -219,25 +226,28 @@ function operation(
         [begin + CAP_LENGTH, top],
       ]
     : [[begin, top]];
-  const end: [number, number][] = answered
-    ? [
-        [finish - CAP_LENGTH, top],
-        [finish - CAP_LENGTH, top - CAP],
-        [finish, top - CAP],
-        [finish, bottom + CAP],
-        [finish - CAP_LENGTH, bottom + CAP],
-        [finish - CAP_LENGTH, bottom],
-      ]
-    : notch >= 2
+  // How far the open end is cut back: less on a short bar.
+  const notch = Math.min(NOTCH, finish - begin - (ownStart ? CAP_LENGTH : 0) - 2);
+  const far: [number, number][] =
+    end === 'answer'
       ? [
-          [finish, top],
-          [finish - notch, across],
-          [finish, bottom],
+          [finish - CAP_LENGTH, top],
+          [finish - CAP_LENGTH, top - CAP],
+          [finish, top - CAP],
+          [finish, bottom + CAP],
+          [finish - CAP_LENGTH, bottom + CAP],
+          [finish - CAP_LENGTH, bottom],
         ]
-      : [
-          [finish, top],
-          [finish, bottom],
-        ];
+      : end === 'open'
+        ? [
+            [finish, top],
+            [finish - notch, across],
+            [finish, bottom],
+          ]
+        : [
+            [finish, top],
+            [finish, bottom],
+          ];
   const back: [number, number][] = ownStart
     ? [
         [begin + CAP_LENGTH, bottom],
@@ -245,13 +255,13 @@ function operation(
         [begin, bottom + CAP],
       ]
     : [[begin, bottom]];
-  return [...start, ...end, ...back];
+  return [...start, ...far, ...back];
 }
 
 /** One picture, laid out in one form. */
 export function geometry(picture: Picture, layout: Layout): Drawing {
   const { form, roles = false, marked } = layout;
-  const { from, to, lanes, lines, bars, marks } = picture;
+  const { from, to, lanes, lines, bars, marks, knownUntil } = picture;
   const size = sizes(form, layout.length);
   const tall = form === 'tall';
   const strip = form === 'strip';
@@ -355,10 +365,18 @@ export function geometry(picture: Picture, layout: Layout): Drawing {
     const target = laneAt(line.to);
     const part = (share: number): number => start + (target - start) * share;
     if (line.trueEndedAt === null) {
-      // Still on its way when the trace ends, so when it gets there is not known: it runs to the
-      // window's edge, half way across, with no mark at the edge.
-      const begin = at(line.sentAt, line.startsBefore ? part(0.5) : start);
-      stroke(kind, begin, at(line.endedAt, part(0.5)));
+      // Still on its way at the newest moment the model knows: from where it was sent toward its
+      // target, on the slope of the arrival it was due, as far as that moment, with no end mark.
+      // Its arrival, when it comes, continues the same line.
+      const due = line.dueAt ?? line.trueSentAt;
+      const place = (time: number): number =>
+        due === line.trueSentAt
+          ? start
+          : start + ((target - start) * (time - line.trueSentAt)) / (due - line.trueSentAt);
+      const until = Math.min(knownUntil, Math.max(due, line.trueSentAt));
+      if (until > line.sentAt) {
+        stroke(kind, at(line.sentAt, place(line.sentAt)), at(until, place(until)));
+      }
     } else if (line.outcome === 'dropped') {
       const stub = start + Math.sign(target - start) * STUB;
       stroke(kind, at(line.sentAt, start), at(line.sentAt, stub));
@@ -395,7 +413,7 @@ export function geometry(picture: Picture, layout: Layout): Drawing {
   for (const bar of strip ? [] : bars) {
     const across = clientAt(bar.client - servers);
     const begin = along(bar.from);
-    const length = Math.max(2, along(bar.to ?? to) - begin);
+    const length = Math.max(2, along(bar.to ?? bar.openUntil ?? to) - begin);
     const outline = operation(begin, begin + length, across, size.opWidth / 2, bar);
     const kind = bar.to === null ? 'operation operation--open' : 'operation';
     const list = filled.get(kind) ?? [];
@@ -417,11 +435,12 @@ export function geometry(picture: Picture, layout: Layout): Drawing {
   const paths: Path[] = [
     ...order.flatMap((kind) => {
       const list = strokes.get(kind);
-      return list === undefined ? [] : [{ kind, d: list.join('') }];
+      const clipped = kind.startsWith('message ') && kind !== 'message message--cross';
+      return list === undefined ? [] : [{ kind, d: list.join(''), clipped }];
     }),
     ...['operation', 'operation operation--open'].flatMap((kind) => {
       const list = filled.get(kind);
-      return list === undefined ? [] : [{ kind, d: list.join('') }];
+      return list === undefined ? [] : [{ kind, d: list.join(''), clipped: true }];
     }),
   ];
 

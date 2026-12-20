@@ -1,6 +1,6 @@
-import type { RecordedRun } from '../build/recorded-run.ts';
 import { unreachable } from '../engine/assert.ts';
 import type { Linearizability } from '../engine/check/linearizable.ts';
+import type { Operation } from '../engine/clients/history.ts';
 import { micros, nodeId } from '../engine/kernel/units.ts';
 import type { Micros, NodeId } from '../engine/kernel/units.ts';
 import type { Message } from '../engine/raft/messages.ts';
@@ -42,6 +42,11 @@ export interface Line {
   /** When it was delivered, lost or dropped, even after the window; null if the trace never says. */
   readonly trueEndedAt: Micros | null;
   /**
+   * When it was due to arrive, as fixed when it was sent (a pause may hold it longer); null for a
+   * message dropped at sending, which was never due anywhere.
+   */
+  readonly dueAt: Micros | null;
+  /**
    * What became of it. Meaningful only when `endsAfter` is false: past the window, it may be
    * what happened later, or (for a copy whose end the trace never records) nothing known.
    */
@@ -61,12 +66,22 @@ export interface Bar {
   readonly name: string;
   /** When it was asked, or the window's start if that was before it. */
   readonly from: Micros;
-  /** null: no answer inside the window. */
+  /**
+   * When it was answered, or the window's end if that was after it; null: no answer in the trace
+   * the model holds.
+   */
   readonly to: Micros | null;
   /** "write x = 21", "read y: 37", "x from 21 to 37: swapped". */
   readonly label: string;
   /** Asked before the window: `from` is the window's start, not when it was asked. */
   readonly startsBefore: boolean;
+  /** Answered after the window: `to` is the window's end, not when it was answered. */
+  readonly endsAfter: boolean;
+  /**
+   * With no answer, how far it is known to have waited inside the window: the newest moment the
+   * model knows, or the moment its client gave it up and asked again. null when answered.
+   */
+  readonly openUntil: Micros | null;
 }
 /** A fault, in print.ts's words. */
 export interface Mark {
@@ -81,6 +96,11 @@ export interface Picture {
   readonly bars: readonly Bar[];
   readonly marks: readonly Mark[];
   readonly violations: readonly string[];
+  /**
+   * The newest moment the model knows the run to, within the window: the time of its newest
+   * event, or the window's end if that comes first (its start if the run had not reached it).
+   */
+  readonly knownUntil: Micros;
 }
 
 export interface Window {
@@ -181,8 +201,9 @@ interface Copy {
   readonly to: NodeId;
   readonly kind: LineKind;
   readonly sentAt: Micros;
-  /** Where it was due to arrive, for a copy still on its way when the trace ends. */
+  /** Where it was due to arrive; for a dropped copy, when it was dropped. */
   readonly arrival: Micros;
+  readonly dropped: boolean;
   /** A heartbeat with no entries, or the result of one. */
   readonly heartbeat: boolean;
   ended: Micros | null;
@@ -195,6 +216,11 @@ interface Asked {
   readonly seq: number;
   readonly invoked: Invoked;
   completed: Completed | null;
+  /**
+   * When its client asked something else while it was still open, giving it up: it is never
+   * answered, and it waited until then.
+   */
+  abandonedAt: Micros | null;
 }
 
 interface Noted {
@@ -222,8 +248,6 @@ interface Filed {
   readonly byClient: Map<NodeId, Asked[]>;
   /** Each client's open operation: a client has one at a time. */
   readonly open: Map<NodeId, Asked>;
-  /** Operations left open when their client asked again: never answered. */
-  readonly abandoned: Asked[];
   readonly marks: Noted[];
   readonly violations: Noted[];
 }
@@ -238,7 +262,6 @@ function nothingFiled(servers: number): Filed {
     asked: [],
     byClient: new Map(),
     open: new Map(),
-    abandoned: [],
     marks: [],
     violations: [],
   };
@@ -322,6 +345,7 @@ function file(filed: Filed, event: TraceEvent, servers: number): void {
           kind,
           sentAt: at,
           arrival,
+          dropped: false,
           heartbeat,
           ended: null,
           outcome: 'delivered',
@@ -346,6 +370,7 @@ function file(filed: Filed, event: TraceEvent, servers: number): void {
         kind: lineKind(message),
         sentAt: at,
         arrival: at,
+        dropped: true,
         heartbeat: isHeartbeat(message, from),
         ended: at,
         outcome: 'dropped',
@@ -374,10 +399,17 @@ function file(filed: Filed, event: TraceEvent, servers: number): void {
       break;
     }
     case 'invoked': {
-      const operation: Asked = { seq: filed.asked.length, invoked: event, completed: null };
+      const operation: Asked = {
+        seq: filed.asked.length,
+        invoked: event,
+        completed: null,
+        abandonedAt: null,
+      };
+      // The engine's clients never do this (a client asks again only once answered), but a
+      // trace from elsewhere might: the open one is given up now.
       const left = filed.open.get(event.client);
       if (left !== undefined) {
-        filed.abandoned.push(left);
+        left.abandonedAt = event.at;
       }
       filed.asked.push(operation);
       const own = filed.byClient.get(event.client) ?? [];
@@ -460,6 +492,7 @@ function lines(filed: Filed, from: Micros, to: Micros, heartbeats: boolean): Lin
       endedAt: endsAfter ? to : clamp(end),
       trueSentAt: copy.sentAt,
       trueEndedAt: copy.ended,
+      dueAt: copy.dropped ? null : copy.arrival,
       outcome: copy.outcome,
       startsBefore: copy.sentAt < from,
       endsAfter,
@@ -468,23 +501,19 @@ function lines(filed: Filed, from: Micros, to: Micros, heartbeats: boolean): Lin
   return drawn;
 }
 
-function bars(filed: Filed, servers: number, from: Micros, to: Micros): Bar[] {
-  const endOf = (operation: Asked): number => operation.completed?.at ?? Infinity;
-  // Asked before the window and not answered by its start: for each client the last one asked
-  // before it, and any never answered because its client asked again.
-  const before = new Map<number, Asked>();
+function bars(filed: Filed, servers: number, from: Micros, to: Micros, knownUntil: Micros): Bar[] {
+  const endOf = (operation: Asked): number =>
+    operation.completed?.at ?? operation.abandonedAt ?? Infinity;
+  // Asked before the window and still waiting at its start: for each client, the last one asked
+  // before it. A client's operations follow one another, so no earlier one can still be waiting.
+  const shown: Asked[] = [];
   for (const own of filed.byClient.values()) {
     const last = own[search(own, (operation) => operation.invoked.at, from) - 1];
     if (last !== undefined && endOf(last) >= from) {
-      before.set(last.seq, last);
+      shown.push(last);
     }
   }
-  for (const operation of filed.abandoned) {
-    if (operation.invoked.at < from) {
-      before.set(operation.seq, operation);
-    }
-  }
-  const shown = [...before.values()].sort((a, b) => a.seq - b.seq);
+  shown.sort((a, b) => a.seq - b.seq);
   const { asked } = filed;
   for (
     let place = search(asked, (operation) => operation.invoked.at, from);
@@ -498,8 +527,9 @@ function bars(filed: Filed, servers: number, from: Micros, to: Micros): Bar[] {
     shown.push(operation);
   }
 
-  return shown.map(({ invoked, completed }) => {
+  return shown.map(({ invoked, completed, abandonedAt }) => {
     const answered = completed !== null && completed.at <= to ? completed : null;
+    const endsAfter = completed !== null && completed.at > to;
     const asking = opText(invoked.op);
     // A write has one answer, so its label leaves it out.
     const label =
@@ -510,9 +540,11 @@ function bars(filed: Filed, servers: number, from: Micros, to: Micros): Bar[] {
       client: invoked.client,
       name: name(invoked.client, servers),
       from: micros(Math.max(invoked.at, from)),
-      to: answered === null ? null : answered.at,
+      to: endsAfter ? to : (answered?.at ?? null),
       label,
       startsBefore: invoked.at < from,
+      endsAfter,
+      openUntil: completed === null ? micros(Math.min(abandonedAt ?? knownUntil, to)) : null,
     };
   });
 }
@@ -559,14 +591,17 @@ export function createPictureModel(servers: number): PictureModel {
     },
     events: () => trace.length,
     window(from, to, heartbeats) {
+      const newest = trace.at(-1)?.at ?? from;
+      const knownUntil = micros(Math.min(Math.max(newest, from), to));
       return {
         from,
         to,
         lanes: lanes(filed, servers, from, to),
         lines: lines(filed, from, to, heartbeats),
-        bars: bars(filed, servers, from, to),
+        bars: bars(filed, servers, from, to, knownUntil),
         marks: between(filed.marks, from, to),
         violations: between(filed.violations, from, to).map((note) => note.text),
+        knownUntil,
       };
     },
     indexAt: (time) => search(trace, (event) => event.at, time),
@@ -595,11 +630,24 @@ function hundredths(time: number): string {
   return `${String(Math.floor(rounded / 100))}.${String(rounded % 100).padStart(2, '0')}\u00a0s`;
 }
 
-/** A server's name in the recorded run, which has one entry in its cluster per server. */
-const called = (run: RecordedRun, node: NodeId): string => name(node, run.cluster.length);
+/**
+ * What the finding and the caption read of a run in which a leader was cut off: its trace, who
+ * was cut off and when, the operations its clients asked, and the checker's answer for them. The
+ * site's recorded run is one.
+ */
+export interface CutRun {
+  readonly trace: readonly TraceEvent[];
+  readonly oldLeader: NodeId;
+  readonly cutAt: Micros;
+  readonly operations: readonly Operation[];
+  readonly linearizable: Linearizability;
+}
+
+/** A server's name: the leaders these sentences name are servers, n1, n2, .... */
+const called = (node: NodeId): string => `n${String(node + 1)}`;
 
 /** The election the cut caused: the old leader's last term as leader, and who first led a later one. */
-function election(run: RecordedRun): { led: Role; won: Role } {
+function election(run: CutRun): { led: Role; won: Role } {
   const { trace, oldLeader, cutAt } = run;
   const roles = trace.filter((event): event is Role => event.kind === 'role');
   const led = roles.findLast(
@@ -636,7 +684,7 @@ function explained(linearizable: Linearizability): string {
  * operations were answered, whether one order explains every answer, and whether a rule was
  * broken.
  */
-export function finding(run: RecordedRun): string {
+export function finding(run: CutRun): string {
   const { won } = election(run);
   const answered = run.operations.filter((operation) => operation.result !== null).length;
   const broken = [
@@ -650,7 +698,7 @@ export function finding(run: RecordedRun): string {
     broken.length === 0
       ? 'no rule was broken'
       : `${broken.length === 1 ? 'a rule was' : `${String(broken.length)} rules were`} broken: ${broken.join(', ')}`;
-  return `${called(run, won.node)} took over ${hundredths(won.at - run.cutAt)} after ${called(run, run.oldLeader)} was cut off; ${String(answered)} ${answered === 1 ? 'operation was' : 'operations were'} answered, ${explained(run.linearizable)}, and ${verdict}.`;
+  return `${called(won.node)} took over ${hundredths(won.at - run.cutAt)} after ${called(run.oldLeader)} was cut off; ${String(answered)} ${answered === 1 ? 'operation was' : 'operations were'} answered, ${explained(run.linearizable)}, and ${verdict}.`;
 }
 
 /**
@@ -658,7 +706,7 @@ export function finding(run: RecordedRun): string {
  * soon, and how many operations waited for a leader in between (asked before the new leader was
  * elected, and answered after it or never). The window must hold the cut and the election.
  */
-export function caption(run: RecordedRun, window: { from: Micros; to: Micros }): string {
+export function caption(run: CutRun, window: { from: Micros; to: Micros }): string {
   const { won } = election(run);
   if (run.cutAt < window.from || won.at > window.to) {
     throw new Error('the window does not hold the cut and the election');
@@ -668,10 +716,10 @@ export function caption(run: RecordedRun, window: { from: Micros; to: Micros }):
       operation.invokedAt < won.at &&
       (operation.completedAt === null || operation.completedAt > won.at),
   ).length;
-  const elected = `${hundredths(won.at - run.cutAt)} later ${called(run, won.node)} won term ${String(won.term)}`;
+  const elected = `${hundredths(won.at - run.cutAt)} later ${called(won.node)} won term ${String(won.term)}`;
   const waiting =
     waited === 0
       ? ''
       : `; ${String(waited)} ${waited === 1 ? 'operation' : 'operations'} waited for a leader in between`;
-  return `${called(run, run.oldLeader)} was cut off at ${hundredths(run.cutAt)}. ${elected}${waiting}.`;
+  return `${called(run.oldLeader)} was cut off at ${hundredths(run.cutAt)}. ${elected}${waiting}.`;
 }

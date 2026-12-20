@@ -1,13 +1,13 @@
 ---
 import { geometry } from '../picture/geometry.ts';
-import type { Form } from '../picture/geometry.ts';
+import type { Form, Path } from '../picture/geometry.ts';
 import type { Picture } from '../picture/model.ts';
 import type { Micros } from '../engine/kernel/units.ts';
 
 // A trace drawn as one inline SVG, from the layout src/picture/geometry.ts gives it: one path for
 // each class of mark, and the words. Everything is placed by its own geometry and styled by class,
-// so the content policy holds. The paths are cut to the drawing's frame by a clip path, which is
-// geometry, not style.
+// so the content policy holds. The messages and the operations are cut to the drawing's frame by
+// a clip path, which is geometry, not style; the fault marks and the crosses are drawn whole.
 
 interface Props {
   picture: Picture;
@@ -47,6 +47,16 @@ const drawing = geometry(picture, {
 });
 const { width, height, frame, ticks, names, paths, operationLabels, labels } = drawing;
 const id = `trace-${form}-${String(width)}-${String(picture.from)}-${String(picture.to)}`;
+// The paths in drawing order, the ones cut to the frame in runs that share one clipped group.
+const runs: { clipped: boolean; paths: Path[] }[] = [];
+for (const path of paths) {
+  const last = runs.at(-1);
+  if (last?.clipped === path.clipped) {
+    last.paths.push(path);
+  } else {
+    runs.push({ clipped: path.clipped, paths: [path] });
+  }
+}
 ---
 
 <svg
@@ -88,11 +98,17 @@ const id = `trace-${form}-${String(width)}-${String(picture.from)}-${String(pict
     <rect x={frame.x} y={frame.y} width={frame.width} height={frame.height} />
   </clipPath>
   {/* The lanes come after the messages: where messages crowd, each server's line runs unbroken. */}
-  <g clip-path={`url(#${id}-frame)`}>
-    {paths.map((path) => (
-      <path class={path.kind} d={path.d} />
-    ))}
-  </g>
+  {runs.map((run) =>
+    run.clipped ? (
+      <g clip-path={`url(#${id}-frame)`}>
+        {run.paths.map((path) => (
+          <path class={path.kind} d={path.d} />
+        ))}
+      </g>
+    ) : (
+      run.paths.map((path) => <path class={path.kind} d={path.d} />)
+    ),
+  )}
   {operationLabels.map((label) => (
     <text class="operation-label" x={label.x} y={label.y}>
       {label.text}
