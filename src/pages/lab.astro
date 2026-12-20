@@ -9,6 +9,7 @@ import type { InvariantName } from '../engine/check/invariants.ts';
 import { micros } from '../engine/kernel/units.ts';
 import { eventText, invariantWords, seconds, seedText } from '../engine/record/print.ts';
 import { SERVERS } from '../engine/run.ts';
+import { PLANTED_BUGS } from '../engine/raft/bugs.ts';
 import { SPEED_CHOICES } from '../lab/controls.ts';
 import Base from '../layouts/Base.astro';
 import '../styles/lab.css';
@@ -38,6 +39,7 @@ const wholeTitle = `The whole of run ${seed}, from 0 s to ${hundredths(stoppedAt
 const title = `The trace of run ${seed}, from ${hundredths(from)} s to ${hundredths(to)} s`;
 
 const name = (node: number) => `n${String(node + 1)}`;
+const capital = (words: string) => `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 // The whole recording's picture marks every fault, in the trace's own words.
 const faults = whole.marks.map((mark) => ({ at: seconds(mark.at), text: mark.text }));
 const events = run.trace
@@ -126,6 +128,17 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
         </p>
         <div class="lab-run" id="lab-run" hidden>
           <div class="lab-buttons">
+            <button type="button" class="lab-control" id="lab-new">
+              New run
+            </button>
+            <button
+              type="button"
+              class="lab-control lab-toggle"
+              id="lab-chaos"
+              aria-pressed="false"
+            >
+              Chaos
+            </button>
             <button type="button" class="lab-control" id="lab-copy">
               Copy link
             </button>
@@ -276,6 +289,10 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
             </span>
           </li>
         </ul>
+        <p class="lab-real-bug" id="lab-real-bug" hidden>
+          This is a real bug in the database: no planted bug is switched on.{' '}
+          <a id="lab-report">Report it with this run attached</a>
+        </p>
       </LabPanel>
 
       <LabPanel id="events" title="Events" area="events">
@@ -303,9 +320,29 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
       </LabPanel>
 
       <LabPanel id="bug" title="Planted bug" area="bug">
-        <p id="lab-bug-said">
-          None is switched on; the eight planted bugs come to the Lab in a later version.
-        </p>
+        <div class="lab-bug">
+          <label class="lab-field" id="lab-bug-choice" hidden>
+            <span>Planted bug</span>
+            <select class="lab-control" id="lab-bug-select">
+              <option value="">none</option>
+              {PLANTED_BUGS.map((bug) => (
+                <option value={bug}>{capital(bug.replaceAll('-', ' '))}</option>
+              ))}
+            </select>
+          </label>
+          <div class="lab-bug-said">
+            <p id="lab-bug-said">
+              None is switched on; the eight planted bugs come to the Lab in a later version.
+            </p>
+            <p id="lab-bug-mistake" hidden></p>
+            <p class="lab-known" id="lab-bug-known" hidden>
+              This run is known to fail with this bug.
+            </p>
+          </div>
+          <button type="button" class="lab-control" id="lab-to-failure" hidden>
+            Run to the failure
+          </button>
+        </div>
       </LabPanel>
     </div>
     <p class="visually-hidden" id="lab-announce" role="status" aria-live="polite"></p>

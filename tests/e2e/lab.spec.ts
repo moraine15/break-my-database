@@ -833,3 +833,186 @@ for (const [name, hash] of [
     expect(problems).toEqual([]);
   });
 }
+
+// Planted bugs, chaos and New run.
+
+/** The ids and classes of the page's elements in the red, other than inside a broken row. */
+async function inTheRed(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const signal = getComputedStyle(document.documentElement).getPropertyValue('--signal').trim();
+    const probe = document.createElement('i');
+    probe.style.color = signal;
+    document.body.append(probe);
+    const wanted = getComputedStyle(probe).color;
+    probe.remove();
+    return [...document.querySelectorAll('.lab *')]
+      .filter(
+        (element) => element.childNodes.length > 0 && getComputedStyle(element).color === wanted,
+      )
+      .filter((element) => !element.parentElement?.closest('.is-broken'))
+      .map((element) => element.id || element.className)
+      .sort();
+  });
+}
+
+async function chooseBug(page: Page, bug: string): Promise<void> {
+  const select = page.getByRole('combobox', { name: 'Planted bug' });
+  await tabTo(page, select);
+  await select.selectOption(bug);
+}
+
+test('a planted bug whose known run the checker catches: read from memory, run to the failure', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await liveLab(page);
+  await chooseBug(page, 'read-from-memory');
+  const panel = page.locator('.panel--bug');
+  await expect(panel).toContainText(
+    'A leader answers a read from its own memory without confirming that it still leads (section 8).',
+  );
+  await expect(panel).toContainText('This run is known to fail with this bug.');
+  await expect(page.locator('#lab-seed')).toHaveText('0000-0001');
+  await expect(page.locator('#lab-status')).toContainText('paused at 0.00 s');
+  await tabTo(page, page.getByRole('button', { name: 'Run to the failure' }));
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#lab-note')).toHaveText('Paused: the run has just failed.', {
+    timeout: 90_000,
+  });
+  const badge = page.locator('#lab-verdict');
+  await expect(badge).toHaveText('Answers not linearizable');
+  await expect(badge).toHaveClass(/\bis-broken\b/);
+  const broken = page.locator('#lab-verdict-list li.is-broken');
+  await expect(broken).toHaveCount(1);
+  await expect(broken).toContainText('Answers linearizable');
+  const sentence = (await broken.locator('.lab-detail').textContent()) ?? '';
+  expect(sentence.length).toBeGreaterThan(20);
+  await expect(page.locator('#lab-announce')).toHaveText(sentence);
+  expect(await inTheRed(page)).toEqual(['is-broken', 'lab-verdict']);
+  await expect(page.locator('#lab-real-bug')).toBeHidden();
+});
+
+test('a planted bug aimed at by hand: forget the vote breaks a rule', async ({ page }) => {
+  test.setTimeout(90_000);
+  await liveLab(page);
+  await chooseBug(page, 'forget-the-vote');
+  await expect(page.locator('.panel--bug')).toContainText(
+    'A granted vote is not saved, so it does not survive a crash (5.2, Figure 2).',
+  );
+  await expect(page.locator('#lab-seed')).toHaveText('0000-000E');
+  await tabTo(page, page.getByRole('button', { name: 'Run to the failure' }));
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#lab-note')).toHaveText('Paused: the run has just failed.', {
+    timeout: 60_000,
+  });
+  await expect(page.locator('#lab-verdict')).toHaveText('Rule broken: one leader per term');
+  await expect(page.locator('#lab-announce')).toHaveText(/^A rule was broken: one leader per term/);
+  expect(await inTheRed(page)).toEqual(['is-broken', 'lab-verdict']);
+  await expect(page.locator('#lab-real-bug')).toBeHidden();
+});
+
+test('chaos on starts the same seed again, and faults come by themselves within 5 s', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await liveLab(page);
+  const seed = await page.locator('#lab-seed').textContent();
+  const chaos = page.getByRole('button', { name: 'Chaos' });
+  await expect(chaos).toHaveAttribute('aria-pressed', 'false');
+  await tabTo(page, chaos);
+  await page.keyboard.press('Enter');
+  await expect(chaos).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#lab-note')).toHaveText(
+    'Chaos is on: the same seed starts again from the beginning.',
+  );
+  await expect(page.locator('#lab-seed')).toHaveText(seed ?? 'no run');
+  const select = page.getByRole('combobox', { name: 'Speed' });
+  await select.selectOption('real');
+  await leaveControls(page);
+  await page.keyboard.press('Space');
+  await expect.poll(() => shownTime(page), { timeout: 20_000 }).toBeGreaterThanOrEqual(5);
+  const times = await page.locator('#lab-faults-list li .num').allTextContents();
+  expect(times.length).toBeGreaterThan(0);
+  expect(Number(times[0]?.replace(/\s*s$/, ''))).toBeLessThanOrEqual(5);
+  // Off again: the same seed, calm.
+  await tabTo(page, chaos);
+  await page.keyboard.press('Enter');
+  await expect(chaos).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#lab-note')).toHaveText(
+    'Chaos is off: the same seed starts again from the beginning.',
+  );
+});
+
+test('vote for anyone with chaos on at its hunted seed breaks a rule, and no "real bug" line shows', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await liveLab(page);
+  await chooseBug(page, 'vote-for-anyone');
+  await expect(page.locator('#lab-seed')).toHaveText('0000-0001');
+  const chaos = page.getByRole('button', { name: 'Chaos' });
+  await tabTo(page, chaos);
+  await page.keyboard.press('Enter');
+  await expect(chaos).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#lab-seed')).toHaveText('0000-0001');
+  await expect(page.locator('#lab-faults-list')).toHaveText('None so far');
+  await page.getByRole('combobox', { name: 'Speed' }).selectOption('full');
+  await leaveControls(page);
+  await page.keyboard.press('Space');
+  await expect(page.locator('#lab-note')).toHaveText('Paused: the run has just failed.', {
+    timeout: 90_000,
+  });
+  const badge = page.locator('#lab-verdict');
+  await expect(badge).toHaveText(/^Rule broken: /);
+  await expect(badge).toHaveClass(/\bis-broken\b/);
+  await expect(page.locator('#lab-announce')).toHaveText(/^A rule was broken: /);
+  expect(await inTheRed(page)).toEqual(['is-broken', 'lab-verdict']);
+  await expect(page.locator('#lab-real-bug')).toBeHidden();
+});
+
+test('New run keeps the bug with a fresh seed and chaos on; "none" starts a fresh run', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await liveLab(page);
+  await chooseBug(page, 'apply-twice');
+  await expect(page.locator('#lab-seed')).toHaveText('0000-0001');
+  await tabTo(page, page.getByRole('button', { name: 'New run' }));
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#lab-seed')).not.toHaveText('0000-0001');
+  await expect(page.locator('#lab-seed')).toHaveText(/^[0-9A-F]{4}-[0-9A-F]{4}$/);
+  await expect(page.getByRole('combobox', { name: 'Planted bug' })).toHaveValue('apply-twice');
+  await expect(page.getByRole('button', { name: 'Chaos' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#lab-bug-known')).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Run to the failure' })).toBeHidden();
+  await page.getByRole('combobox', { name: 'Planted bug' }).selectOption('');
+  await expect(page.locator('.panel--bug')).toContainText('None is switched on in this run.');
+  await expect(page.locator('#lab-status')).toHaveText(RUN);
+});
+
+test('after a restart nothing of the old run stays: the page starts as it did, with no bug and calm', async ({
+  page,
+}) => {
+  await page.addInitScript(WRAP_WORKER);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await liveLab(page);
+  await chooseBug(page, 'trust-the-clock');
+  await expect(page.locator('#lab-seed')).toHaveText('0000-0043');
+  await expect(page.locator('#lab-bug-mistake')).toBeVisible();
+  await silenceTheWorker(page);
+  await expect(page.locator('#lab-status')).toHaveText(
+    /^The simulation stopped answering and was restarted\. Run /,
+    { timeout: 15_000 },
+  );
+  await expect(page.getByRole('combobox', { name: 'Planted bug' })).toHaveValue('');
+  await expect(page.getByRole('button', { name: 'Chaos' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  await expect(page.locator('#lab-bug-said')).toHaveText('None is switched on in this run.');
+  await expect(page.locator('#lab-bug-mistake')).toBeHidden();
+  await expect(page.locator('#lab-bug-known')).toBeHidden();
+  await expect(page.locator('#lab-seed')).not.toHaveText('0000-0043');
+});

@@ -575,3 +575,68 @@ button.lab-control:active:not(:disabled) {
     display: none;
   }
 }
+
+/* The run's own controls, beside the status line where the recording's stop was said: start
+   another run, switch chaos, copy the link. Quiet, as the transport's. */
+.lab-run {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+}
+
+.lab-copy-said:empty {
+  display: none;
+}
+
+/* A switch that is on: pressed in, as Pause is while the run plays, and said by its state. */
+.lab-toggle[aria-pressed='true'] {
+  background: var(--paper-2);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+
+.lab-link,
+.lab-field {
+  display: grid;
+  gap: var(--space-1);
+  color: var(--ink-soft);
+}
+
+.lab-link input {
+  width: 100%;
+  min-width: 0;
+  padding: 0 var(--space-2);
+  font-weight: 400;
+}
+
+/* The planted bug: the choice, what it gets wrong, and the way to its failure. */
+.lab-bug {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-3) var(--space-5);
+}
+
+.lab-bug-said {
+  flex: 1 1 24rem;
+  min-width: 0;
+}
+
+.lab-bug-said p + p {
+  margin-top: var(--space-1);
+}
+
+.lab-field select {
+  min-width: 14rem;
+  padding-right: var(--space-2);
+}
+
+.lab-known {
+  font-weight: 600;
+}
+
+.lab-real-bug {
+  max-width: none;
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--rule);
+}

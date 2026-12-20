@@ -1,7 +1,8 @@
 import type { Micros, NodeId } from '../engine/kernel/units.ts';
+import { PLANTED_BUG_MISTAKES, PLANTED_BUGS } from '../engine/raft/bugs.ts';
 import { decodeRunLink } from '../engine/record/link.ts';
 import { seedText } from '../engine/record/print.ts';
-import { CALM, ENGINE_VERSION, SERVERS } from '../engine/run.ts';
+import { SERVERS } from '../engine/run.ts';
 import type { TraceEvent } from '../engine/record/trace.ts';
 import type { ClusterView, PlantedBug, RunDescription, Verdict } from '../engine/run.ts';
 import { geometry } from '../picture/geometry.ts';
@@ -12,12 +13,16 @@ import type { Look, View } from './canvas.ts';
 import { placeBatch, startLab } from './client.ts';
 import {
   afterRestart,
+  chaosSwitched,
   createMoments,
   createSeekLater,
   enabled,
+  hasChaos,
   linkIn,
   messagesFor,
+  newRun,
   pressFor,
+  reportAddress,
   runAddress,
 } from './controls.ts';
 import type { Control, Moment, Where } from './controls.ts';
@@ -78,17 +83,14 @@ const STRIP_EVERY = 250;
 /** The shortest stretch the strip shows, in microseconds: a run's first second. */
 const SECOND = 1_000_000;
 
-/** A fresh run: calm, no bug, no fault, and a seed of 32 random bits, so its id reads XXXX-XXXX. */
-function fresh(): RunDescription {
+/** 32 random bits for a fresh run's seed, so that its id reads XXXX-XXXX. */
+function randomLow(): number {
   const [low = 0] = crypto.getRandomValues(new Uint32Array(1));
-  return {
-    engineVersion: ENGINE_VERSION,
-    plantedBug: null,
-    chaos: CALM,
-    seed: { high: 0, low },
-    interventions: [],
-  };
+  return low;
 }
+
+/** A fresh run: calm, no bug, no fault, and a random seed. */
+const fresh = (): RunDescription => newRun(null, false, randomLow());
 
 /** A time in microseconds as seconds to the hundredth that has passed: 1204500 is "1.20". */
 function hundredths(time: number): string {
@@ -211,6 +213,15 @@ const copy = document.getElementById('lab-copy') as HTMLButtonElement | null;
 const copySaid = document.getElementById('lab-copy-said');
 const linkLabel = document.getElementById('lab-link');
 const linkField = document.getElementById('lab-link-field') as HTMLInputElement | null;
+const newButton = document.getElementById('lab-new') as HTMLButtonElement | null;
+const chaosButton = document.getElementById('lab-chaos') as HTMLButtonElement | null;
+const bugChoice = document.getElementById('lab-bug-choice');
+const bugSelect = document.getElementById('lab-bug-select') as HTMLSelectElement | null;
+const bugMistake = document.getElementById('lab-bug-mistake');
+const bugKnown = document.getElementById('lab-bug-known');
+const toFailure = document.getElementById('lab-to-failure') as HTMLButtonElement | null;
+const realBug = document.getElementById('lab-real-bug');
+const report = document.getElementById('lab-report');
 if (
   status !== null &&
   figure !== null &&
@@ -239,7 +250,16 @@ if (
   copy !== null &&
   copySaid !== null &&
   linkLabel !== null &&
-  linkField !== null
+  linkField !== null &&
+  newButton !== null &&
+  chaosButton !== null &&
+  bugChoice !== null &&
+  bugSelect !== null &&
+  bugMistake !== null &&
+  bugKnown !== null &&
+  toFailure !== null &&
+  realBug !== null &&
+  report !== null
 ) {
   const stillStatus = status.textContent;
   const stillCaption = [...caption.childNodes];
@@ -262,6 +282,9 @@ if (
   let verdict: Verdict | null = null;
   let cluster: ClusterView | null = null;
   let plantedBug: PlantedBug | null = null;
+  // The description of the run as it started, and how it was opened.
+  let started: RunDescription | null = null;
+  let opened: Extract<FromWorker, { kind: 'started' }>['opened'] = 'fresh';
   // Every trace entry of this timeline the page has been sent, by index.
   let trace: TraceEvent[] = [];
   // The faults up to the moment shown, and what they were worked out for.
@@ -361,6 +384,12 @@ if (
     slider.disabled = !working;
     speed.disabled = !working;
     copy.disabled = !working;
+    // Starting another run works at any time but while a link replays: these are not turned off
+    // between runs, so that the keyboard's focus stays where the visitor left it.
+    newButton.disabled = replaying;
+    chaosButton.disabled = replaying || started === null;
+    bugSelect.disabled = replaying;
+    toFailure.disabled = !working;
     // The speed shown follows the run's, but never under the visitor's hand.
     if (
       state?.playing === true &&
@@ -414,6 +443,19 @@ if (
     badge.textContent = said.badge;
     badge.classList.toggle('is-broken', said.failed);
     fillVerdict(verdictList, verdictRows(verdict));
+    // A failure with no planted bug is the database's own: it is reported with the run attached.
+    const address =
+      state === null
+        ? null
+        : reportAddress(verdict, plantedBug, runAddress(location.href, state.link));
+    realBug.hidden = address === null;
+    if (address === null) {
+      report.removeAttribute('href');
+    } else {
+      report.setAttribute('href', address);
+    }
+    // The known run has failed: there is nothing left to run to.
+    toFailure.hidden = opened !== 'known' || said.failed;
   };
 
   /** Says the verdict in the live region when it changes, and only then. */
@@ -459,8 +501,16 @@ if (
     if (!isLive()) return;
     bugSaid.textContent =
       plantedBug === null
-        ? 'None is switched on in this run; choosing one comes to the Lab in a later version.'
+        ? 'None is switched on in this run.'
         : `This run has the planted bug “${capital(plantedBug.replaceAll('-', ' '))}” switched on.`;
+    bugMistake.textContent = plantedBug === null ? '' : PLANTED_BUG_MISTAKES[plantedBug];
+    bugMistake.hidden = plantedBug === null;
+    bugKnown.hidden = opened !== 'known';
+    toFailure.hidden = opened !== 'known' || verdictSaid(verdict).failed;
+    bugChoice.hidden = false;
+    // The choice shows the run's own bug, whoever chose it: a link, a restart or the visitor.
+    bugSelect.value = plantedBug ?? '';
+    chaosButton.setAttribute('aria-pressed', String(started !== null && hasChaos(started.chaos)));
   };
 
   /**
@@ -629,6 +679,11 @@ if (
     announce.textContent = '';
     transport.hidden = true;
     runRow.hidden = true;
+    bugChoice.hidden = true;
+    bugMistake.hidden = true;
+    bugKnown.hidden = true;
+    toFailure.hidden = true;
+    realBug.hidden = true;
     cut.hidden = true;
     say('');
   };
@@ -663,6 +718,10 @@ if (
       eventsNote.textContent = '';
       for (const waiting of [clusterBody, eventsBody, faultsList]) fillWaiting(waiting);
       bugSaid.textContent = 'Waiting for the run';
+      bugMistake.hidden = true;
+      bugKnown.hidden = true;
+      toFailure.hidden = true;
+      realBug.hidden = true;
       timeSaid.textContent = '0.00 s';
       caption.textContent = 'Waiting for the run';
       live?.canvas.setAttribute('aria-label', 'The trace of the next run, once it starts');
@@ -732,6 +791,8 @@ if (
         }
         run = seedText(message.description.seed);
         plantedBug = message.description.plantedBug;
+        started = message.description;
+        opened = message.opened;
         forget();
         replaying = message.opened === 'link';
         showBug();
@@ -835,6 +896,46 @@ if (
       history.replaceState(null, '', `${location.pathname}${location.search}`);
     }
     begin();
+  });
+
+  /** Starts a run the page describes: it plays at once, unless reduced motion is asked for. */
+  const startRun = (description: RunDescription, said: string): void => {
+    seekLater.drop();
+    carried = said;
+    say('');
+    lab.send({ kind: 'start', description });
+    if (!reduced.matches) lab.send({ kind: 'play', speed: speed.value as Speed });
+  };
+
+  newButton.addEventListener('click', () => {
+    if (replaying) return;
+    startRun(newRun(plantedBug, started !== null && hasChaos(started.chaos), randomLow()), '');
+  });
+  chaosButton.addEventListener('click', () => {
+    if (replaying || started === null) return;
+    const switched = chaosSwitched(started);
+    // Pressed at once: the run that answers says the same.
+    chaosButton.setAttribute('aria-pressed', String(hasChaos(switched.chaos)));
+    startRun(
+      switched,
+      `Chaos is ${hasChaos(switched.chaos) ? 'on' : 'off'}: the same seed starts again from the beginning.`,
+    );
+  });
+  bugSelect.addEventListener('change', () => {
+    if (replaying) return;
+    const bug = PLANTED_BUGS.find((name) => name === bugSelect.value);
+    if (bug === undefined) {
+      startRun(newRun(null, started !== null && hasChaos(started.chaos), randomLow()), '');
+      return;
+    }
+    // The run known to fail with this bug, paused at its start.
+    seekLater.drop();
+    carried = '';
+    say('');
+    lab.send({ kind: 'known', plantedBug: bug });
+  });
+  toFailure.addEventListener('click', () => {
+    act('to-the-failure');
   });
 
   copy.addEventListener('click', () => {
