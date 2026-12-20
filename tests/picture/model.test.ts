@@ -102,6 +102,8 @@ const completed = (time: number, client: number, number: number, result: Result)
 
 /** Five servers booted at 0 as followers of term 0. */
 const booted: TraceEvent[] = [0, 1, 2, 3, 4].map((node) => role(0, node, 'follower', 0));
+/** An event long after every window below, changing nothing: the run is known past their ends. */
+const later = role(9_000_000, 4, 'follower', 0);
 
 const window = (from: number, to: number, heartbeats = true) => ({
   from: at(from),
@@ -132,14 +134,14 @@ describe('the lanes of a picture', () => {
   });
 
   it('draws a lane with no events in the window as one span of its earlier state', () => {
-    const trace = [...booted, role(100, 0, 'candidate', 1), role(200, 0, 'leader', 1)];
+    const trace = [...booted, role(100, 0, 'candidate', 1), role(200, 0, 'leader', 1), later];
     const drawn = picture(trace, SERVERS, window(1_000, 2_000));
     expect(lane(drawn, 0).spans).toEqual([{ from: 1_000, to: 2_000, state: 'leader', term: 1 }]);
     expect(lane(drawn, 1).spans).toEqual([{ from: 1_000, to: 2_000, state: 'follower', term: 0 }]);
   });
 
   it('splits a lane where its role changes inside the window', () => {
-    const trace = [...booted, role(300, 0, 'candidate', 1), role(500, 0, 'leader', 1)];
+    const trace = [...booted, role(300, 0, 'candidate', 1), role(500, 0, 'leader', 1), later];
     const drawn = picture(trace, SERVERS, window(100, 1_000));
     expect(lane(drawn, 0).spans).toEqual([
       { from: 100, to: 300, state: 'follower', term: 0 },
@@ -155,6 +157,7 @@ describe('the lanes of a picture', () => {
       fault(400, { kind: 'crash', node: n(2) }, false),
       fault(700, { kind: 'restart', node: n(1) }),
       role(700, 1, 'follower', 0),
+      later,
     ];
     const drawn = picture(trace, SERVERS, window(0, 1_000));
     expect(lane(drawn, 1).spans).toEqual([
@@ -166,13 +169,44 @@ describe('the lanes of a picture', () => {
   });
 
   it('splits a lane where its term changes and its role does not', () => {
-    const trace = [...booted, role(300, 3, 'follower', 2), role(600, 3, 'follower', 3)];
+    const trace = [...booted, role(300, 3, 'follower', 2), role(600, 3, 'follower', 3), later];
     const drawn = picture(trace, SERVERS, window(100, 1_000));
     expect(lane(drawn, 3).spans).toEqual([
       { from: 100, to: 300, state: 'follower', term: 0 },
       { from: 300, to: 600, state: 'follower', term: 2 },
       { from: 600, to: 1_000, state: 'follower', term: 3 },
     ]);
+  });
+
+  it('ends every lane at the newest moment it knows, when the window reaches past it', () => {
+    const trace = [...booted, role(300, 0, 'candidate', 1), role(500, 0, 'leader', 1)];
+    const drawn = picture(trace, SERVERS, window(100, 1_000));
+    expect(drawn.knownUntil).toBe(500);
+    expect(lane(drawn, 0).spans).toEqual([
+      { from: 100, to: 300, state: 'follower', term: 0 },
+      { from: 300, to: 500, state: 'candidate', term: 1 },
+    ]);
+    for (const each of drawn.lanes) {
+      expect(each.spans.at(-1)?.to).toBe(500);
+      expect(each.spans.every((span) => span.from < 500)).toBe(true);
+    }
+  });
+
+  it('draws no lane where the window starts after the newest moment it knows', () => {
+    const trace = [...booted, role(300, 0, 'candidate', 1)];
+    const drawn = picture(trace, SERVERS, window(400, 1_000));
+    expect(drawn.knownUntil).toBe(400);
+    expect(drawn.lanes.every((each) => each.spans.length === 0)).toBe(true);
+  });
+
+  it('runs every lane to the window end, when the window is wholly in the past of a longer run', () => {
+    const trace = [...booted, role(300, 0, 'candidate', 1), role(2_000, 0, 'leader', 1)];
+    const drawn = picture(trace, SERVERS, window(100, 1_000));
+    expect(lane(drawn, 0).spans).toEqual([
+      { from: 100, to: 300, state: 'follower', term: 0 },
+      { from: 300, to: 1_000, state: 'candidate', term: 1 },
+    ]);
+    expect(drawn.lanes.every((each) => each.spans.at(-1)?.to === 1_000)).toBe(true);
   });
 });
 
@@ -880,9 +914,19 @@ describe('the picture model, fed as the trace arrives', { timeout: 120_000 }, ()
       const model = fed(trace, 333);
       for (const shown of windows(trace, 50)) {
         const scanned = reference(trace, SERVERS, shown);
-        expect(same(model.window(shown.from, shown.to, shown.heartbeats), doubled)).toEqual({
+        const drawn = model.window(shown.from, shown.to, shown.heartbeats);
+        // Lanes now end at the newest moment the model knows: where a window reaches past the
+        // trace's last event, the scan's lanes, which ran on to the window's end, are cut there.
+        const known = drawn.knownUntil;
+        expect(same(drawn, doubled)).toEqual({
           ...scanned,
           knownUntil: undefined,
+          lanes: scanned.lanes.map((each) => ({
+            ...each,
+            spans: each.spans
+              .filter((span) => span.from < known)
+              .map((span) => (span.to > known ? { ...span, to: known } : span)),
+          })),
           lines: scanned.lines.filter((line) => !doubled.has(line.id)),
         });
       }

@@ -97,8 +97,14 @@ const elected: TraceEvent[] = [
 /** Each of the four clients asks once. */
 const clients: TraceEvent[] = [5, 6, 7, 8].map((client) => asked(150 + client, client, 1));
 
+// A trace is in time order, as a run writes it: the fixtures below are put together from parts,
+// so they are sorted first (a stable sort keeps the order of events at one instant).
 const drawn = (trace: readonly TraceEvent[], from: number, to: number) =>
-  picture(trace, SERVERS, { from: at(from), to: at(to), heartbeats: true });
+  picture(
+    [...trace].sort((one, other) => one.at - other.at),
+    SERVERS,
+    { from: at(from), to: at(to), heartbeats: true },
+  );
 
 const kinds = (drawing: Drawing): string[] => drawing.paths.map((path) => path.kind);
 const path = (drawing: Drawing, kind: string): string =>

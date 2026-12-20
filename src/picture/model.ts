@@ -431,8 +431,13 @@ function file(filed: Filed, event: TraceEvent, servers: number): void {
   }
 }
 
-/** Every lane from `from` to `to`, its first span the state the events up to `from` left it in. */
-function lanes(filed: Filed, servers: number, from: Micros, to: Micros): Lane[] {
+/**
+ * Every lane from `from` to `knownUntil`, its first span the state the events up to `from` left it
+ * in. A lane ends at the newest moment the model knows the run to: past it, nothing has happened
+ * yet, as lines and open bars also stop there. A window wholly in the run's past ends at `to`.
+ */
+function lanes(filed: Filed, servers: number, from: Micros, knownUntil: Micros): Lane[] {
+  const to = knownUntil;
   return filed.lanes.map((entries, node) => {
     const id = nodeId(node);
     const spans: LaneSpan[] = [];
@@ -450,7 +455,10 @@ function lanes(filed: Filed, servers: number, from: Micros, to: Micros): Lane[] 
       current = entry;
       place += 1;
     }
-    spans.push({ from: since, to, state: current.state, term: current.term });
+    // A span of no length is not drawn: the model knows nothing past `since`.
+    if (since < to) {
+      spans.push({ from: since, to, state: current.state, term: current.term });
+    }
     return { node: id, name: name(id, servers), spans };
   });
 }
@@ -596,7 +604,7 @@ export function createPictureModel(servers: number): PictureModel {
       return {
         from,
         to,
-        lanes: lanes(filed, servers, from, to),
+        lanes: lanes(filed, servers, from, knownUntil),
         lines: lines(filed, from, to, heartbeats),
         bars: bars(filed, servers, from, to, knownUntil),
         marks: between(filed.marks, from, to),

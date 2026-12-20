@@ -1,6 +1,5 @@
 import type { Micros } from '../engine/kernel/units.ts';
 import type { Drawing, Words } from '../picture/geometry.ts';
-import type { Picture } from '../picture/model.ts';
 import type { Speed } from './protocol.ts';
 
 // A drawing of the trace on a canvas, for the live Lab: the same paths the still picture's SVG
@@ -201,24 +200,6 @@ export function windowFor(
   const width = WIDTHS[state.speed];
   const to = Math.max(state.now, width);
   return { from: (to - width) as Micros, to: to as Micros };
-}
-
-/**
- * A picture of a running trace, its lanes cut at the newest moment the page knows the run to. The
- * model draws a lane to the window's end; while the run is younger than the window, the part past
- * `knownUntil` has not happened yet.
- */
-export function upToNow(picture: Picture): Picture {
-  const known = picture.knownUntil;
-  return {
-    ...picture,
-    lanes: picture.lanes.map((lane) => ({
-      ...lane,
-      spans: lane.spans
-        .filter((span) => span.from < known)
-        .map((span) => (span.to > known ? { ...span, to: known } : span)),
-    })),
-  };
 }
 
 /** The computed paint of a sample, or null for none. */
