@@ -13,6 +13,7 @@ import { index, term } from '../../../src/engine/raft/types.ts';
 import type { Input, Server } from '../../../src/engine/raft/types.ts';
 import type { PlantedBug } from '../../../src/engine/raft/bugs.ts';
 import { eventText } from '../../../src/engine/record/print.ts';
+import { ELECTION_MIN } from '../../../src/engine/run.ts';
 import type { RunDescription } from '../../../src/engine/run.ts';
 import { n } from '../kernel/world.ts';
 import { createCluster, diskOf, lead, sends } from '../raft/cluster.ts';
@@ -211,6 +212,11 @@ describe('the planted bug "trust-the-clock" (section 8, leases)', { timeout: 20_
       linearizable: 'linearizable',
       sentence: null,
     });
+  });
+
+  it('gives no follower an election timeout shorter than the lease, nor a promise shorter', () => {
+    expect(ELECTION_MIN).toBeGreaterThanOrEqual(LEASE);
+    expect(PROMISE).toBeGreaterThan(LEASE);
   });
 
   it('makes a server that boots ignore every candidate for a promise it may have made', () => {

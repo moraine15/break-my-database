@@ -21,7 +21,10 @@ export const MAX_BATCH = 64; // entries in one append-entries message
 // echoed. Why that is sound while clocks agree: each server of that majority either still holds
 // the promise it made when that message reached it, which lasts PROMISE from then, or has
 // restarted since and refuses every candidate for PROMISE from its restart, which is later still.
-// Any other leader needs a vote from one of them, and PROMISE is longer than LEASE.
+// Any other leader needs a vote from one of them, and PROMISE is longer than LEASE. Nor can one of
+// them stand for election itself inside the lease: its election timer starts again whenever it
+// makes the promise, and when it boots, and run.ts never sets one shorter than ELECTION_MIN
+// (150_000), which is not shorter than LEASE.
 export const PROMISE = 150_000;
 export const LEASE = 100_000;
 
