@@ -6,7 +6,8 @@ import { CHAOS, ENGINE_VERSION, SERVERS } from '../../../src/engine/run.ts';
 import type { PlantedBug, RunDescription } from '../../../src/engine/run.ts';
 import { failureOf } from '../../../src/engine/search/hunt.ts';
 import type { Failure } from '../../../src/engine/search/hunt.ts';
-import { createShrink } from '../../../src/engine/search/shrink.ts';
+import { KNOWN_RUNS } from '../../../src/engine/search/known.ts';
+import { createShrink, sameFailure } from '../../../src/engine/search/shrink.ts';
 import type { Shrunk } from '../../../src/engine/search/shrink.ts';
 
 // Two seeds the hunt found (src/engine/search/known.ts): one breaks a rule, and the checker refuses
@@ -103,4 +104,30 @@ describe('shrinking a failing run', { timeout: 60_000 }, () => {
     expect(best.failsBy).toBe(best.failure.at);
     expect(failureOf(best.description)).toEqual(best.failure);
   });
+
+  // The two hunted runs of src/engine/search/known.ts that shrink in the fewest runs, shrunk to the
+  // end with the hunt tool's default budget: each gives the run written there.
+  it.each([
+    { bug: 'vote-for-anyone', seed: 1 },
+    { bug: 'answer-before-saving', seed: 2 },
+  ] as const)(
+    'shrinks $bug seed $seed to its end: the run known.ts holds, with no fault to spare',
+    ({ bug, seed }) => {
+      const description = chaosSeed(bug, seed);
+      const best = shrunk(description, failing(description), 300);
+      expect(best.description).toEqual(KNOWN_RUNS[bug].description);
+      // Without any one of its faults the run no longer fails the same way.
+      const { interventions } = best.description;
+      for (const [left, { at }] of interventions.entries()) {
+        const now = failureOf({
+          ...best.description,
+          interventions: interventions.filter((_, kept) => kept !== left),
+        });
+        expect(
+          now !== undefined && sameFailure(best.failure, now),
+          `without the fault at ${String(at)}`,
+        ).toBe(false);
+      }
+    },
+  );
 });

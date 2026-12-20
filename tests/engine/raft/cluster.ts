@@ -29,7 +29,6 @@ export interface Cluster {
   server(node: NodeId): Server;
   up(node: NodeId): boolean;
   saved(node: NodeId): Saved; // the last `save` of the node, or blank: what its disk reads back
-  safe(node: NodeId): Saved; // the last safe `save` of the node, or blank: what a crash leaves
   timers(node: NodeId): ReadonlySet<TimerName>; // set and not cancelled or fired
   readonly wires: Wire[]; // sent and not yet delivered, oldest first
   readonly replies: Reply[];
@@ -38,8 +37,8 @@ export interface Cluster {
   drop(position?: number): void;
   settle(): void; // delivers oldest first until no wire is left; 10,000 at most
   request(node: NodeId, client: NodeId, number: number, op: Op): void;
-  crash(node: NodeId): void; // the server is gone, and its disk is back to safe(node); wires to it are dropped as they come up
-  restart(node: NodeId): void; // boot from saved(node), which a crash made safe(node)
+  crash(node: NodeId): void; // the server is gone, and its disk is back to its last safe `save`, or blank; wires to it are dropped as they come up
+  restart(node: NodeId): void; // boot from saved(node), which a crash set back to the last safe `save`
   /** The effects of the last step, for tests that look at them directly. */
   last(): readonly Effect[];
   /** What the node's own clock reads from now on, given to every step it takes; 0 until set. */
@@ -146,7 +145,6 @@ export function createCluster(
     server,
     up: (node) => running[node] !== undefined,
     saved: (node) => slot(disks, node),
-    safe: (node) => slot(safeDisks, node),
     timers: (node) => slot(timerSets, node),
     wires,
     replies,
