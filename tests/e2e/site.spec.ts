@@ -1,7 +1,9 @@
 import { request as send } from 'node:http';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { caption, finding } from '../../src/build/picture.ts';
 import { recordedRun } from '../../src/build/recorded-run.ts';
+import { micros } from '../../src/engine/kernel/units.ts';
 import { EXPECTED_CSP, EXPECTED_HEADERS, parseCsp } from '../support/expected-headers';
 import { pages } from '../support/pages';
 
@@ -144,8 +146,8 @@ test('the page reads with scripts turned off', async ({ browser }) => {
 
 test.describe('the first screen', () => {
   test('holds the title, the action and the trace with scripts turned off', async ({ browser }) => {
-    const run = recordedRun();
-    const oldLeader = `n${String(run.oldLeader + 1)}`;
+    // The caption says the same of any window that holds the cut and the election.
+    const said = caption(recordedRun(), { from: micros(0), to: recordedRun().until });
     const context = await browser.newContext({ javaScriptEnabled: false });
     const page = await context.newPage();
     await page.goto('/');
@@ -158,13 +160,26 @@ test.describe('the first screen', () => {
 
     const trace = page.locator('svg[role="img"]').and(page.getByRole('img'));
     await expect(trace).toHaveCount(1);
-    await expect(trace).toHaveAccessibleDescription(new RegExp(`^${oldLeader} led term`));
-    await expect(trace).toHaveAccessibleDescription(/no rule was broken\.$/);
-    // The same facts in words beside the picture, for whoever cannot see it.
-    const said = await trace.evaluate((svg) => svg.querySelector('desc')?.textContent ?? '');
+    // The picture is described by the words beside it, which whoever cannot see it hears once.
     await expect(page.locator('figure figcaption')).toHaveText(said);
+    await expect(trace).toHaveAccessibleDescription(said);
+    await expect(trace.locator('desc')).toHaveCount(0);
     await expect(page.locator('figure figcaption')).toBeVisible();
     await context.close();
+  });
+
+  test('has no wordmark in the bar, where the headline is the name; every other page links home with it', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await expect(page.locator('.bar-name')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Break My Database', exact: true })).toHaveCount(0);
+    for (const path of ['/lab', '/colophon']) {
+      await page.goto(path);
+      await expect(
+        page.getByRole('link', { name: 'Break My Database', exact: true }),
+      ).toHaveAttribute('href', '/');
+    }
   });
 
   test('has a tab for each of the five sections, and links only to the one that exists', async ({
@@ -216,22 +231,43 @@ test.describe('the first screen', () => {
 test.describe('the Lab', () => {
   test('holds the run, its finding and its panels with scripts turned off', async ({ browser }) => {
     const run = recordedRun();
-    const called = (node: number) => `n${String(node + 1)}`;
     const context = await browser.newContext({ javaScriptEnabled: false });
     const page = await context.newPage();
     await page.goto('/lab');
 
     await expect(page.locator('h1')).toHaveCount(1);
-    await expect(page.getByText('No rule broken so far', { exact: true })).toBeVisible();
-    // The one finding names who led, the cut and who took over.
-    const finding = page.locator('.lab-finding');
-    await expect(finding).toContainText(`${called(run.oldLeader)} led term 1.`);
-    await expect(finding).toContainText('At 2.000001 s it was cut off');
-    await expect(finding).toContainText(`${called(run.newLeader)} won term 2`);
+    // The recording has stopped: the verdict is for the whole run, and it is not a control.
+    const verdict = page.getByText('No rule broken in this run', { exact: true });
+    await expect(verdict).toBeVisible();
+    // The one finding, in one sentence, and right under it what this screen is.
+    const said = page.locator('.lab-finding');
+    await expect(said).toHaveText(finding(run));
+    const still = page.locator('.lab-finding + p');
+    await expect(still).toContainText('recorded run, held still');
 
     const trace = page.getByRole('img', { name: /^The trace of run/ });
     await expect(trace).toHaveCount(1);
-    await expect(trace).toHaveAccessibleDescription(new RegExp(`^${called(run.oldLeader)} led`));
+    await expect(trace).toHaveAccessibleDescription(finding(run));
+
+    // Running text in the screen's own size and full ink; the verdict is not a block of ink.
+    const looks = await page.evaluate(() => {
+      const style = (selector: string) => {
+        const found = document.querySelector(selector);
+        return found === null ? null : getComputedStyle(found);
+      };
+      return {
+        still: style('.lab-finding + p')?.fontSize,
+        stillColour: style('.lab-finding + p')?.color,
+        cell: style('.lab-table tbody td')?.fontSize,
+        ink: style('.lab')?.color,
+        verdictGround: style('.lab-verdict')?.backgroundColor,
+      };
+    });
+    expect(looks.still).toBe(looks.cell);
+    expect(looks.stillColour).toBe(looks.ink);
+    expect(looks.verdictGround).not.toBe(looks.ink);
+    await expect(page.getByRole('list', { name: 'Key' })).toContainText('lost or dropped');
+    await expect(page.getByRole('list', { name: 'Key' })).not.toContainText('refused');
 
     const cluster = page.getByRole('table', { name: 'Cluster now' });
     await expect(cluster.locator('tbody tr')).toHaveCount(5);
@@ -239,9 +275,9 @@ test.describe('the Lab', () => {
     expect(roles.filter((role) => role.trim() === 'leader')).toHaveLength(1);
 
     await expect(page.getByRole('list', { name: 'Faults' }).getByRole('listitem')).toHaveCount(2);
-    const verdict = page.getByRole('list', { name: 'Verdict' }).getByRole('listitem');
-    await expect(verdict).toHaveCount(5);
-    for (const rule of await verdict.allTextContents()) {
+    const rules = page.getByRole('list', { name: 'Verdict' }).getByRole('listitem');
+    await expect(rules).toHaveCount(5);
+    for (const rule of await rules.allTextContents()) {
       expect(rule.trim()).toMatch(/held$/);
     }
     await expect(page.getByRole('table', { name: 'Events' }).locator('tbody tr')).toHaveCount(12);

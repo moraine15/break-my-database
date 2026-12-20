@@ -9,8 +9,8 @@ import type { Picture } from '../build/picture.ts';
 interface Props {
   picture: Picture;
   title: string;
-  /** Says in words what the picture shows; it is the picture's description. */
-  summary: string;
+  /** The id of the element whose words describe the picture, beside it on the page. */
+  describedBy: string;
   /** Time runs downward instead of to the right: for a narrow screen. */
   tall?: boolean;
   /** How long the time axis is, in pixels at the picture's natural size. */
@@ -22,7 +22,7 @@ interface Props {
   roles?: boolean;
 }
 
-const { picture, title, summary, tall = false, length, roles = true } = Astro.props;
+const { picture, title, describedBy, tall = false, length, roles = true } = Astro.props;
 const { from, to, lanes, lines, bars, marks } = picture;
 const servers = lanes.length;
 const clients = Math.max(0, ...bars.map((bar) => bar.client - servers + 1));
@@ -183,11 +183,10 @@ const names = [
   width={width}
   height={height.toFixed(0)}
   aria-labelledby={`${id}-title`}
-  aria-describedby={`${id}-desc`}
+  aria-describedby={describedBy}
   xmlns="http://www.w3.org/2000/svg"
 >
   <title id={`${id}-title`}>{title}</title>
-  <desc id={`${id}-desc`}>{summary}</desc>
   <g class="trace-ticks">
     {ticks.map((tick) =>
       tall ? (

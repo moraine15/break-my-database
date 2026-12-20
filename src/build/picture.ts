@@ -2,7 +2,7 @@ import { unreachable } from '../engine/assert.ts';
 import { micros, nodeId } from '../engine/kernel/units.ts';
 import type { Micros, NodeId } from '../engine/kernel/units.ts';
 import type { Message } from '../engine/raft/messages.ts';
-import { faultText, invariantWords, opText, resultText, seconds } from '../engine/record/print.ts';
+import { faultText, invariantWords, opText, resultText } from '../engine/record/print.ts';
 import type { TraceEvent } from '../engine/record/trace.ts';
 import { SERVERS } from '../engine/run.ts';
 import type { RecordedRun } from './recorded-run.ts';
@@ -351,18 +351,18 @@ export function picture(trace: readonly TraceEvent[], servers: number, window: W
   };
 }
 
-/** A span of time to two decimals of a second: 312000 is "0.31". */
+/** A time to hundredths of a second, with a non-breaking space before its unit: 194771 is "0.19 s". */
 function hundredths(time: number): string {
   const rounded = Math.round(time / HUNDREDTH);
-  return `${String(Math.floor(rounded / 100))}.${String(rounded % 100).padStart(2, '0')}`;
+  return `${String(Math.floor(rounded / 100))}.${String(rounded % 100).padStart(2, '0')}\u00a0s`;
 }
 
-/** A few plain sentences saying what the picture shows: who led, what was cut, who took over, and the verdict. */
-export function summary(run: RecordedRun): string {
-  const { trace, oldLeader, newLeader, cutAt, healedAt } = run;
-  const called = (node: NodeId): string => name(node, SERVERS);
-  const roles = trace.filter((event): event is Role => event.kind === 'role');
+const called = (node: NodeId): string => name(node, SERVERS);
 
+/** The election the cut caused: the old leader's last term as leader, and who first led a later one. */
+function election(run: RecordedRun): { led: Role; won: Role } {
+  const { trace, oldLeader, cutAt } = run;
+  const roles = trace.filter((event): event is Role => event.kind === 'role');
   const led = roles.findLast(
     (event) => event.node === oldLeader && event.role === 'leader' && event.at <= cutAt,
   );
@@ -375,24 +375,49 @@ export function summary(run: RecordedRun): string {
   if (won === undefined) {
     throw new Error('the recorded run elects no leader after the cut');
   }
+  return { led, won };
+}
 
-  const last = roles.findLast((event) => event.node === oldLeader);
-  const after =
-    last?.role === 'follower'
-      ? `${called(oldLeader)} followed ${called(newLeader)}`
-      : `${called(oldLeader)} was a ${String(last?.role)} in term ${String(last?.term)}`;
-
+/**
+ * The Lab's one finding, in one sentence: who took over and how soon after the cut, how many
+ * operations were answered, and whether a rule was broken.
+ */
+export function finding(run: RecordedRun): string {
+  const { won } = election(run);
   const answered = run.operations.filter((operation) => operation.result !== null).length;
-  const broken = new Set(
-    trace.flatMap((event) => (event.kind === 'violation' ? [invariantWords(event.invariant)] : [])),
-  );
+  const broken = [
+    ...new Set(
+      run.trace.flatMap((event) =>
+        event.kind === 'violation' ? [invariantWords(event.invariant)] : [],
+      ),
+    ),
+  ];
   const verdict =
-    broken.size === 0 ? 'no rule was broken' : `a rule was broken: ${[...broken].join(', ')}`;
+    broken.length === 0
+      ? 'no rule was broken'
+      : `${broken.length === 1 ? 'a rule was' : `${String(broken.length)} rules were`} broken: ${broken.join(', ')}`;
+  return `${called(won.node)} took over ${hundredths(won.at - run.cutAt)} after ${called(run.oldLeader)} was cut off; ${String(answered)} ${answered === 1 ? 'operation was' : 'operations were'} answered and ${verdict}.`;
+}
 
-  return [
-    `${called(oldLeader)} led term ${String(led.term)}.`,
-    `At ${seconds(cutAt)} s it was cut off from the other servers; ${called(won.node)} won term ${String(won.term)} ${hundredths(won.at - cutAt)} s later.`,
-    `After the heal at ${seconds(healedAt)} s, ${after}.`,
-    `${String(answered)} ${answered === 1 ? 'operation was' : 'operations were'} answered and ${verdict}.`,
-  ].join(' ');
+/**
+ * What a window around the cut shows: when the leader was cut off, who won the next term and how
+ * soon, and how many operations waited for a leader in between (asked before the new leader was
+ * elected, and answered after it or never). The window must hold the cut and the election.
+ */
+export function caption(run: RecordedRun, window: { from: Micros; to: Micros }): string {
+  const { won } = election(run);
+  if (run.cutAt < window.from || won.at > window.to) {
+    throw new Error('the window does not hold the cut and the election');
+  }
+  const waited = run.operations.filter(
+    (operation) =>
+      operation.invokedAt < won.at &&
+      (operation.completedAt === null || operation.completedAt > won.at),
+  ).length;
+  const elected = `${hundredths(won.at - run.cutAt)} later ${called(won.node)} won term ${String(won.term)}`;
+  const waiting =
+    waited === 0
+      ? ''
+      : `; ${String(waited)} ${waited === 1 ? 'operation' : 'operations'} waited for a leader in between`;
+  return `${called(run.oldLeader)} was cut off at ${hundredths(run.cutAt)}. ${elected}${waiting}.`;
 }

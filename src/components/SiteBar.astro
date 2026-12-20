@@ -11,9 +11,14 @@ const here = (address: string) => (path === address ? 'page' : undefined);
 ---
 
 <header class="bar">
-  <a class="bar-name" href="/" aria-current={here('/')}>
-    {site.name}
-  </a>
+  {
+    /* On the home page the headline is the name: the bar does not say it a second time. */
+    path !== '/' && (
+      <a class="bar-name" href="/">
+        {site.name}
+      </a>
+    )
+  }
   <nav class="bar-links" aria-label="Site">
     <a href="/lab" aria-current={here('/lab')}>
       The Lab

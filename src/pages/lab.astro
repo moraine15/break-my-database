@@ -1,5 +1,5 @@
 ---
-import { picture, summary } from '../build/picture.ts';
+import { finding, picture } from '../build/picture.ts';
 import { recordedRun } from '../build/recorded-run.ts';
 import LabPanel from '../components/lab/LabPanel.astro';
 import TraceKey from '../components/lab/TraceKey.astro';
@@ -18,7 +18,7 @@ const run = recordedRun();
 const { stoppedAt, cluster } = run;
 
 const shown = picture(run.trace, SERVERS, { from: micros(0), to: stoppedAt, heartbeats: false });
-const said = summary(run);
+const said = finding(run);
 const seed = seedText(run.description.seed);
 const title = `The trace of run ${seed}, from 0 s to ${seconds(stoppedAt)} s`;
 
@@ -52,7 +52,8 @@ const rules = (Object.keys(RULES) as InvariantName[]).map((rule) => {
     broken: at !== undefined,
   };
 });
-const verdict = broken.size === 0 ? 'No rule broken so far' : 'A rule is broken';
+// The recording has stopped, so the verdict is for the whole run.
+const verdict = broken.size === 0 ? 'No rule broken in this run' : 'A rule was broken in this run';
 ---
 
 <Base
@@ -71,17 +72,19 @@ const verdict = broken.size === 0 ? 'No rule broken so far' : 'A rule is broken'
         <p class:list={['lab-verdict', { 'is-broken': broken.size > 0 }]}>{verdict}</p>
       </div>
       <div class="lab-lines">
-        <p class="lab-finding">{said}</p>
-        <div class="lab-meta">
-          <p>
-            Stopped at <span class="num">{seconds(stoppedAt)}&nbsp;s</span>, after
-            <span class="num">{run.events.toLocaleString('en')}</span> events.
+        <div class="lab-said">
+          <p class="lab-finding" id="finding">
+            {said}
           </p>
           <p>
             This screen shows a recorded run, held still; the controls to break it live are being
             built.
           </p>
         </div>
+        <p class="lab-meta">
+          Stopped at <span class="num">{seconds(stoppedAt)}&nbsp;s</span>, after
+          <span class="num">{run.events.toLocaleString('en')}</span> events.
+        </p>
       </div>
     </header>
 
@@ -89,8 +92,14 @@ const verdict = broken.size === 0 ? 'No rule broken so far' : 'A rule is broken'
       <LabPanel id="trace" title="Trace" area="trace">
         <TraceKey slot="head" />
         <figure class="lab-trace">
-          <TracePicture picture={shown} title={title} summary={said} length={780} roles={false} />
-          <TracePicture picture={shown} title={title} summary={said} tall />
+          <TracePicture
+            picture={shown}
+            title={title}
+            describedBy="finding"
+            length={780}
+            roles={false}
+          />
+          <TracePicture picture={shown} title={title} describedBy="finding" tall />
         </figure>
       </LabPanel>
 

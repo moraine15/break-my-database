@@ -82,25 +82,27 @@ body:has(.lab) {
   white-space: nowrap;
 }
 
+/* The verdict is a state, not a control: heavy ink on the second paper tone. The filled block of
+   ink is kept for the one action. */
 .lab-verdict {
   max-width: none;
   padding: var(--space-1) var(--space-3);
-  background: var(--ink);
-  color: var(--paper);
-  font-weight: 600;
+  background: var(--paper-2);
+  color: var(--ink);
+  font-weight: 700;
   line-height: 1.5;
 }
 
 .lab-verdict.is-broken {
-  background: var(--signal);
-  color: var(--paper);
+  color: var(--signal);
 }
 
 .lab .num {
   font-variant-numeric: tabular-nums;
 }
 
-/* Under it, the finding; beside the finding, where the recording stops and what this screen is. */
+/* Under it, the finding and, right under the finding, what this screen is, in the full ink; beside
+   them, where the recording stops. */
 .lab-lines {
   display: grid;
   gap: var(--space-2) var(--gap);
@@ -118,8 +120,8 @@ body:has(.lab) {
   font-size: var(--lab-small);
 }
 
-.lab-meta p + p {
-  margin-top: 0;
+.lab-said p + p {
+  margin-top: var(--space-1);
 }
 
 /* The blocks. One column on a phone, the trace first and the rest beneath it. */

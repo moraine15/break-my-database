@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { picture, summary } from '../../src/build/picture.ts';
+import { caption, finding, picture } from '../../src/build/picture.ts';
 import type { Lane, Picture } from '../../src/build/picture.ts';
 import { recordedRun } from '../../src/build/recorded-run.ts';
 import type { RecordedRun } from '../../src/build/recorded-run.ts';
@@ -9,7 +9,7 @@ import type { Op, Result } from '../../src/engine/kv/store.ts';
 import type { Message } from '../../src/engine/raft/messages.ts';
 import { index, term } from '../../src/engine/raft/types.ts';
 import type { Role } from '../../src/engine/raft/types.ts';
-import { seconds, traceLine } from '../../src/engine/record/print.ts';
+import { traceLine } from '../../src/engine/record/print.ts';
 import type { TraceEvent } from '../../src/engine/record/trace.ts';
 import { SERVERS } from '../../src/engine/run.ts';
 
@@ -487,11 +487,8 @@ describe('the picture of the recorded run', { timeout: 60_000 }, () => {
     expect(whole.marks.map((mark) => mark.at)).toEqual([run.cutAt, run.healedAt]);
   });
 
-  it('says who led, when it was cut off, who took over and that no rule was broken', () => {
-    const said = summary(run);
-    expect(said).toContain(`n${String(run.oldLeader + 1)} led term`);
-    expect(said).toContain(`At ${seconds(run.cutAt)} s it was cut off from the other servers`);
-    // The first server to lead a later term than the one cut off, read from the trace itself.
+  /** The election the cut caused, read from the trace itself: the term cut off, and who won next. */
+  function election(): { term: number; node: number; at: number } {
     const roles = run.trace.filter((event) => event.kind === 'role');
     const cutTerm = roles.findLast(
       (event) => event.node === run.oldLeader && event.role === 'leader' && event.at <= run.cutAt,
@@ -499,11 +496,62 @@ describe('the picture of the recorded run', { timeout: 60_000 }, () => {
     const won = roles.find(
       (event) => event.role === 'leader' && event.at > run.cutAt && event.term > (cutTerm ?? 0),
     );
-    expect(cutTerm).toBeDefined();
-    expect(won).toBeDefined();
-    expect(said).toContain(`n${String((won?.node ?? -1) + 1)} won term ${String(won?.term)} `);
-    expect(said).toContain(`After the heal at ${seconds(run.healedAt)} s`);
-    expect(said).toContain('no rule was broken.');
-    expect(said).toMatch(/ \d+\.\d\d s later\. /);
+    if (cutTerm === undefined || won === undefined) {
+      throw new Error('no election after the cut');
+    }
+    return { term: won.term, node: won.node, at: won.at };
+  }
+  const called = (node: number): string => `n${String(node + 1)}`;
+  /** To hundredths of a second, with a non-breaking space before the unit. */
+  const time = (micros: number): string =>
+    `${(Math.round(micros / 10_000) / 100).toFixed(2)}\u00a0s`;
+
+  it('finds in one sentence who took over, how soon, how many operations were answered and that no rule was broken', () => {
+    const won = election();
+    const answered = run.operations.filter((operation) => operation.result !== null).length;
+    expect(finding(run)).toBe(
+      `${called(won.node)} took over ${time(won.at - run.cutAt)} after ${called(run.oldLeader)} was cut off; ${String(answered)} operations were answered and no rule was broken.`,
+    );
+  });
+
+  it('says so when a rule was broken', () => {
+    const broken: RecordedRun = {
+      ...run,
+      trace: [
+        ...run.trace,
+        { kind: 'violation', at: run.until, invariant: 'log-matching', detail: 'n1 and n2' },
+      ],
+    };
+    expect(finding(broken)).toMatch(
+      / operations were answered and a rule was broken: log matching.$/,
+    );
+  });
+
+  it('captions the window around the cut with the cut, the election and the operations that waited', () => {
+    const won = election();
+    const waited = run.operations.filter(
+      (operation) =>
+        operation.invokedAt < won.at &&
+        (operation.completedAt === null || operation.completedAt > won.at),
+    ).length;
+    expect(waited).toBeGreaterThan(0);
+    const window = { from: at(run.cutAt - 100_000), to: at(won.at + 100_000) };
+    expect(caption(run, window)).toBe(
+      `${called(run.oldLeader)} was cut off at ${time(run.cutAt)}. ${time(won.at - run.cutAt)} later ${called(won.node)} won term ${String(won.term)}; ${String(waited)} ${waited === 1 ? 'operation' : 'operations'} waited for a leader in between.`,
+    );
+  });
+
+  it('leaves the waiting out of the caption when no operation waited', () => {
+    const won = election();
+    const window = { from: at(0), to: run.until };
+    expect(caption({ ...run, operations: [] }, window)).toBe(
+      `${called(run.oldLeader)} was cut off at ${time(run.cutAt)}. ${time(won.at - run.cutAt)} later ${called(won.node)} won term ${String(won.term)}.`,
+    );
+  });
+
+  it('refuses to caption a window that does not hold the cut and the election', () => {
+    expect(() => caption(run, { from: at(0), to: run.cutAt })).toThrow(
+      /does not hold the cut and the election/,
+    );
   });
 });
