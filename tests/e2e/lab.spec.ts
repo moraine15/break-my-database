@@ -1213,6 +1213,10 @@ test('a link put into the address while the old run plays at full speed opens on
       if ((args[0] as { kind?: string } | null)?.kind === 'open') seen.opens += 1;
       real.apply(this, args);
     });
+    // From the address's change on: this listener is added before the page's own, so it runs first.
+    addEventListener('hashchange', () => {
+      seen.watching = true;
+    });
     addEventListener('DOMContentLoaded', () => {
       const line = document.getElementById('lab-status');
       if (line === null) return;
@@ -1234,7 +1238,6 @@ test('a link put into the address while the old run plays at full speed opens on
   };
   const link = linkTo(description, 3_000);
   await page.evaluate((text) => {
-    (window as unknown as { __seen2: { watching: boolean } }).__seen2.watching = true;
     location.hash = `#r=${text}`;
   }, link);
   await expect(page.locator('#lab-seed')).toHaveText('0000-A11E', { timeout: 15_000 });
