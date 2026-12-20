@@ -598,6 +598,12 @@ button.lab-control:active:not(:disabled) {
   display: none;
 }
 
+/* A switch says its state in a word after its name, "on" or "off", at the label's weight; on, it
+   is also pressed in, as Pause is while the run plays. */
+.lab-toggle-state {
+  margin-left: var(--space-1);
+  font-weight: 400;
+}
 /* A switch that is on: pressed in, as Pause is while the run plays, and said by its state. */
 .lab-toggle[aria-pressed='true'] {
   border-color: var(--ink);

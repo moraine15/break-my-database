@@ -167,7 +167,10 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
               id="lab-chaos"
               aria-pressed="false"
             >
-              Chaos
+              Chaos{' '}
+              <span class="lab-toggle-state" aria-hidden="true">
+                off
+              </span>
             </button>
             <button type="button" class="lab-control" id="lab-copy">
               Copy link

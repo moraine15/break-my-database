@@ -509,6 +509,16 @@ if (
     }
   };
 
+  /**
+   * The chaos switch's state: pressed for assistive technology, and in a visible word, "on" or
+   * "off", so that it never rests on the paper's tone alone. The word is not part of its name.
+   */
+  const chaosSaid = chaosButton.querySelector('.lab-toggle-state');
+  const showChaos = (on: boolean): void => {
+    chaosButton.setAttribute('aria-pressed', String(on));
+    if (chaosSaid !== null) chaosSaid.textContent = on ? 'on' : 'off';
+  };
+
   const showBug = (): void => {
     if (!isLive()) return;
     bugSaid.textContent =
@@ -522,7 +532,7 @@ if (
     bugChoice.hidden = false;
     // The choice shows the run's own bug, whoever chose it: a link, a restart or the visitor.
     bugSelect.value = plantedBug ?? '';
-    chaosButton.setAttribute('aria-pressed', String(started !== null && hasChaos(started.chaos)));
+    showChaos(started !== null && hasChaos(started.chaos));
   };
 
   /**
@@ -942,7 +952,7 @@ if (
     if (replaying || started === null) return;
     const switched = chaosSwitched(started);
     // Pressed at once: the run that answers says the same.
-    chaosButton.setAttribute('aria-pressed', String(hasChaos(switched.chaos)));
+    showChaos(hasChaos(switched.chaos));
     startRun(
       switched,
       `Chaos is ${hasChaos(switched.chaos) ? 'on' : 'off'}: the same seed starts again from the beginning.`,

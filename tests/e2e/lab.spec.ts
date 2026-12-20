@@ -1155,3 +1155,28 @@ test('another run drops the old link from the address: a reload shows a fresh ru
   await expect(page.locator('#lab-seed')).not.toHaveText(copied ?? 'no run');
   await expect(page.locator('#lab-seed')).not.toHaveText(now ?? 'no run');
 });
+
+test('chaos on and off differ in visible words, and the button keeps its name', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await liveLab(page);
+  const chaos = page.getByRole('button', { name: 'Chaos', exact: true });
+  await expect(chaos).toHaveAttribute('aria-pressed', 'false');
+  const off = await chaos.innerText();
+  await page.screenshot({
+    path: 'F:/Backup/X/docs/superpowers/plans/plan-6-work/look/faults-2/chaos-off.png',
+    clip: (await page.locator('#lab-run').boundingBox()) ?? undefined,
+  });
+  await tabTo(page, chaos);
+  await page.keyboard.press('Enter');
+  await expect(chaos).toHaveAttribute('aria-pressed', 'true');
+  await expect(chaos).not.toHaveText(off);
+  await expect(chaos).toHaveAccessibleName('Chaos');
+  expect(await chaos.innerText()).toMatch(/\bon\b/);
+  expect(off).toMatch(/\boff\b/);
+  await page.screenshot({
+    path: 'F:/Backup/X/docs/superpowers/plans/plan-6-work/look/faults-2/chaos-on.png',
+    clip: (await page.locator('#lab-run').boundingBox()) ?? undefined,
+  });
+});
