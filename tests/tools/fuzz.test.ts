@@ -16,7 +16,7 @@ describe('the fuzz command', { timeout: 60_000 }, () => {
     expect(status).toBe(0);
     const lines = stdout.trimEnd().split('\n');
     expect(lines).toHaveLength(2);
-    expect(lines[0]).toMatch(/^3 seeds from 1, \d+ events, \d+ operations answered$/);
+    expect(lines[0]).toMatch(/^3 seeds from 1 \(0000-0001\), \d+ events, \d+ operations answered$/);
     expect(lines[1]).toBe('no rule broken');
   });
 
@@ -30,8 +30,15 @@ describe('the fuzz command', { timeout: 60_000 }, () => {
     });
     run.runUntil(micros(MAX_RUN_MICROS));
     const [first] = fuzz('--seeds', '1', '--from', '7').stdout.split('\n');
-    expect(first).toMatch(/^1 seeds from 7, \d+ events, /);
+    expect(first).toMatch(/^1 seeds from 7 \(0000-0007\), \d+ events, /);
     expect(first?.split(', ')[1]).toBe(`${String(run.events())} events`);
+  });
+
+  it('takes a first seed in the form the site prints', () => {
+    const [first] = fuzz('--seeds', '1', '--from', '0000-000A').stdout.split('\n');
+    const [again] = fuzz('--seeds', '1', '--from', '0000-000a').stdout.split('\n');
+    expect(first).toMatch(/^1 seeds from 10 \(0000-000A\), \d+ events, /);
+    expect(again).toBe(first);
   });
 
   it('takes its arguments after a -- as well', () => {
@@ -45,6 +52,9 @@ describe('the fuzz command', { timeout: 60_000 }, () => {
     { args: ['--seeds', '01'] },
     { args: ['--from', '-1'] },
     { args: ['--from', '4294967295', '--seeds', '2'] },
+    { args: ['--from', 'FFFF-FFFF', '--seeds', '2'] },
+    { args: ['--from', '9C41-07E'] },
+    { args: ['--from', '0x9c4107e2'] },
     { args: ['--seeds'] },
     { args: ['--speed', '9'] },
     { args: ['extra'] },
@@ -54,7 +64,7 @@ describe('the fuzz command', { timeout: 60_000 }, () => {
     expect(status).toBe(2);
     expect(stdout).toBe('');
     expect(stderr).toBe(
-      'usage: node tools/fuzz.ts [--seeds <1 to 100000>] [--from <0 to 4294967295>]\n',
+      'usage: node tools/fuzz.ts [--seeds <1 to 100000>] [--from <0 to 4294967295, or 0000-0000 to FFFF-FFFF>]\n',
     );
   });
 });

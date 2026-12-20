@@ -1,14 +1,15 @@
 // Prints one run of the database as text, one line per event of its trace, and then how far it
-// got and its fingerprint. Seed n is { high: 0, low: n }, the same seed the fuzz command names.
+// got and its fingerprint. Seed n is the same seed the fuzz command names.
 import { parseArgs } from 'node:util';
 import { micros } from '../src/engine/kernel/units.ts';
 import { seconds, traceLine } from '../src/engine/record/print.ts';
-import { CALM, CHAOS, createRun, ENGINE_VERSION, SERVERS } from '../src/engine/run.ts';
+import { CALM, CHAOS, createRun, SERVERS } from '../src/engine/run.ts';
 import type { Run } from '../src/engine/run.ts';
 import { ownArguments, wholeNumber } from './arguments.ts';
+import { describeSeed, fingerprintText, parseSeed } from './seeds.ts';
 
-const USAGE = 'usage: node tools/trace.ts --seed <0 to 4294967295> [--calm] [--until <1 to 120>]';
-const LAST_SEED = 0xffff_ffff;
+const USAGE =
+  'usage: node tools/trace.ts --seed <0 to 4294967295, or 0000-0000 to FFFF-FFFF> [--calm] [--until <1 to 120>]';
 const LAST_SECOND = 120;
 const MICROS_PER_SECOND = 1_000_000;
 
@@ -40,7 +41,7 @@ function runAsked(args: string[]): Asked | undefined {
     return undefined;
   }
   const calm = calms.length === 1;
-  const seed = wholeNumber(seeds[0], 0, LAST_SEED);
+  const seed = parseSeed(seeds[0]);
   const until = wholeNumber(untils[0], 1, LAST_SECOND);
   return seed === undefined || until === undefined ? undefined : { seed, calm, until };
 }
@@ -49,13 +50,7 @@ function trace({ seed, calm, until }: Asked): void {
   let run: Run | undefined;
   let stopped: string | undefined;
   try {
-    run = createRun({
-      engineVersion: ENGINE_VERSION,
-      plantedBug: null,
-      chaos: calm ? CALM : CHAOS,
-      seed: { high: 0, low: seed },
-      interventions: [],
-    });
+    run = createRun(describeSeed(seed, calm ? CALM : CHAOS, null));
     run.runUntil(micros(until * MICROS_PER_SECOND));
   } catch (error) {
     // The engine never catches: an impossible state stops the run, and the lines before it show how.
@@ -66,7 +61,7 @@ function trace({ seed, calm, until }: Asked): void {
     lines.push(`stopped: ${stopped}`);
     process.exitCode = 1;
   } else if (run !== undefined) {
-    const print = run.fingerprint().toString(16).padStart(8, '0');
+    const print = fingerprintText(run.fingerprint());
     lines.push(`${String(run.events())} events to ${seconds(run.now())} s, fingerprint ${print}`);
   }
   // One write: a whole run is over a hundred thousand lines.

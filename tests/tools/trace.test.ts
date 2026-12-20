@@ -43,6 +43,13 @@ describe('the trace command', { timeout: 60_000 }, () => {
     );
   });
 
+  it('takes a seed in the form the site prints, in either letter case', () => {
+    const plain = trace('--seed', '2621507554', '--calm', '--until', '1').stdout;
+    expect(plain).not.toBe('');
+    expect(trace('--seed', '9C41-07E2', '--calm', '--until', '1').stdout).toBe(plain);
+    expect(trace('--seed', '9c41-07e2', '--calm', '--until', '1').stdout).toBe(plain);
+  });
+
   it('runs with chaos unless told to be calm', () => {
     const { stdout } = trace('--seed', '1', '--until', '30');
     expect(stdout).toContain('fault: ');
@@ -53,6 +60,8 @@ describe('the trace command', { timeout: 60_000 }, () => {
     { args: ['--seed'] },
     { args: ['--seed', 'x'] },
     { args: ['--seed', '4294967296'] },
+    { args: ['--seed', '9C41-07E'] },
+    { args: ['--seed', '0000-0000-9C41-07E2'] },
     { args: ['--seed', '1', '--until', '0'] },
     { args: ['--seed', '1', '--until', '121'] },
     { args: ['--seed', '1', '--loud'] },
@@ -62,7 +71,7 @@ describe('the trace command', { timeout: 60_000 }, () => {
     expect(status).toBe(2);
     expect(stdout).toBe('');
     expect(stderr).toBe(
-      'usage: node tools/trace.ts --seed <0 to 4294967295> [--calm] [--until <1 to 120>]\n',
+      'usage: node tools/trace.ts --seed <0 to 4294967295, or 0000-0000 to FFFF-FFFF> [--calm] [--until <1 to 120>]\n',
     );
   });
 });

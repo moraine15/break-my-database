@@ -4,8 +4,9 @@
 import { parseArgs } from 'node:util';
 import { MAX_RUN_MICROS } from '../src/engine/kernel/sim.ts';
 import { micros } from '../src/engine/kernel/units.ts';
-import { CHAOS, createRun, ENGINE_VERSION } from '../src/engine/run.ts';
+import { CHAOS, createRun } from '../src/engine/run.ts';
 import { ownArguments, wholeNumber } from './arguments.ts';
+import { describeSeed, fingerprintText } from './seeds.ts';
 
 const USAGE = 'usage: node tools/bench.ts [--runs <1 to 1000>]';
 const DEFAULT_RUNS = 20;
@@ -36,13 +37,7 @@ if (runs === undefined) {
   let firstPrint = 0;
   const started = performance.now();
   for (let seed = 1; seed <= runs; seed += 1) {
-    const run = createRun({
-      engineVersion: ENGINE_VERSION,
-      plantedBug: null,
-      chaos: CHAOS,
-      seed: { high: 0, low: seed },
-      interventions: [],
-    });
+    const run = createRun(describeSeed(seed, CHAOS, null));
     run.runUntil(micros(MAX_RUN_MICROS));
     events += run.events();
     if (seed === 1) {
@@ -56,5 +51,5 @@ if (runs === undefined) {
     `${String(runs)} runs, ${String(events)} events, ${String(Math.round(milliseconds))} ms`,
   );
   console.log(`${String(Math.floor(events / seconds))} events per second`);
-  console.log(`first run ${firstPrint.toString(16).padStart(8, '0')}`);
+  console.log(`first run ${fingerprintText(firstPrint)}`);
 }

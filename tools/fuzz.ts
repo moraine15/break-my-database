@@ -1,17 +1,18 @@
 // Runs many seeds of the database with chaos on, each to its end, and stops at the first one that
-// breaks a rule or stops the engine with an assertion. Seed n is { high: 0, low: n }, so a seed
-// it names is one `node tools/trace.ts --seed n` prints.
+// breaks a rule or stops the engine with an assertion. A seed it names is one
+// `node tools/trace.ts --seed n` prints.
 import { parseArgs } from 'node:util';
 import { MAX_RUN_MICROS } from '../src/engine/kernel/sim.ts';
 import { micros } from '../src/engine/kernel/units.ts';
 import { invariantWords, seconds } from '../src/engine/record/print.ts';
-import { CHAOS, createRun, ENGINE_VERSION } from '../src/engine/run.ts';
+import { CHAOS, createRun } from '../src/engine/run.ts';
 import type { Run } from '../src/engine/run.ts';
 import { ownArguments, wholeNumber } from './arguments.ts';
+import { describeSeed, LAST_SEED, parseSeed, seedInBothForms } from './seeds.ts';
 
-const USAGE = 'usage: node tools/fuzz.ts [--seeds <1 to 100000>] [--from <0 to 4294967295>]';
+const USAGE =
+  'usage: node tools/fuzz.ts [--seeds <1 to 100000>] [--from <0 to 4294967295, or 0000-0000 to FFFF-FFFF>]';
 const MAX_SEEDS = 100_000;
-const LAST_SEED = 0xffff_ffff;
 
 interface Asked {
   readonly seeds: number;
@@ -39,7 +40,7 @@ function seedsAsked(args: string[]): Asked | undefined {
     return undefined;
   }
   const count = wholeNumber(seeds[0], 1, MAX_SEEDS);
-  const first = wholeNumber(from[0], 0, LAST_SEED);
+  const first = parseSeed(from[0]);
   if (count === undefined || first === undefined || first + count - 1 > LAST_SEED) {
     return undefined;
   }
@@ -58,16 +59,10 @@ function brokenRule(name: string, run: Run): string | undefined {
 
 /** The run of one seed to its end, or the lines that say what went wrong in it. */
 function runSeed(seed: number): { readonly run: Run } | { readonly found: readonly string[] } {
-  const name = `seed ${String(seed)}`;
+  const name = `seed ${seedInBothForms(seed)}`;
   let run: Run | undefined;
   try {
-    run = createRun({
-      engineVersion: ENGINE_VERSION,
-      plantedBug: null,
-      chaos: CHAOS,
-      seed: { high: 0, low: seed },
-      interventions: [],
-    });
+    run = createRun(describeSeed(seed, CHAOS, null));
     run.runUntil(micros(MAX_RUN_MICROS));
   } catch (error) {
     // The engine never catches: an impossible state stops the run, and that is a finding too.
@@ -98,7 +93,7 @@ function fuzz({ seeds, from }: Asked): void {
     answered += outcome.run.operations().filter((operation) => operation.result !== null).length;
   }
   console.log(
-    `${String(seeds)} seeds from ${String(from)}, ${String(events)} events, ${String(answered)} operations answered`,
+    `${String(seeds)} seeds from ${seedInBothForms(from)}, ${String(events)} events, ${String(answered)} operations answered`,
   );
   console.log('no rule broken');
 }
