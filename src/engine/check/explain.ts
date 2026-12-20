@@ -90,25 +90,25 @@ function written(op: Op): number | null {
 
 /**
  * The order played on a register: every value the key held along it, null first, and the
- * position of the last operation that set it, if any did.
+ * positions of the operations that set it, in the order's order.
  */
 function played(
   history: readonly Operation[],
   key: Key,
   order: readonly number[],
-): { readonly held: ReadonlySet<number | null>; readonly setter: number | undefined } {
+): { readonly held: ReadonlySet<number | null>; readonly setters: readonly number[] } {
   const held = new Set<number | null>([null]);
+  const setters: number[] = [];
   let store: Store = emptyStore();
-  let setter: number | undefined;
   for (const position of order) {
     const applied = applyOp(store, at(history, position).op);
     if (applied.store[key] !== store[key]) {
-      setter = position;
+      setters.push(position);
       held.add(applied.store[key]);
     }
     store = applied.store;
   }
-  return { held, setter };
+  return { held, setters };
 }
 
 /** Whether the operation was acknowledged as having set its value before `time`. */
@@ -185,11 +185,12 @@ export function explain(
   // The write that set the value the witness should have seen, if the history shows it had taken
   // effect before the witness was asked for: it was acknowledged by then, or it was never answered
   // (the order may hold such an operation) and a read answered by then saw its value.
-  const { held, setter } = played(history, key, order);
-  const newest = setter === undefined ? undefined : at(history, setter);
-  if (setter === undefined || newest === undefined) {
+  const { held, setters } = played(history, key, order);
+  const setter = setters.at(-1);
+  if (setter === undefined) {
     return unexplained;
   }
+  const newest = at(history, setter);
   const writer = `${clientName(newest.client, servers)}'s ${setting(newest.op)}`;
   const tookEffect = acknowledgedBy(newest, witness.invokedAt)
     ? {
@@ -202,31 +203,57 @@ export function explain(
           lost: `${writer}, which was never answered, took effect and was then lost`,
         }
       : undefined;
+
+  // Nothing, after a write had taken effect: the last one along the order acknowledged by the
+  // time the witness was asked for, or else the newest if the history shows it took effect.
+  if (seen === null) {
+    const acknowledged = setters.findLast((position) =>
+      acknowledgedBy(at(history, position), witness.invokedAt),
+    );
+    if (acknowledged !== undefined) {
+      const earlier = at(history, acknowledged);
+      return {
+        shape: 'impossible-value',
+        sentence: `${who} read ${key} as never written at ${heard(witness)}, after ${clientName(earlier.client, servers)}'s ${setting(earlier.op)} had been acknowledged at ${heard(earlier)}.`,
+      };
+    }
+    return tookEffect === undefined
+      ? unexplained
+      : {
+          shape: 'impossible-value',
+          sentence: `${who} read ${key} as never written at ${heard(witness)}, ${tookEffect.after}.`,
+        };
+  }
   if (tookEffect === undefined) {
     return unexplained;
-  }
-
-  // Nothing, after a write had taken effect.
-  if (seen === null) {
-    return {
-      shape: 'impossible-value',
-      sentence: `${who} read ${key} as never written at ${heard(witness)}, ${tookEffect.after}.`,
-    };
   }
   // Otherwise the witness saw a value the key held once, before the newest one.
   if (seen === value || !held.has(seen)) {
     return unexplained;
   }
-  // Lost: no read asked for after the witness saw the newest value or anything written after it.
+  // Lost: no later read saw the newest value or anything that could have been written after it,
+  // that is by a write or change not answered before the newest was asked for. A read is later if
+  // it was asked for after the witness, or answered after it: the sentence gives answer times.
   const newer = new Set<number | null>([value]);
-  for (const operation of history.slice(setter + 1)) {
-    if (operation.op.key === key && operation.op.kind !== 'read') {
-      newer.add(written(operation.op));
+  for (const { op, completedAt } of history) {
+    if (
+      op.key === key &&
+      op.kind !== 'read' &&
+      (completedAt === null || completedAt > newest.invokedAt)
+    ) {
+      newer.add(written(op));
     }
   }
-  const sawNewer = history
-    .slice(first + 1)
-    .some(({ op, result }) => op.key === key && result?.kind === 'read' && newer.has(result.value));
+  const witnessHeard = witness.completedAt;
+  const sawNewer = history.some(
+    ({ op, result, completedAt }, position) =>
+      position !== first &&
+      op.key === key &&
+      result?.kind === 'read' &&
+      newer.has(result.value) &&
+      (position > first ||
+        (completedAt !== null && witnessHeard !== null && completedAt > witnessHeard)),
+  );
   if (!sawNewer) {
     return {
       shape: 'lost-write',

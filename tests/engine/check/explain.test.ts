@@ -85,6 +85,63 @@ describe('a linearizability violation in one sentence', () => {
     });
   });
 
+  it('calls a read stale, not the write lost, when a later read sees a write that could have overwritten it', () => {
+    // c4's write of 60 was invoked before c1's write of 50 and answered after it, so it may have
+    // taken effect after it: the read of 60 at the end does not show that 50 was lost.
+    const history = [
+      op(C2, 1, write('x', 37), 1_000_000, 1_100_000, WRITTEN),
+      op(C4, 1, write('x', 60), 2_900_000, 5_000_000, WRITTEN),
+      op(C1, 1, write('x', 50), 3_000_000, 3_101_200, WRITTEN),
+      op(C2, 2, read('x'), 3_200_000, 3_204_500, saw(37)),
+      op(C3, 1, read('x'), 6_000_000, 6_100_000, saw(60)),
+    ];
+    // The order the search gives ends with c1's write: it is the write the read should have seen.
+    expect(checkLinearizable(history)).toMatchObject({
+      kind: 'violation',
+      blocked: { key: 'x', order: [0, 1, 2], value: 50, stuck: [3] },
+    });
+    expect(explained(history)).toEqual({
+      shape: 'stale-read',
+      sentence:
+        "c2 read x = 37 at 3.204500 s, after c1's write of x = 50 had been acknowledged at 3.101200 s.",
+    });
+  });
+
+  it('counts a read answered after the stale one as later, even if it was invoked before it', () => {
+    const history = [
+      op(C1, 1, write('x', 21), 1_000_000, 1_100_000, WRITTEN),
+      op(C1, 2, write('x', 37), 3_000_000, 3_101_200, WRITTEN),
+      op(C3, 1, read('x'), 3_150_000, 3_500_000, saw(37)),
+      op(C2, 1, read('x'), 3_200_000, 3_204_500, saw(21)),
+    ];
+    expect(checkLinearizable(history)).toMatchObject({
+      kind: 'violation',
+      blocked: { key: 'x', order: [0, 1, 2], value: 37, stuck: [3] },
+    });
+    expect(explained(history)).toEqual({
+      shape: 'stale-read',
+      sentence:
+        "c2 read x = 21 at 3.204500 s, after c1's write of x = 37 had been acknowledged at 3.101200 s.",
+    });
+  });
+
+  it('tells a read of nothing after the last write acknowledged before it, past one never answered', () => {
+    const history = [
+      op(C1, 1, write('x', 37), 3_000_000, 3_101_200, WRITTEN),
+      op(C4, 1, write('x', 50), 3_150_000, null, null),
+      op(C2, 1, read('x'), 3_200_000, 3_204_500, saw(null)),
+    ];
+    expect(checkLinearizable(history)).toMatchObject({
+      kind: 'violation',
+      blocked: { key: 'x', order: [0, 1], value: 50, stuck: [2] },
+    });
+    expect(explained(history)).toEqual({
+      shape: 'impossible-value',
+      sentence:
+        "c2 read x as never written at 3.204500 s, after c1's write of x = 37 had been acknowledged at 3.101200 s.",
+    });
+  });
+
   it('tells a lost write: no later read sees the newer value', () => {
     const history = [
       op(C1, 1, write('x', 21), 1_000_000, 1_100_000, WRITTEN),
