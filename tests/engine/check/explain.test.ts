@@ -182,6 +182,25 @@ describe('a linearizability violation in one sentence', () => {
     });
   });
 
+  it('tells of a stuck read rather than a stuck swap that comes before it', () => {
+    // The swap happened (its new value was read) but its client was told it did not: both the
+    // swap and the read are stuck, and the read is what a sentence can tell.
+    const history = [
+      op(C1, 1, write('x', 21), 1_000_000, 1_100_000, WRITTEN),
+      op(C3, 1, cas('x', 21, 37), 2_000_000, 2_500_000, NOT_SWAPPED),
+      op(C2, 1, read('x'), 2_100_000, 2_300_000, saw(37)),
+    ];
+    expect(checkLinearizable(history)).toMatchObject({
+      kind: 'violation',
+      blocked: { key: 'x', order: [0], value: 21, stuck: [1, 2] },
+    });
+    expect(explained(history)).toEqual({
+      shape: 'failed-change-happened',
+      sentence:
+        'c3 was told at 2.500000 s that its change of x from 21 to 37 did not happen, but c2 read x = 37 at 2.300000 s.',
+    });
+  });
+
   it('tells a value nobody wrote', () => {
     const history = [
       op(C1, 1, write('x', 21), 1_000_000, 1_100_000, WRITTEN),

@@ -9,8 +9,9 @@ import type { Blocked } from './linearizable.ts';
 // A violation the checker found, as one sentence a person can check against the trace. The
 // checker gives the longest order of one key's operations that a single register could have
 // produced, the value the register holds after it, and the answered operations that could come
-// next but do not fit. The first of those in the history, the witness, is what the sentence is
-// about.
+// next but do not fit. The witness, what the sentence is about, is the first of those in the
+// history that is a read, because a read shows what a client saw; with no read among them, it is
+// the first of them.
 //
 // Common shapes get their own sentence, tried in this order: a change reported as failed that
 // happened, a value that cannot be, a lost write, a stale read. Anything else gets the plain one.
@@ -146,8 +147,9 @@ export function explain(
 ): Explanation {
   const { key, order, value, stuck } = blocked;
   // The checker gives the stuck operations in history order.
-  const [first] = stuck;
-  assert(first !== undefined, 'the checker names at least one operation that does not fit');
+  const [earliest] = stuck;
+  assert(earliest !== undefined, 'the checker names at least one operation that does not fit');
+  const first = stuck.find((position) => at(history, position).result?.kind === 'read') ?? earliest;
   const witness = at(history, first);
   const who = clientName(witness.client, servers);
   const unexplained: Explanation = {
