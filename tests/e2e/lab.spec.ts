@@ -1,8 +1,9 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { encodeRunLink } from '../../src/engine/record/link.ts';
+import { decodeRunLink, encodeRunLink } from '../../src/engine/record/link.ts';
 import { CALM, createRun, ENGINE_VERSION } from '../../src/engine/run.ts';
+import type { RunDescription } from '../../src/engine/run.ts';
 import { KNOWN_RUNS } from '../../src/engine/search/known.ts';
 
 // The Lab's own script under the real content policy: the page starts the worker through the one
@@ -137,7 +138,8 @@ async function shownEvents(page: Page): Promise<number> {
 
 /** Presses Tab until `target` has the focus. */
 async function tabTo(page: Page, target: Locator): Promise<void> {
-  for (let presses = 0; presses < 40; presses += 1) {
+  // The fault forms put some thirty controls in the page: room to go round it once.
+  for (let presses = 0; presses < 120; presses += 1) {
     if (await target.evaluate((element) => element === document.activeElement)) return;
     await page.keyboard.press('Tab');
   }
@@ -597,3 +599,237 @@ test('a control turned off under the focus hands it to Play: Back at the start',
     /^0\.00 s, after 0 of 2 events$/,
   );
 });
+
+// Run links: copied, opened, and opened damaged.
+
+/** A link to `description` after `events` events, its fingerprint taken by the engine here. */
+function linkTo(description: RunDescription, events: number): string {
+  const run = createRun(description);
+  for (let event = 0; event < events && run.step(); event += 1);
+  return encodeRunLink({ description, events: run.events(), fingerprint: run.fingerprint() });
+}
+
+const CALM_RUN: RunDescription = {
+  engineVersion: ENGINE_VERSION,
+  plantedBug: null,
+  chaos: CALM,
+  seed: { high: 0, low: 0x5eed_0b0e },
+  interventions: [],
+};
+
+/** The words of the faults list. */
+async function faultsSaid(page: Page): Promise<string[]> {
+  return page.locator('#lab-faults-list li').allTextContents();
+}
+
+/** Copies the run's link by keyboard and gives the address it put on the page. */
+async function copyLink(page: Page): Promise<string> {
+  await tabTo(page, page.getByRole('button', { name: 'Copy link' }));
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#lab-copy-said')).not.toBeEmpty();
+  await expect.poll(() => page.url()).toContain('#r=');
+  return page.url();
+}
+
+test('a copied link opens the same run, at the same moment, with the same faults, paused', async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(60_000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await liveLab(page, `/lab#r=${linkTo(CALM_RUN, 5_000)}`);
+  const status = page.locator('#lab-status');
+  await expect(status).toContainText('5,000 events', { timeout: 15_000 });
+  await tabTo(page, page.getByRole('button', { name: 'Cut off the leader' }));
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#lab-faults-list li .num')).toHaveCount(1);
+  await leaveControls(page);
+  for (let press = 0; press < 5; press += 1) await page.keyboard.press('ArrowRight');
+  await expect.poll(() => shownEvents(page)).toBe(5_005);
+
+  const address = await copyLink(page);
+  await expect(page.locator('#lab-copy-said')).toHaveText(
+    /^(Link copied|The clipboard is not open to this page: the link is in the field, selected\.)$/,
+  );
+  const seed = await page.locator('#lab-seed').textContent();
+  const faults = await faultsSaid(page);
+  expect(faults[0]).toMatch(/^isolate n[1-5]/);
+
+  const other = await context.newPage();
+  await other.emulateMedia({ reducedMotion: 'reduce' });
+  await liveLab(other, address);
+  await expect(other.locator('#lab-status')).toContainText('5,005 events', { timeout: 15_000 });
+  await expect(other.locator('#lab-status')).toContainText('paused at');
+  await expect(other.locator('#lab-seed')).toHaveText(seed ?? 'no run');
+  await expect.poll(() => faultsSaid(other)).toEqual(faults);
+  await expect(other.locator('#lab-note')).toHaveText('');
+});
+
+test('where the clipboard is refused, the link is shown in a read-only field, selected', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: () => Promise.reject(new Error('not allowed')) },
+    });
+  });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await liveLab(page);
+  const address = await copyLink(page);
+  const field = page.getByRole('textbox', { name: 'Link to this run' });
+  await expect(field).toBeVisible();
+  await expect(field).toHaveAttribute('readonly', '');
+  await expect(field).toHaveValue(address);
+  expect(
+    await field.evaluate(
+      (input: HTMLInputElement) =>
+        input.selectionStart === 0 && input.selectionEnd === input.value.length,
+    ),
+  ).toBe(true);
+});
+
+test('changing the past twice: the copied link holds the last timeline and replays to its fingerprint', async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(90_000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await liveLab(page, `/lab#r=${linkTo(CALM_RUN, 5_000)}`);
+  await expect(page.locator('#lab-status')).toContainText('5,000 events', { timeout: 15_000 });
+  const note = page.locator('#lab-note');
+  const cut = page.getByRole('button', { name: 'Cut off the leader' });
+
+  // Back 20 events, cut off the leader there, play on 10.
+  await leaveControls(page);
+  for (let press = 0; press < 20; press += 1) await page.keyboard.press('ArrowLeft');
+  await expect.poll(() => shownEvents(page)).toBe(4_980);
+  await tabTo(page, cut);
+  await page.keyboard.press('Enter');
+  await expect(note).toHaveText(/on a new timeline\.$/);
+  await leaveControls(page);
+  for (let press = 0; press < 10; press += 1) await page.keyboard.press('ArrowRight');
+  await expect.poll(() => shownEvents(page)).toBe(4_990);
+  // The list is drawn with the picture, on the next frame.
+  await expect.poll(() => faultsSaid(page)).toEqual([expect.stringMatching(/^isolate n[1-5]/)]);
+  const first = await faultsSaid(page);
+
+  // Back to before the first change, cut off the leader there, play on 10.
+  for (let press = 0; press < 30; press += 1) await page.keyboard.press('ArrowLeft');
+  await expect.poll(() => shownEvents(page)).toBe(4_960);
+  await expect.poll(() => faultsSaid(page)).toEqual(['None so far']);
+  await tabTo(page, cut);
+  await page.keyboard.press('Enter');
+  await leaveControls(page);
+  for (let press = 0; press < 10; press += 1) await page.keyboard.press('ArrowRight');
+  await expect.poll(() => shownEvents(page)).toBe(4_970);
+  await expect.poll(() => faultsSaid(page)).toEqual([expect.stringMatching(/^isolate n[1-5]/)]);
+  const last = await faultsSaid(page);
+  // Earlier, so at another time: the first change is gone.
+  expect(last).not.toEqual(first);
+
+  const address = await copyLink(page);
+  const decoded = decodeRunLink(address.slice(address.indexOf('#r=') + 3));
+  expect(decoded.ok).toBe(true);
+  if (!decoded.ok) return;
+  // The link holds the last change only, and replays to its fingerprint in a fresh engine.
+  expect(decoded.link.description.interventions).toHaveLength(1);
+  expect(decoded.link.events).toBe(4_970);
+  const replay = createRun(decoded.link.description);
+  for (let event = 0; event < decoded.link.events && replay.step(); event += 1);
+  expect(replay.fingerprint()).toBe(decoded.link.fingerprint);
+
+  const other = await context.newPage();
+  await other.emulateMedia({ reducedMotion: 'reduce' });
+  await liveLab(other, address);
+  await expect(other.locator('#lab-status')).toContainText('4,970 events', { timeout: 15_000 });
+  await expect.poll(() => faultsSaid(other)).toEqual(last);
+  await expect(other.locator('#lab-note')).toHaveText('');
+});
+
+test('a link made by another engine says so plainly and still shows the run', async ({ page }) => {
+  const description = { ...CALM_RUN, seed: { high: 0, low: 0x0000_0b0e } };
+  const run = createRun(description);
+  for (let event = 0; event < 2_000 && run.step(); event += 1);
+  const link = encodeRunLink({
+    description,
+    events: run.events(),
+    fingerprint: (run.fingerprint() ^ 1) >>> 0,
+  });
+  await liveLab(page, `/lab#r=${link}`);
+  await expect(page.locator('#lab-note')).toHaveText(
+    'This link was made by another version of the engine. The replay below is what this version computes.',
+    { timeout: 15_000 },
+  );
+  await expect(page.locator('#lab-seed')).toHaveText('0000-0B0E');
+  await expect(page.locator('#lab-status')).toHaveText(
+    /^Run 0000-0B0E, paused at .*, 2,000 events\.$/,
+  );
+});
+
+test('while a link replays, the status line counts its events and the controls wait', async ({
+  page,
+}) => {
+  const link = linkTo(CALM_RUN, 30_000);
+  await page.addInitScript(() => {
+    const seen: { said: string; off: boolean[] }[] = [];
+    (window as unknown as { __lines: typeof seen }).__lines = seen;
+    addEventListener('DOMContentLoaded', () => {
+      const line = document.getElementById('lab-status');
+      if (line === null) return;
+      new MutationObserver(() => {
+        const off = ['lab-play', 'lab-step', 'lab-back', 'lab-cut', 'lab-copy'].map(
+          (id) => (document.getElementById(id) as HTMLButtonElement | null)?.disabled ?? false,
+        );
+        seen.push({ said: line.textContent, off });
+      }).observe(line, { childList: true, characterData: true, subtree: true });
+    });
+  });
+  await liveLab(page, `/lab#r=${link}`);
+  await expect(page.locator('#lab-status')).toContainText('30,000 events', { timeout: 15_000 });
+  await expect(page.getByRole('button', { name: 'Play' })).toBeEnabled();
+  const lines = await page.evaluate(
+    () => (window as unknown as { __lines: { said: string; off: boolean[] }[] }).__lines,
+  );
+  const replaying = lines.filter((one) => one.said.startsWith('Replaying the link'));
+  expect(replaying.length).toBeGreaterThan(0);
+  for (const one of replaying) {
+    expect(one.said).toMatch(/^Replaying the link: \d[\d,]* events?\.$/);
+    expect(one.off).toEqual([true, true, true, true, true]);
+  }
+});
+
+for (const [name, hash] of [
+  ['not base64url', '!!!'],
+  ['cut in half', 'half'],
+  ['100,000 characters long', 'A'.repeat(100_000)],
+] as const) {
+  test(`a link ${name} says it could not be read and starts a fresh run`, async ({ page }) => {
+    const problems: string[] = [];
+    page.on('console', (message) => problems.push(message.text()));
+    page.on('pageerror', (error) => problems.push(error.message));
+    const whole = linkTo(
+      {
+        ...CALM_RUN,
+        interventions: [
+          { at: 1_000_000 as never, fault: { kind: 'crash', node: 1 as never } },
+          { at: 2_000_000 as never, fault: { kind: 'restart', node: 1 as never } },
+        ],
+      },
+      100,
+    );
+    const text = hash === 'half' ? whole.slice(0, Math.floor(whole.length / 2)) : hash;
+    await liveLab(page, `/lab#r=${text}`);
+    await expect(page.locator('#lab-note')).toHaveText(
+      /^This link could not be read \(.+\)\. Here is a fresh run instead\.$/,
+    );
+    await expect(page.locator('#lab-status')).toHaveText(RUN);
+    const seed = (await page.locator('#lab-seed').textContent()) ?? '';
+    expect(seed).toMatch(/^[0-9A-F]{4}-[0-9A-F]{4}$/);
+    expect(seed).not.toBe('0000-0001');
+    // The long text is nowhere in the page.
+    expect(
+      await page.evaluate(() => document.documentElement.outerHTML.includes('A'.repeat(1_000))),
+    ).toBe(false);
+    expect(problems).toEqual([]);
+  });
+}

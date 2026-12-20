@@ -293,6 +293,16 @@ export function runAddress(page: string, link: string): string {
   return `${cut === -1 ? page : page.slice(0, cut)}#r=${link}`;
 }
 
+/**
+ * What the page opens after its worker was restarted, the restarts counted from 1: the run in the
+ * address the first time; after that a fresh run, said so when it takes the place of the address's
+ * run (a run that makes the worker hang would otherwise be opened again forever).
+ */
+export function afterRestart(restarts: number, link: string | null): 'link' | 'fresh' | 'instead' {
+  if (link === null) return 'fresh';
+  return restarts <= 1 ? 'link' : 'instead';
+}
+
 /** The repository's form for a violation found in the Lab. */
 export const REPORT_FORM =
   'https://github.com/moraine15/break-my-database/issues/new?template=violation.yml';

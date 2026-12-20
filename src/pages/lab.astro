@@ -124,6 +124,18 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
           Stopped at <span class="num">{seconds(stoppedAt)}&nbsp;s</span>, after
           <span class="num">{run.events.toLocaleString('en')}</span> events.
         </p>
+        <div class="lab-run" id="lab-run" hidden>
+          <div class="lab-buttons">
+            <button type="button" class="lab-control" id="lab-copy">
+              Copy link
+            </button>
+          </div>
+          <p class="lab-copy-said" id="lab-copy-said" role="status"></p>
+          <label class="lab-link" id="lab-link" hidden>
+            <span>Link to this run</span>
+            <input type="text" class="lab-control" id="lab-link-field" readonly />
+          </label>
+        </div>
       </div>
     </header>
 

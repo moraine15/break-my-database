@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  afterRestart,
   chaosSwitched,
   createMoments,
   createSeekLater,
@@ -436,5 +437,15 @@ describe('the planted bugs’ mistakes', () => {
     for (const bug of PLANTED_BUGS) {
       expect(PLANTED_BUG_MISTAKES[bug], bug).toMatch(/^[A-Z][^.]*\([^)]+\)\.$/);
     }
+  });
+});
+
+describe('what a restart opens', () => {
+  it('opens the address’s run the first time only, then a fresh run instead, and says so', () => {
+    expect(afterRestart(1, 'AQEA')).toBe('link');
+    expect(afterRestart(2, 'AQEA')).toBe('instead');
+    expect(afterRestart(5, 'AQEA')).toBe('instead');
+    expect(afterRestart(1, null)).toBe('fresh');
+    expect(afterRestart(3, null)).toBe('fresh');
   });
 });

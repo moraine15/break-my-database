@@ -10,7 +10,16 @@ import { createPictureModel } from '../picture/model.ts';
 import { drawOn, readLook, windowFor } from './canvas.ts';
 import type { Look, View } from './canvas.ts';
 import { placeBatch, startLab } from './client.ts';
-import { createMoments, createSeekLater, enabled, messagesFor, pressFor } from './controls.ts';
+import {
+  afterRestart,
+  createMoments,
+  createSeekLater,
+  enabled,
+  linkIn,
+  messagesFor,
+  pressFor,
+  runAddress,
+} from './controls.ts';
 import type { Control, Moment, Where } from './controls.ts';
 import type { FromWorker, Speed } from './protocol.ts';
 import type { TimedRow } from './tables.ts';
@@ -49,6 +58,13 @@ const REOPENED =
   'Part of the trace was lost on its way to the page, so the run was opened again from its link.';
 /** The same, before the page knew the run's link: a fresh run takes its place. */
 const REFRESHED = 'Part of the trace was lost on its way to the page, so a fresh run was started.';
+/** A second restart with a run in the address: that run may be what stops the worker. */
+const INSTEAD =
+  'The simulation stopped answering again, so a fresh run was started in place of the link’s.';
+const ANOTHER_VERSION =
+  'This link was made by another version of the engine. The replay below is what this version computes.';
+const COPIED = 'Link copied';
+const NOT_COPIED = 'The clipboard is not open to this page: the link is in the field, selected.';
 /**
  * How long the restart is said at the head of the status line once the new run speaks, in
  * milliseconds. A playing run rewrites the line many times a second, so a notice written once would
@@ -190,6 +206,11 @@ const faultsList = document.getElementById('lab-faults-list');
 const verdictList = document.getElementById('lab-verdict-list');
 const bugSaid = document.getElementById('lab-bug-said');
 const announce = document.getElementById('lab-announce');
+const runRow = document.getElementById('lab-run');
+const copy = document.getElementById('lab-copy') as HTMLButtonElement | null;
+const copySaid = document.getElementById('lab-copy-said');
+const linkLabel = document.getElementById('lab-link');
+const linkField = document.getElementById('lab-link-field') as HTMLInputElement | null;
 if (
   status !== null &&
   figure !== null &&
@@ -213,7 +234,12 @@ if (
   faultsList !== null &&
   verdictList !== null &&
   bugSaid !== null &&
-  announce !== null
+  announce !== null &&
+  runRow !== null &&
+  copy !== null &&
+  copySaid !== null &&
+  linkLabel !== null &&
+  linkField !== null
 ) {
   const stillStatus = status.textContent;
   const stillCaption = [...caption.childNodes];
@@ -260,8 +286,15 @@ if (
   let changedThePast = false;
   // The controls work: the worker has said where its run stands since it started.
   let ready = false;
-  // The page asked for its run again after losing part of its trace, and waits for it to start.
+  // The page asked for its run again after losing part of its trace, or for a fresh run in place
+  // of a damaged link, and waits for it to start.
   let reopening = false;
+  // A link is being replayed to its moment: the controls wait until it is there.
+  let replaying = false;
+  // How many times the worker was restarted.
+  let restarts = 0;
+  // A line for the note that outlives the start of the next run: why a link was not opened.
+  let carried = '';
 
   // The live pictures, made when the run first speaks.
   let live: { canvas: HTMLCanvasElement; strip: SVGSVGElement; look: Look } | null = null;
@@ -305,14 +338,16 @@ if (
     // Its name says what it will do, so it carries no pressed state; it looks pressed in.
     play.textContent = playing ? 'Pause' : 'Play';
     play.classList.toggle('is-playing', playing);
-    const on = here === null || !ready ? null : enabled(here);
+    const working = ready && !replaying;
+    const on = here === null || !working ? null : enabled(here);
     const off = new Map<HTMLElement, boolean>([
       [back, on?.back !== true],
       [play, on?.play !== true],
       [step, on?.step !== true],
-      [cut, !ready],
-      [slider, !ready],
-      [speed, !ready],
+      [cut, !working],
+      [slider, !working],
+      [speed, !working],
+      [copy, !working],
     ]);
     // A control turned off under the keyboard's focus would drop it: it goes to Play first.
     const focused = document.activeElement;
@@ -322,9 +357,10 @@ if (
     back.disabled = off.get(back) === true;
     play.disabled = off.get(play) === true;
     step.disabled = off.get(step) === true;
-    cut.disabled = !ready;
-    slider.disabled = !ready;
-    speed.disabled = !ready;
+    cut.disabled = !working;
+    slider.disabled = !working;
+    speed.disabled = !working;
+    copy.disabled = !working;
     // The speed shown follows the run's, but never under the visitor's hand.
     if (
       state?.playing === true &&
@@ -355,7 +391,7 @@ if (
   /** Sends what a control asks for, at the moment the page shows. */
   const act = (control: Control): void => {
     const here = where();
-    if (here === null || !ready) return;
+    if (here === null || !ready || replaying) return;
     const messages = messagesFor(control, here);
     if (messages.length === 0) return;
     seekLater.drop();
@@ -442,7 +478,9 @@ if (
         noticeEnds = null;
       }
     }
-    status.textContent = `${notice}${line(run, state, cluster, reduced.matches)}`;
+    status.textContent = replaying
+      ? `${notice}Replaying the link: ${state.events.toLocaleString('en')} ${state.events === 1 ? 'event' : 'events'}.`
+      : `${notice}${line(run, state, cluster, reduced.matches)}`;
   };
 
   /** The page is the live run's: its heading and verdict, and the controls. */
@@ -450,6 +488,7 @@ if (
     seed.textContent = run;
     finding.hidden = true;
     meta.hidden = true;
+    runRow.hidden = false;
     transport.hidden = false;
     cut.hidden = false;
     showVerdict();
@@ -485,6 +524,8 @@ if (
         height: Math.max(room.height, drawing.height),
       };
       drawOn(live.canvas, { ...drawing, ...room }, live.look);
+      // Said with the detail it names, so that the two never show different stretches.
+      caption.textContent = `Above, the run so far. Below, ${hundredths(from)}–${hundredths(to)} s in detail, marked on the run above.`;
       showPanels();
       // The still page gives way only to a drawn picture. Hidden until then, the canvas had no
       // width on the page to draw for, so it is drawn once more at the width it now has.
@@ -518,7 +559,6 @@ if (
         drawing,
         `The whole of run ${run} so far, from 0 s to ${hundredths(end)} s`,
       );
-      caption.textContent = `Above, the run so far. Below, ${hundredths(from)}–${hundredths(to)} s in detail, marked on the run above.`;
     }
   };
 
@@ -588,6 +628,7 @@ if (
     for (const still of stills) still.element.replaceChildren(...still.children);
     announce.textContent = '';
     transport.hidden = true;
+    runRow.hidden = true;
     cut.hidden = true;
     say('');
   };
@@ -600,6 +641,8 @@ if (
     verdict = null;
     cluster = null;
     trace = [];
+    faultsFor = { trace: -1, traced: -1, rows: [] };
+    replaying = false;
     announced = null;
     announce.textContent = '';
     shown = null;
@@ -619,14 +662,21 @@ if (
       seed.textContent = '—';
       eventsNote.textContent = '';
       for (const waiting of [clusterBody, eventsBody, faultsList]) fillWaiting(waiting);
+      bugSaid.textContent = 'Waiting for the run';
+      timeSaid.textContent = '0.00 s';
+      caption.textContent = 'Waiting for the run';
+      live?.canvas.setAttribute('aria-label', 'The trace of the next run, once it starts');
       showVerdict();
     }
+    copySaid.textContent = '';
+    linkLabel.hidden = true;
+    linkField.value = '';
     showControls();
   };
 
   /** What the page asks for at its start, and again after a restart: the run in the address, or a fresh one. */
   const begin = (): void => {
-    const link = location.hash.startsWith('#r=') ? location.hash.slice('#r='.length) : null;
+    const link = linkIn(location.hash);
     if (link === null) {
       lab.send({ kind: 'start', description: fresh() });
       if (!reduced.matches) lab.send({ kind: 'play', speed: 'twentieth' });
@@ -669,11 +719,24 @@ if (
     reopening = false;
     switch (message.kind) {
       case 'started':
+        if (message.opened === 'link-damaged') {
+          // The worker opened a stand-in run: a fresh one takes its place, and the address no
+          // longer holds the link that could not be read. Nothing of the link reaches the page.
+          carried = `This link could not be read (${message.reason ?? 'no reason given'}). Here is a fresh run instead.`;
+          history.replaceState(null, '', `${location.pathname}${location.search}`);
+          forget();
+          lab.send({ kind: 'start', description: fresh() });
+          if (!reduced.matches) lab.send({ kind: 'play', speed: 'twentieth' });
+          reopening = true;
+          break;
+        }
         run = seedText(message.description.seed);
         plantedBug = message.description.plantedBug;
         forget();
+        replaying = message.opened === 'link';
         showBug();
-        say('');
+        say(carried);
+        carried = '';
         live?.canvas.setAttribute('aria-label', `The trace of run ${run} as it runs`);
         if (isLive()) seed.textContent = run;
         showVerdict();
@@ -732,8 +795,16 @@ if (
       case 'replayed':
         // The reopened run came back whole.
         gaps = 0;
+        replaying = false;
+        if (!message.matches) say(ANOTHER_VERSION);
+        showControls();
         break;
       case 'verdict':
+        // A replay that was cancelled ends with its verdict and no `replayed`.
+        if (replaying) {
+          replaying = false;
+          showControls();
+        }
         verdict = message.verdict;
         showVerdict();
         announceVerdict();
@@ -751,13 +822,43 @@ if (
   lab.onRestart(() => {
     // The old run is gone: the notice stands alone on the line, the controls wait for the new
     // run's first state, and the canvas is named again when the new run starts.
-    notice = `${RESTARTED} `;
+    restarts += 1;
+    const opens = afterRestart(restarts, linkIn(location.hash));
+    const said = opens === 'instead' ? INSTEAD : RESTARTED;
+    notice = `${said} `;
     noticeEnds = null;
     run = '';
     forget();
     say('');
-    if (isLive()) status.textContent = RESTARTED;
+    if (isLive()) status.textContent = said;
+    if (opens === 'instead') {
+      history.replaceState(null, '', `${location.pathname}${location.search}`);
+    }
     begin();
+  });
+
+  copy.addEventListener('click', () => {
+    if (state === null || !ready || replaying) return;
+    const address = runAddress(location.href, state.link);
+    // The address bar follows the run when its link is copied, and only then.
+    history.replaceState(null, '', `#r=${state.link}`);
+    linkLabel.hidden = true;
+    copySaid.textContent = '';
+    const showField = (): void => {
+      // Where the clipboard is refused, the link is in a field to copy by hand, selected.
+      linkField.value = address;
+      linkLabel.hidden = false;
+      copySaid.textContent = NOT_COPIED;
+      linkField.focus();
+      linkField.select();
+    };
+    try {
+      navigator.clipboard.writeText(address).then(() => {
+        copySaid.textContent = COPIED;
+      }, showField);
+    } catch {
+      showField();
+    }
   });
   // No worker would start: the page is the still page again, with its own pictures and sentence.
   lab.onGaveUp(goStill);
