@@ -16,8 +16,12 @@ export const MAX_BATCH = 64; // entries in one append-entries message
 
 // The lease of the planted bug "trust-the-clock" (section 8), each on the clock of the server that
 // keeps it. A follower that accepts a leader's append-entries votes for no other candidate for
-// PROMISE; the leader answers reads from its store until LEASE after the newest stamp a majority
-// has echoed. LEASE is shorter than PROMISE, so the lease is sound while clocks agree.
+// PROMISE; a server that boots, having forgotten what it promised, votes for nobody for PROMISE;
+// the leader answers reads from its store until LEASE after the newest stamp a majority has
+// echoed. Why that is sound while clocks agree: each server of that majority either still holds
+// the promise it made when that message reached it, which lasts PROMISE from then, or has
+// restarted since and refuses every candidate for PROMISE from its restart, which is later still.
+// Any other leader needs a vote from one of them, and PROMISE is longer than LEASE.
 export const PROMISE = 150_000;
 export const LEASE = 100_000;
 
@@ -32,13 +36,15 @@ export function blankSaved(): Saved {
 
 /**
  * A server that has just started, or restarted, with what its disk holds. `bug`: the mistake it
- * makes on purpose (raft/bugs.ts); none unless named.
+ * makes on purpose (raft/bugs.ts); none unless named. `clock`: its own clock at boot (0 when the
+ * caller has none); only the lease of the planted bug "trust-the-clock" reads it.
  */
 export function boot(
   id: NodeId,
   servers: number,
   saved: Saved,
   bug: PlantedBug | null = null,
+  clock: Micros = NO_TIME,
 ): Stepped {
   assert(
     Number.isInteger(servers) && servers >= 1 && id < servers,
@@ -61,7 +67,9 @@ export function boot(
       nextIndex: [],
       matchIndex: [],
       bug,
-      promisedUntil: NO_TIME,
+      // Planted bug "trust-the-clock": a server that boots may have promised its vote before and
+      // forgotten it, so it waits that promise out, promised to no leader.
+      promisedUntil: bug === 'trust-the-clock' ? micros(clock + PROMISE) : NO_TIME,
       stamps: [],
       leaseUntil: NO_TIME,
     },

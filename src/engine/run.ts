@@ -437,7 +437,7 @@ export function createRun(description: RunDescription, options: RunOptions = { t
   }
 
   function bootServer(node: NodeId): void {
-    settle(node, null, boot(node, SERVERS, sim.read(node), plantedBug));
+    settle(node, null, boot(node, SERVERS, sim.read(node), plantedBug, sim.clock(node)));
   }
 
   function stepServer(node: NodeId, input: Input): void {

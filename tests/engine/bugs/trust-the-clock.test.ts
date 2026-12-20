@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { explain } from '../../../src/engine/check/explain.ts';
+import { checkLinearizable } from '../../../src/engine/check/linearizable.ts';
+import type { Linearizability } from '../../../src/engine/check/linearizable.ts';
+import type { Operation } from '../../../src/engine/clients/history.ts';
 import { micros } from '../../../src/engine/kernel/units.ts';
 import type { NodeId } from '../../../src/engine/kernel/units.ts';
+import type { Op } from '../../../src/engine/kv/store.ts';
 import { messageWords } from '../../../src/engine/raft/messages.ts';
 import type { PeerMessage } from '../../../src/engine/raft/messages.ts';
-import { boot, LEASE, PROMISE, step } from '../../../src/engine/raft/step.ts';
+import { blankSaved, boot, LEASE, PROMISE, step } from '../../../src/engine/raft/step.ts';
 import { index, term } from '../../../src/engine/raft/types.ts';
 import type { Input, Server } from '../../../src/engine/raft/types.ts';
 import type { PlantedBug } from '../../../src/engine/raft/bugs.ts';
@@ -12,7 +17,7 @@ import type { RunDescription } from '../../../src/engine/run.ts';
 import { n } from '../kernel/world.ts';
 import { createCluster, diskOf, lead, sends } from '../raft/cluster.ts';
 import type { Cluster } from '../raft/cluster.ts';
-import { dropAll, pass } from './checked.ts';
+import { dropAll, pass, settleAmong } from './checked.ts';
 import { chaosToEnd, described, leaderAt, outcome, SECOND } from './listed.ts';
 
 const BUG: PlantedBug = 'trust-the-clock';
@@ -68,6 +73,87 @@ function answeredFromMemory(cluster: Cluster): boolean {
   return cluster.last().some((effect) => effect.kind === 'answer' && effect.index === null);
 }
 
+interface RestartSeen {
+  readonly secondLeader: boolean;
+  readonly linearizable: Linearizability['kind'];
+  readonly sentence: string | null;
+}
+
+/** In the hand-wired cluster a client hears its answer this long after it asked. */
+const ANSWERED_AFTER = 1_000;
+
+/**
+ * Every clock agrees throughout. n1 leads term 1 and commits c1's write of x = 21 at 1 s, so its
+ * lease runs to 1.1 s. At 1.01 s n2 and n3 crash and restart. At 1.02 s n4 stands for term 2 and
+ * asks n2 and n3; at 1.03 s c2 writes x = 37 through n4, at 1.05 s c3 reads x from n1, and at
+ * 1.06 s c4 reads x through n4.
+ */
+function restartInsideTheLease(): RestartSeen {
+  const cluster = clusterAt(SECOND);
+  const operations: Operation[] = [];
+  /** Every clock reads `time`; the client asks `node` and, if answered, hears it a little later. */
+  const ask = (time: number, node: NodeId, client: NodeId, op: Op, settle: () => void): void => {
+    for (let each = 0; each < 5; each += 1) {
+      cluster.setClock(n(each), time);
+    }
+    cluster.request(node, client, 1, op);
+    settle();
+    const answer = cluster.replies.find(
+      (reply) => reply.kind === 'answer' && reply.client === client,
+    );
+    const result = answer?.kind === 'answer' ? answer.result : null;
+    operations.push({
+      client,
+      number: 1,
+      op,
+      invokedAt: micros(time),
+      completedAt: result === null ? null : micros(time + ANSWERED_AFTER),
+      result,
+    });
+  };
+
+  lead(cluster, n(0));
+  ask(SECOND, n(0), n(5), { kind: 'write', key: 'x', value: 21 }, () => {
+    cluster.settle();
+  });
+  expect(cluster.server(n(0)).leaseUntil).toBe(SECOND + LEASE);
+
+  for (const node of [n(1), n(2)]) {
+    cluster.setClock(node, SECOND + 10_000);
+    cluster.crash(node);
+    cluster.restart(node);
+  }
+  for (let each = 0; each < 5; each += 1) {
+    cluster.setClock(n(each), SECOND + 20_000);
+  }
+  cluster.timeout(n(3), 'election');
+  for (const voter of [n(1), n(2)]) {
+    pass(cluster, n(3), voter);
+    if (cluster.wires.some((wire) => wire.from === voter && wire.to === n(3))) {
+      pass(cluster, voter, n(3));
+    }
+  }
+  const secondLeader = cluster.server(n(3)).role === 'leader';
+  dropAll(cluster);
+
+  ask(SECOND + 30_000, n(3), n(6), { kind: 'write', key: 'x', value: 37 }, () => {
+    settleAmong(cluster, [n(1), n(2), n(3)]);
+  });
+  ask(SECOND + 50_000, n(0), n(7), { kind: 'read', key: 'x' }, () => {
+    dropAll(cluster);
+  });
+  ask(SECOND + 60_000, n(3), n(8), { kind: 'read', key: 'x' }, () => {
+    settleAmong(cluster, [n(1), n(2), n(3)]);
+  });
+
+  const answer = checkLinearizable(operations);
+  return {
+    secondLeader,
+    linearizable: answer.kind,
+    sentence: answer.kind === 'violation' ? explain(operations, answer.blocked, 5).sentence : null,
+  };
+}
+
 describe('the planted bug "trust-the-clock" (section 8, leases)', { timeout: 20_000 }, () => {
   it.each([SEED, SEED_OF_READ_FROM_MEMORY])(
     'is correct while the clocks agree: a leader cut off stops answering in time, seed %i',
@@ -117,6 +203,31 @@ describe('the planted bug "trust-the-clock" (section 8, leases)', { timeout: 20_
     expect(cluster.wires.filter((wire) => wire.from === n(2))).toEqual([
       { from: n(2), to: n(1), message: { kind: 'vote', term: 3, granted: true } },
     ]);
+  });
+
+  it('keeps the lease correct when followers restart inside it: they wait out their promise', () => {
+    expect(restartInsideTheLease()).toEqual({
+      secondLeader: false,
+      linearizable: 'linearizable',
+      sentence: null,
+    });
+  });
+
+  it('makes a server that boots ignore every candidate for a promise it may have made', () => {
+    const at = 1_234_567;
+    const ask = message(n(2), {
+      kind: 'request-vote',
+      term: term(1),
+      lastLogIndex: index(0),
+      lastLogTerm: term(0),
+    });
+    const granted = [{ kind: 'send', to: n(2), message: { kind: 'vote', term: 1, granted: true } }];
+    const booted = boot(n(1), 5, blankSaved(), BUG, micros(at)).server;
+    expect(step(booted, ask, micros(at + PROMISE - 1))).toEqual({ server: booted, effects: [] });
+    expect(sends(step(booted, ask, micros(at + PROMISE)).effects)).toEqual(granted);
+    const plain = boot(n(1), 5, blankSaved(), null, micros(at)).server;
+    expect(plain.promisedUntil).toBe(0);
+    expect(sends(step(plain, ask, micros(at)).effects)).toEqual(granted);
   });
 
   it("starts a leader's lease from the stamp a majority has echoed, not the newest", () => {

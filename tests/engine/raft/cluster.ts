@@ -139,7 +139,7 @@ export function createCluster(
     timerSets.push(new Set());
     clocks.push(micros(0));
     running.push(undefined);
-    carryOut(n(id), boot(n(id), servers, blank, bug));
+    carryOut(n(id), boot(n(id), servers, blank, bug, slot(clocks, n(id))));
   }
 
   return {
@@ -179,7 +179,7 @@ export function createCluster(
       if (running[node] !== undefined) {
         throw new Error(`server ${String(node)} is running`);
       }
-      carryOut(node, boot(node, servers, slot(disks, node), bug));
+      carryOut(node, boot(node, servers, slot(disks, node), bug, slot(clocks, node)));
     },
     last: () => lastEffects,
     setClock(node, reading) {
