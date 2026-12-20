@@ -4,6 +4,26 @@ import { describe, expect, it } from 'vitest';
 const directory = '.github/workflows';
 const workflows = readdirSync(directory).map((name) => `${directory}/${name}`);
 
+/** The script of every `run:` step, with the lines of a block that follows `run: |` or `run: >`. */
+function scripts(text: string): string[] {
+  return [...text.matchAll(/^(\s*)-?\s*run:(.*(?:\n\1\s{3,}\S.*)*)/gm)].map((match) =>
+    (match[2] ?? '').trim(),
+  );
+}
+
+/** The lines of one job, from its name to the next job or the end of the file. */
+function job(text: string, name: string): string {
+  const start = text.indexOf(`\n  ${name}:\n`);
+  expect(start, name).toBeGreaterThan(0);
+  const next = text.slice(start + 1).search(/\n {2}\S/);
+  return next === -1 ? text.slice(start) : text.slice(start, start + 1 + next);
+}
+
+/** The `uses:` references of a workflow. */
+function actions(text: string): string[] {
+  return [...text.matchAll(/^\s*-?\s*uses:\s*(\S+)/gm)].map((match) => match[1] ?? '');
+}
+
 describe('CI workflows', () => {
   it('exist', () => {
     expect(workflows.length).toBeGreaterThan(0);
@@ -11,7 +31,7 @@ describe('CI workflows', () => {
 
   it.each(workflows)('%s pins every action and starts read-only', (file) => {
     const text = readFileSync(file, 'utf8');
-    const used = [...text.matchAll(/^\s*-?\s*uses:\s*(\S+)/gm)].map((match) => match[1] ?? '');
+    const used = actions(text);
     expect(used.length).toBeGreaterThan(0);
     for (const reference of used) {
       expect(reference, reference).toMatch(/^actions\/[a-z-]+@[0-9a-f]{40}$/);
@@ -19,6 +39,62 @@ describe('CI workflows', () => {
     expect(text).toMatch(/^permissions:\n {2}contents: read$/m);
     expect(text).not.toMatch(/secrets\./);
     expect(text).not.toMatch(/pull_request_target/);
+  });
+
+  it('fuzzes for 90 seconds in the check job, after the check', () => {
+    const steps = job(readFileSync(`${directory}/ci.yml`, 'utf8'), 'check');
+    const check = steps.indexOf('\n      - run: pnpm check\n');
+    const fuzz = steps.indexOf('\n      - run: node tools/fuzz.ts --seconds 90\n');
+    expect(check).toBeGreaterThan(0);
+    expect(fuzz).toBeGreaterThan(check);
+  });
+
+  describe('the nightly fuzz', () => {
+    const read = (name: string) => readFileSync(`${directory}/${name}`, 'utf8');
+
+    it('runs once a night, off the hour and the half hour, and when asked', () => {
+      const text = read('fuzz.yml');
+      expect(text).toMatch(/^name: fuzz$/m);
+      const night =
+        /^on:\n {2}schedule:\n {4}- cron: '(\d+) \d+ \* \* \*'\n {2}workflow_dispatch:\n\n/m.exec(
+          text,
+        );
+      expect(night).not.toBeNull();
+      expect(['0', '30']).not.toContain(night?.[1]);
+    });
+
+    it('never runs for a pull request', () => {
+      expect(read('fuzz.yml')).not.toMatch(/pull_request/);
+    });
+
+    it('is one job with a time limit on the runner and the actions of the check', () => {
+      const text = read('fuzz.yml');
+      const ci = read('ci.yml');
+      const jobs = text.slice(text.indexOf('\njobs:\n') + 1);
+      expect(jobs.match(/^ {2}\S.*$/gm)).toEqual(['  fuzz:']);
+      expect(text).toMatch(/^ {4}timeout-minutes: 40$/m);
+      const runner = /^ {4}runs-on: .*$/m;
+      expect(runner.exec(text)?.[0]).toBe(runner.exec(ci)?.[0]);
+      expect(actions(text).length).toBeGreaterThan(0);
+      expect(actions(ci)).toEqual(expect.arrayContaining(actions(text)));
+    });
+
+    it('reads nothing secret and puts no expression in a script', () => {
+      const text = read('fuzz.yml');
+      expect(text).not.toMatch(/secrets\./);
+      const run = scripts(text);
+      expect(run.length).toBeGreaterThan(0);
+      for (const script of run) {
+        expect(script).not.toContain('${{');
+      }
+    });
+
+    // The run number is read from the environment, so each night starts from seeds no night before ran.
+    it('fuzzes for 25 minutes from a first seed that moves with the run number', () => {
+      expect(scripts(read('fuzz.yml'))).toContain(
+        'node tools/fuzz.ts --seconds 1500 --from $(( GITHUB_RUN_NUMBER * 100000 ))',
+      );
+    });
   });
 
   // Without LIVE=1 the live tests skip themselves and the job passes untested.

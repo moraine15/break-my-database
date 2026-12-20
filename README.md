@@ -35,6 +35,8 @@ pnpm hunt --bug read-from-memory         # a seed that shows the bug, cut down t
 pnpm trace --known count-old-terms       # the known run that shows the bug, line by line
 ```
 
+What runs when: on every push to `main` and every pull request, CI runs `pnpm check` and then `pnpm fuzz --seconds 90`, 90 seconds of seeds with random faults. Every night `.github/workflows/fuzz.yml` fuzzes for 25 minutes, starting 100,000 seeds past the night before, so it runs seeds no earlier night ran. A seed takes about a second, so that is some 90 seeds on every push and 1,500 every night. A seed that breaks a rule, or whose answers no one order explains, fails the run and names the seed.
+
 ## How the site is served
 
 Static pages on Vercel. No server code, no cookies, nothing loaded from another site. Every response header that matters is set in `vercel.json`, and `tests/support/expected-headers.ts` holds the expected values. `pnpm check` fails if any built page contains inline script or style.
