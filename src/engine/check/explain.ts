@@ -165,52 +165,43 @@ function seenBy(
  * Whether the history itself shows that `seen` was set before a given write or change set its
  * value, whatever order the search chose. It rests on the clients' values being unique
  * (src/engine/clients/client.ts makes each from the client's id and its request's number): a
- * value is set by one operation at most, and once overwritten it never comes back. Any one of
- * these is a proof:
+ * value is set by one operation at most, and once overwritten it never comes back. Either of
+ * these is a proof, since each rests only on when operations were asked for and acknowledged,
+ * and on a value read having been written by then:
  * (a) the operation that set `seen` was acknowledged at or before the newer one was asked for;
- * (b) a read of `seen` was answered at or before the newer one was asked for;
- * (c) a read of `seen` was answered at or before a read of the newer value was asked for: had the
- *     newer value been set first, `seen` would have replaced it for good before that read.
+ * (b) a read of `seen` was answered at or before the newer one was asked for.
+ * A read of the newer value asked for after a read of `seen` is not one: that read may itself be
+ * the stale one, and a stale read is the very fault a sentence reports.
  */
 function olderThan(
   history: readonly Operation[],
   key: Key,
   seen: number,
 ): (newer: Operation) => boolean {
-  // When `seen` was acknowledged as set, the earliest answer of a read of it, and for each value
-  // read the latest invocation of a read that saw it.
+  // When `seen` was acknowledged as set, and the earliest answer of a read of it.
   let setAcknowledged: number | null = null;
   let seenFirst: number | null = null;
-  const askedLast = new Map<number | null, number>();
   for (const operation of history) {
-    const { op, result, invokedAt, completedAt } = operation;
+    const { op, result, completedAt } = operation;
     if (op.key !== key) {
       continue;
     }
     if (written(op) === seen) {
       setAcknowledged = acknowledgedAt(operation);
     }
-    if (result?.kind === 'read' && completedAt !== null) {
-      if (result.value === seen && (seenFirst === null || completedAt < seenFirst)) {
-        seenFirst = completedAt;
-      }
-      const latest = askedLast.get(result.value);
-      if (latest === undefined || invokedAt > latest) {
-        askedLast.set(result.value, invokedAt);
-      }
+    if (
+      result?.kind === 'read' &&
+      result.value === seen &&
+      completedAt !== null &&
+      (seenFirst === null || completedAt < seenFirst)
+    ) {
+      seenFirst = completedAt;
     }
   }
-  return (newer) => {
-    const value = written(newer.op);
-    const readOfNewer = askedLast.get(value);
-    return (
-      value !== seen &&
-      ((setAcknowledged !== null && setAcknowledged <= newer.invokedAt) ||
-        (seenFirst !== null &&
-          (seenFirst <= newer.invokedAt ||
-            (readOfNewer !== undefined && seenFirst <= readOfNewer))))
-    );
-  };
+  return (newer) =>
+    written(newer.op) !== seen &&
+    ((setAcknowledged !== null && setAcknowledged <= newer.invokedAt) ||
+      (seenFirst !== null && seenFirst <= newer.invokedAt));
 }
 
 /** How a write or change is shown to have taken effect, in the words of each sentence. */

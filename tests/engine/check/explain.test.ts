@@ -294,9 +294,8 @@ describe('a linearizability violation in one sentence', () => {
       expect(explained(history)).toEqual(UNEXPLAINED);
     });
 
-    // In each history below exactly one of the three ways holds: (a) the write of 21 was
-    // acknowledged before the write of 37 was asked for; (b) a read of 21 was answered by then;
-    // (c) a read of 21 was answered before a read of 37 was asked for.
+    // In each history below exactly one of the two ways holds: (a) the write of 21 was
+    // acknowledged before the write of 37 was asked for; (b) a read of 21 was answered by then.
     const STALE: Explanation = {
       shape: 'stale-read',
       sentence:
@@ -319,7 +318,6 @@ describe('a linearizability violation in one sentence', () => {
     const witness = op(C2, 1, read('x'), 3_200_000, 3_204_500, saw(21));
 
     it('(a) the write of the value read was acknowledged first', () => {
-      // c3's read of 37 is asked for before c2's read of 21 is answered, so (c) does not hold.
       const later = op(C3, 1, read('x'), 3_150_000, 3_500_000, saw(37));
       expect(explained([...acknowledgedFirst, later, witness])).toEqual(STALE);
       expect(explained([...acknowledgedFirst, witness])).toEqual(LOST);
@@ -327,7 +325,7 @@ describe('a linearizability violation in one sentence', () => {
 
     it('(b) a read of the value was answered before the newer write was asked for', () => {
       const early = op(C3, 1, read('x'), 2_000_000, 2_500_000, saw(21));
-      // No read sees 37, so (c) does not hold; the later read sees a write never answered.
+      // The later read sees a write never answered.
       const stale = [
         late21,
         early,
@@ -340,8 +338,15 @@ describe('a linearizability violation in one sentence', () => {
       expect(explained([late21, early, write37, witness])).toEqual(LOST);
     });
 
-    it('(c) a read of the value was answered before a read of the newer one was asked for', () => {
-      // c3 reads 21 after c4's write of 37 was asked for, so (b) does not hold.
+    it('leaves a read of 21 unexplained when only a later read of 37 orders them, the ambiguity of history (3)', () => {
+      // c3 reads 21 after c4's write of 37 was asked for, so (b) does not hold, and reads 37
+      // after that. But c3's read of 37 may be the stale one, with 21 written last: as in history
+      // (3), leaving out either c3's read of 37 or c2's read of 21 explains the rest.
+      const unexplained: Explanation = {
+        shape: 'unexplained',
+        sentence: "No order of the operations on x explains c2's read of x = 21 at 3.204500 s.",
+        at: micros(3_204_500),
+      };
       const between = op(C3, 1, read('x'), 3_060_000, 3_080_000, saw(21));
       const stale = [
         late21,
@@ -350,8 +355,8 @@ describe('a linearizability violation in one sentence', () => {
         op(C3, 2, read('x'), 3_100_000, 3_500_000, saw(37)),
         witness,
       ];
-      expect(explained(stale)).toEqual(STALE);
-      // The read of 37 is answered before c2's read of 21 is asked for: it is not later.
+      expect(explained(stale)).toEqual(unexplained);
+      // The same with c3's read of 37 answered before c2's read of 21 is asked for.
       const lost = [
         late21,
         write37,
@@ -359,7 +364,7 @@ describe('a linearizability violation in one sentence', () => {
         op(C3, 2, read('x'), 3_100_000, 3_150_000, saw(37)),
         witness,
       ];
-      expect(explained(lost)).toEqual(LOST);
+      expect(explained(lost)).toEqual(unexplained);
     });
   });
 
@@ -417,8 +422,7 @@ function setsTo(what: Op): number | null {
  * newer write or change. (1) The newer one had taken effect when the read was asked for: it was
  * acknowledged by then, or, if the sentence says it was never answered, a read answered by then
  * saw its value. (2) The history shows the value read set before it: the write of that value was
- * acknowledged before the newer one was asked for, or a read of that value was answered before the
- * newer one, or before a read of the newer value, was asked for.
+ * acknowledged before the newer one was asked for, or a read of that value was answered by then.
  */
 function shownByHistory(history: readonly Operation[], sentence: string): boolean {
   const reader = /(?:^|: )c(\d+) read (\w) = (\d+) at (\d+)\.(\d{6}) s/.exec(sentence);
@@ -461,11 +465,7 @@ function shownByHistory(history: readonly Operation[], sentence: string): boolea
     : acknowledgedBy(newer, witness.invokedAt);
   const shownOlder =
     (older !== undefined && acknowledgedBy(older, newer.invokedAt)) ||
-    readsOf(seen).some(
-      (early) =>
-        (early.completedAt ?? Infinity) <= newer.invokedAt ||
-        readsOf(value).some((later) => (early.completedAt ?? Infinity) <= later.invokedAt),
-    );
+    readsOf(seen).some((early) => (early.completedAt ?? Infinity) <= newer.invokedAt);
   return tookEffect && shownOlder;
 }
 
