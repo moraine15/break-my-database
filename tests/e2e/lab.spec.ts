@@ -341,3 +341,119 @@ test('a run that breaks a rule pauses there, shows it in the red with a word, an
   });
   expect(red.sort()).toEqual(['is-broken', 'lab-verdict']);
 });
+
+// A worker that stops answering, by an init script that wraps `Worker` in the page: once the page
+// sets `__silence`, the first worker's messages are swallowed, so the watchdog finds it silent.
+// With `__refuse`, every later worker fails to start at once, as a worker whose file will not
+// load does.
+const WRAP_WORKER = `
+(() => {
+  const Real = window.Worker;
+  let made = 0;
+  window.__silence = false;
+  window.Worker = function (url, options) {
+    made += 1;
+    if (made > 1 && window.__refuse) {
+      const fake = new EventTarget();
+      fake.postMessage = () => {};
+      fake.terminate = () => {};
+      setTimeout(() => fake.dispatchEvent(new Event('error')), 0);
+      return fake;
+    }
+    const worker = new Real(url, options);
+    if (made === 1) {
+      const add = worker.addEventListener.bind(worker);
+      worker.addEventListener = (type, listener, ...rest) =>
+        add(type, type === 'message' ? (event) => { if (!window.__silence) listener(event); } : listener, ...rest);
+    }
+    return worker;
+  };
+})();
+`;
+
+async function silenceTheWorker(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    (window as unknown as { __silence: boolean }).__silence = true;
+  });
+}
+
+test('a worker that stops answering is replaced, and the page is the new run’s', async ({
+  page,
+}) => {
+  const problems: string[] = [];
+  page.on('console', (message) => problems.push(message.text()));
+  page.on('pageerror', (error) => problems.push(error.message));
+  await page.addInitScript(WRAP_WORKER);
+  await liveLab(page);
+  await expect.poll(() => inked(page)).toBeGreaterThan(500);
+  const first = (await page.locator('#lab-seed').textContent()) ?? '';
+  // Every line the status line says, kept as it changes.
+  await page.evaluate(() => {
+    const line = document.getElementById('lab-status');
+    const said: string[] = [];
+    (window as unknown as { __said: string[] }).__said = said;
+    if (line !== null) {
+      new MutationObserver(() => said.push(line.textContent)).observe(line, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+    }
+  });
+  await silenceTheWorker(page);
+
+  const status = page.locator('#lab-status');
+  // At once, the notice stands alone: nothing more of the run that stopped.
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __said: string[] }).__said), {
+      timeout: 10_000,
+    })
+    .toContain('The simulation stopped answering and was restarted.');
+  const said = await page.evaluate(() => (window as unknown as { __said: string[] }).__said);
+  const alone = said.indexOf('The simulation stopped answering and was restarted.');
+  expect(said.slice(alone + 1).every((line) => !line.includes(`Run ${first}`))).toBe(true);
+  // A new run names the page again, and the notice heads its line for a while.
+  await expect(page.locator('#lab-seed')).not.toHaveText(first, { timeout: 10_000 });
+  await expect(status).toHaveText(/^The simulation stopped answering and was restarted\. Run /);
+  await expect(page.locator('canvas.lab-live')).toHaveAccessibleName(
+    `The trace of run ${(await page.locator('#lab-seed').textContent()) ?? ''} as it runs`,
+  );
+  await expect.poll(() => inked(page), { timeout: 5_000 }).toBeGreaterThan(500);
+
+  // The controls work again, by keyboard.
+  await leaveControls(page);
+  await page.keyboard.press('Space');
+  await expect(status).toContainText('paused at');
+  await page.keyboard.press('Space');
+  await expect(status).toContainText('playing at 1/20 speed');
+  expect(problems).toEqual([]);
+});
+
+test('when no worker will start again, the page is the still page', async ({ page }) => {
+  const problems: string[] = [];
+  page.on('console', (message) => problems.push(message.text()));
+  page.on('pageerror', (error) => problems.push(error.message));
+  await page.addInitScript(WRAP_WORKER);
+  await liveLab(page);
+  await expect.poll(() => inked(page)).toBeGreaterThan(500);
+  await page.evaluate(() => {
+    (window as unknown as { __refuse: boolean }).__refuse = true;
+  });
+  await silenceTheWorker(page);
+
+  await expect(page.locator('canvas')).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator('.lab-trace')).not.toHaveClass(/\bis-live\b/);
+  await expect(page.locator('button:visible, select:visible, input:visible')).toHaveCount(0);
+  await expect(page.locator('#lab-status')).toHaveText(
+    'This screen shows a recorded run, held still; the controls to break it live are being built.',
+  );
+  await expect(page.locator('.lab-still:visible')).toHaveCount(2);
+  await expect(page.locator('#lab-seed')).toHaveText('9C41-07E2');
+  await expect(page.locator('#lab-verdict')).toHaveText('No rule broken in this run');
+  await expect(page.locator('#finding')).toBeVisible();
+  await expect(page.locator('#lab-meta')).toBeVisible();
+  await expect(page.locator('#lab-events-note')).toHaveText(/before the recording stops/);
+  await expect(page.locator('#lab-events-rows tr')).toHaveCount(12);
+  await expect(page.locator('#lab-faults-list li .num').first()).toBeVisible();
+  expect(problems).toEqual([]);
+});
