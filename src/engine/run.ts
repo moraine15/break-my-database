@@ -381,7 +381,8 @@ export function createRun(description: RunDescription, options: RunOptions = { t
     for (const effect of effects) {
       switch (effect.kind) {
         case 'save':
-          // Figure 2: on stable storage before anything after it, so no message leaves first.
+          // Figure 2: on stable storage before anything after it, so no message leaves first; a
+          // save not marked safe (only a planted bug asks for one) is written, not yet safe.
           sim.write(node, effect.saved);
           if (effect.safe) {
             sim.sync(node);

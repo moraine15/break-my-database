@@ -6,9 +6,9 @@ This is the early part of the build. The site shell, its security headers and th
 
 ## The checker and the eight bugs
 
-The five rules look inside the servers. The checker looks only at what the clients saw: every request and every answer, with their times. It searches for one order of the operations that a single machine could have produced, each taking effect between its request and its answer. If there is none, it says why in one sentence, for example that a client read a value after a newer one had been acknowledged. Eight bugs can be switched on, one at a time, each a change at one place that breaks a part of the Raft paper: `vote-for-anyone`, `count-old-terms`, `forget-the-vote`, `answer-before-saving`, `read-from-memory`, `trust-the-clock`, `apply-twice` and `keep-the-wrong-tail`. Five of them break one of the five rules. The other three, `read-from-memory`, `trust-the-clock` and `apply-twice`, break none of them, so only the checker sees them.
+The five rules look inside the servers. The checker looks only at what the clients saw: every request and every answer, with their times. It searches for one order of the operations that a single machine could have produced, each taking effect between its request and its answer. If there is none, it says why in one sentence, for example that a client read a value after a newer one had been acknowledged. Eight bugs can be switched on, one at a time, each breaking a part of the Raft paper: `vote-for-anyone`, `count-old-terms`, `forget-the-vote`, `answer-before-saving`, `read-from-memory`, `trust-the-clock`, `apply-twice` and `keep-the-wrong-tail`. Seven of them change the code at one place; `trust-the-clock` is a real lease, and its bookkeeping changes the code at seven (`src/engine/raft/bugs.ts` names them). Five of them break one of the five rules. The other three, `read-from-memory`, `trust-the-clock` and `apply-twice`, break none of them, so only the checker sees them.
 
-`pnpm hunt --bug <name>` runs seeds with random faults until one fails, then cuts that run down to the fewest faults that still fail the same way, and lists them. Random faults catch five of the eight bugs within the first two seeds. In 5,000 seeds they catch none of the other three, because each needs a fault at the right few milliseconds:
+`pnpm hunt --bug <name>` runs seeds with random faults until one fails, then cuts that run down to the fewest faults it finds that still fail, and prints how the smallest run fails, whether the network still loses, doubles and delays messages in it, and its faults. That is not always the fewest there are: the cutting stops when no single fault can be left out. A run that breaks a rule still breaks the same rule, but a failure only the checker sees may come back in another shape and at another time. Random faults catch five of the eight bugs within the first two seeds. In 5,000 seeds they catch none of the other three, because each needs a fault at the right few milliseconds:
 
 - `forget-the-vote` needs a server to crash and come back between two requests for its vote in the same term.
 - `trust-the-clock` needs the leader's clock to slow down and the leader to be cut off while its lease still runs.
@@ -31,11 +31,11 @@ pnpm check                               # lint, types, tests, build, browser te
 pnpm bench                               # simulated events per second on this machine
 pnpm fuzz                                # 100 seeds with random faults; says which seed broke a rule
 pnpm trace --seed 1                      # one run, printed line by line
-pnpm hunt --bug read-from-memory         # a seed that shows the bug, cut down to its fewest faults
+pnpm hunt --bug read-from-memory         # a seed that shows the bug, cut down to the fewest faults it finds
 pnpm trace --known count-old-terms       # the known run that shows the bug, line by line
 ```
 
-What runs when: on every push to `main` and every pull request, CI runs `pnpm check` and then `pnpm fuzz --seconds 90`, 90 seconds of seeds with random faults. Every night `.github/workflows/fuzz.yml` fuzzes for 25 minutes, starting 100,000 seeds past the night before, so it runs seeds no earlier night ran. A seed takes about a second, so that is some 90 seeds on every push and 1,500 every night. A seed that breaks a rule, or whose answers no one order explains, fails the run and names the seed.
+What runs when: on every push to `main` and every pull request, CI runs `pnpm check` and then `node tools/fuzz.ts --seconds 90`, 90 seconds of seeds with random faults. Every night `.github/workflows/fuzz.yml` runs `node tools/fuzz.ts --seconds 1500`, 25 minutes, starting 100,000 seeds past the night before, so it runs seeds no earlier night ran. On this project's development machine a seed takes about a second; how many seeds a run in CI got through is in the last lines of its log. A seed that breaks a rule, whose answers no one order explains, or that stops the engine with an assertion fails the run and names the seed.
 
 ## How the site is served
 

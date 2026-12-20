@@ -1,5 +1,10 @@
-// The deliberate mistakes a run can be told to make, one at a time. Each one changes the code at
-// one place, guarded by a comparison with its name; with none named, the code is the correct one.
+// The deliberate mistakes a run can be told to make, one at a time. Each place it changes the code
+// is guarded by a comparison with its name; with none named, the code is the correct one. Seven of
+// the eight change one place. The lease of "trust-the-clock" needs its bookkeeping in seven, all in
+// step.ts: a server that boots waits out a promise it may have forgotten, a promise refuses other
+// candidates, a new leader starts without echoed stamps, a leader stamps each append-entries, a
+// follower that accepts one promises its vote, the leader renews its lease from the echoes, and it
+// answers reads while the lease runs.
 // Sections are those of the Raft paper (Ongaro and Ousterhout, extended version).
 
 export type PlantedBug =
