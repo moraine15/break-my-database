@@ -134,9 +134,54 @@ describe('CI workflows', () => {
     });
   });
 
-  // Without LIVE=1 the live tests skip themselves and the job passes untested.
-  it('asks the live site for real in the live check', () => {
+  describe('the live check', () => {
     const text = readFileSync(`${directory}/live-check.yml`, 'utf8');
-    expect(text).toMatch(/^ {6}- run: pnpm test:live\n {8}env:\n {10}LIVE: '1'$/m);
+    const live = job(text, 'live');
+    const report = job(text, 'report');
+
+    // Without LIVE=1 the live tests skip themselves and the job passes untested.
+    it('asks the live site for real', () => {
+      expect(live).toMatch(/^ {6}- run: pnpm test:live\n {8}env:\n {10}LIVE: '1'$/m);
+    });
+
+    it('can be started by hand to fail, and says so to the test through the environment alone', () => {
+      expect(text).toMatch(
+        /^ {2}workflow_dispatch:\n {4}inputs:\n {6}fail_on_purpose:\n(?: {8}.*\n)* {8}type: boolean\n {8}default: false$/m,
+      );
+      expect(live).toMatch(/^ {10}FAIL_ON_PURPOSE: \$\{\{ inputs\.fail_on_purpose \}\}$/m);
+      expect(text.match(/inputs\./g)).toHaveLength(1);
+      expect(readFileSync('tests/live/site.live.test.ts', 'utf8')).toContain(
+        "process.env.FAIL_ON_PURPOSE === 'true'",
+      );
+    });
+
+    // `failure()` is false when the job before was skipped or cancelled.
+    it('reports in a second job, only after the first has failed, within a time limit', () => {
+      expect(text.slice(text.indexOf('\njobs:\n') + 1).match(/^ {2}\S.*$/gm)).toEqual([
+        '  live:',
+        '  report:',
+      ]);
+      expect(report).toMatch(/^ {4}needs: live\n {4}if: failure\(\)$/m);
+      expect(report).toMatch(/^ {4}timeout-minutes: [1-5]$/m);
+    });
+
+    it('lets the report write issues and nothing else, and the check nothing', () => {
+      expect(report).toMatch(/^ {4}permissions:\n {6}issues: write\n {4}\S/m);
+      expect(text.match(/: write\b/g)).toHaveLength(1);
+      expect(live).not.toMatch(/permissions:/);
+    });
+
+    it('reports with one script, no action and no expression in the script', () => {
+      expect(actions(report)).toEqual([]);
+      const run = scripts(report);
+      expect(run).toHaveLength(1);
+      expect(run[0]).not.toContain('${{');
+      // The run's own token, and nothing else, is put in by an expression.
+      expect(report.match(/\$\{\{.*?\}\}/g)).toEqual(['${{ github.token }}']);
+      expect(report).toMatch(/^ {10}TITLE: The live check failed$/m);
+      expect(run[0]).toContain('gh issue comment');
+      expect(run[0]).toContain('gh issue create');
+      expect(run[0]).toContain('LIVE=1 pnpm test:live');
+    });
   });
 });

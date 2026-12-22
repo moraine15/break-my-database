@@ -71,6 +71,10 @@ describe.skipIf(process.env.LIVE !== '1')('the live site', { timeout: 60_000 }, 
   });
 
   it('answers 404 for an unknown address', async () => {
+    // The workflow's manual start can ask for a failure, to see that one is reported.
+    if (process.env.FAIL_ON_PURPOSE === 'true') {
+      throw new Error('This failure was asked for: the check was started with fail_on_purpose.');
+    }
     const response = await get('/no-such-page');
     expect(response.status).toBe(404);
     expect(await response.text()).toContain('Page not found');
