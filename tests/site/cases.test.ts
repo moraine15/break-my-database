@@ -194,7 +194,7 @@ describe('the eight cases', { timeout: 120_000 }, () => {
 
   it('the README counts the same seeds without a failure', () => {
     expect(readFileSync('README.md', 'utf8')).toContain(
-      `In ${SEEDS_WITHOUT_A_FAILURE.toLocaleString('en')} seeds they catch none of the other three`,
+      `In ${SEEDS_WITHOUT_A_FAILURE.toLocaleString('en')} seeds each they catch none of the other three`,
     );
   });
 
