@@ -1,12 +1,12 @@
 import { assert, unreachable } from '../assert.ts';
 import { chaosSchedule } from '../kernel/chaos.ts';
-import { MAX_RUN_MICROS } from '../kernel/sim.ts';
+import { MAX_EVENTS, MAX_RUN_MICROS } from '../kernel/sim.ts';
 import { micros } from '../kernel/units.ts';
 import type { Micros } from '../kernel/units.ts';
 import { checkDescription, SERVERS, withSchedule } from '../run.ts';
 import type { RunDescription } from '../run.ts';
-import { failureOf } from './hunt.ts';
-import type { Failure } from './hunt.ts';
+import { createTrial, WHOLE_TRIAL } from './hunt.ts';
+import type { Failure, Trial } from './hunt.ts';
 
 // Cuts a failing run down to the fewest faults it finds that still fail the same way: the same
 // rule broken, or not linearizable with the same shape of explanation, so the smaller run tells
@@ -17,8 +17,8 @@ import type { Failure } from './hunt.ts';
 // fault can be left out on its own. Then the faults after the time it fails by are left out.
 // Then delta debugging: the list without one chunk of faults, the chunk halving down to one fault,
 // a smaller list kept whenever it still fails the same way, until no single fault can be left
-// out. Last, the run without message chaos. Every candidate is one run without a trace, and a step
-// object runs one at a time.
+// out. Last, the run without message chaos. Every candidate is one run without a trace (a trial, hunt.ts),
+// and a step object runs one at a time, whole or a slice at a time.
 
 export interface Shrunk {
   /** Schedule off, the faults that are still needed listed. */
@@ -32,8 +32,10 @@ export interface Shrunk {
 }
 
 export interface Shrink {
-  /** One more run. */
+  /** One more run, or the rest of the one under way. */
   next(): void;
+  /** One call of a trial's `advance`, on the run under way or the next one: never on two. */
+  advance(events: number): number;
   /** The smallest failing description so far. */
   readonly best: () => Shrunk;
   /** Nothing more to try, or the budget of runs is used up. */
@@ -206,14 +208,24 @@ export function createShrink(
   settle();
   const done = (): boolean => runs >= most || stage.kind === 'finished';
 
-  return {
-    next() {
+  // The candidate under way, or null between two.
+  let current: { readonly tried: RunDescription; readonly trial: Trial } | null = null;
+
+  function advance(events: number): number {
+    if (done()) {
+      return 0;
+    }
+    if (current === null) {
       const tried = candidate(stage);
-      if (done() || tried === undefined) {
-        return;
-      }
-      const now = failureOf(tried);
+      assert(tried !== undefined, 'a stage that is not the last has a candidate');
+      current = { tried, trial: createTrial(tried) };
+    }
+    const { tried, trial } = current;
+    const stepped = trial.advance(events);
+    if (trial.done()) {
+      current = null;
       runs += 1;
+      const now = trial.failure();
       const kept = now !== undefined && sameFailure(best.failure, now);
       if (kept) {
         best = {
@@ -225,7 +237,18 @@ export function createShrink(
       }
       stage = afterRun(stage, kept);
       settle();
+    }
+    return stepped;
+  }
+
+  return {
+    next() {
+      const before = runs;
+      for (let turn = 0; turn < WHOLE_TRIAL && runs === before && !done(); turn += 1) {
+        advance(MAX_EVENTS);
+      }
     },
+    advance,
     best: () => ({ ...best, runs }),
     done,
   };

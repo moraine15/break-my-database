@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { chaosSchedule } from '../../../src/engine/kernel/chaos.ts';
-import { MAX_RUN_MICROS } from '../../../src/engine/kernel/sim.ts';
+import { MAX_EVENTS, MAX_RUN_MICROS } from '../../../src/engine/kernel/sim.ts';
 import { micros } from '../../../src/engine/kernel/units.ts';
 import { CHAOS, ENGINE_VERSION, SERVERS } from '../../../src/engine/run.ts';
 import type { PlantedBug, RunDescription } from '../../../src/engine/run.ts';
@@ -135,6 +135,31 @@ describe('shrinking a failing run', { timeout: 60_000 }, () => {
     expect(best.failsBy).toBe(best.failure.at);
     expect(failureOf(best.description)).toEqual(best.failure);
   });
+
+  it.each([
+    { ...RULE, budget: 12 },
+    { ...CHECKER, budget: 3 },
+  ])(
+    'advanced a slice at a time gives what a run at a time gives: $bug seed $seed',
+    ({ bug, seed, budget }) => {
+      const description = chaosSeed(bug, seed);
+      const failure = failing(description);
+      const whole = shrunk(description, failure, budget);
+      for (const by of [500, 2_000]) {
+        const shrink = createShrink(description, failure, budget);
+        let runs = 0;
+        for (let call = 0; call < budget * (MAX_EVENTS / by + 2) && !shrink.done(); call += 1) {
+          expect(shrink.advance(by)).toBeLessThanOrEqual(by);
+          // One call works on one candidate only.
+          expect(shrink.best().runs - runs).toBeLessThanOrEqual(1);
+          ({ runs } = shrink.best());
+        }
+        expect(shrink.done()).toBe(true);
+        expect(shrink.best()).toEqual(whole);
+        expect(shrink.advance(by)).toBe(0);
+      }
+    },
+  );
 
   // The two hunted runs of src/engine/search/known.ts that shrink in the fewest runs, shrunk to the
   // end with the hunt tool's default budget: each gives the run written there.
