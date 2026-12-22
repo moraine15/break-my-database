@@ -99,7 +99,8 @@ const rules = (Object.keys(RULES) as InvariantName[]).map((rule) => {
   };
 });
 // After the rules, the checker's answer: whether one order of the operations explains every
-// answer the clients heard, with how many it checked, or why not in one sentence.
+// answer the clients heard, with how many it checked, or why not in one sentence. The recording
+// stops before its run is over, so the sentence calls no write lost.
 const { linearizable } = run;
 const answers =
   linearizable.kind === 'linearizable'
@@ -107,7 +108,7 @@ const answers =
     : linearizable.kind === 'violation'
       ? {
           checked: null,
-          state: curly(explain(run.operations, linearizable.blocked, SERVERS).sentence),
+          state: curly(explain(run.operations, linearizable.blocked, SERVERS, false).sentence),
           broken: true,
         }
       : { checked: null, state: 'not decided within the budget', broken: false };

@@ -157,13 +157,14 @@ describe('the eight cases', { timeout: 120_000 }, () => {
     const shown = verdictSaid(verdict);
     if (earlier === null) {
       expect(stopped).toBe(failure.at);
-      // Of a stale read the Lab says, before anyone has read the new value, that it was lost.
-      expect(shown.said).toContain(
-        failure.kind === 'rule' ? said : said.slice(0, said.indexOf(' s, after')),
-      );
+      // A rule's sentence comes with its name before it; the checker's is the page's, word for word.
+      if (failure.kind === 'rule') expect(shown.said).toContain(said);
+      else expect(shown.said).toBe(said);
     } else {
       expect(stopped).toBeLessThan(detail.from);
       expect(shown.badge).toBe('Answers not linearizable');
+      // Nobody has read anything since: whatever went wrong, nothing shows that a write was lost.
+      expect(shown.said).not.toMatch(/\blost\b/);
       expect(plain(earlier)).toContain(
         `first at ${(Math.floor(stopped / 10_000) / 100).toFixed(2)} s`,
       );

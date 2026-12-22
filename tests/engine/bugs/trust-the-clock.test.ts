@@ -151,7 +151,8 @@ function restartInsideTheLease(): RestartSeen {
   return {
     secondLeader,
     linearizable: answer.kind,
-    sentence: answer.kind === 'violation' ? explain(operations, answer.blocked, 5).sentence : null,
+    sentence:
+      answer.kind === 'violation' ? explain(operations, answer.blocked, 5, false).sentence : null,
   };
 }
 

@@ -870,6 +870,11 @@ describe('the session that drives a run', { timeout: 60_000 }, () => {
       expect(verdict.violations).toEqual([]);
       expect(verdict.linearizable.kind).toBe('violation');
       expect(paused.now).toBe(verdict.explanation?.at);
+      // Two clients had read 13655 and a third had changed it: it was not lost, and no later read
+      // can say so yet.
+      expect(verdict.explanation?.sentence).toBe(
+        "c3 read z = 12917 at 76.440837 s, after c3's write of z = 13655 had been acknowledged at 76.010264 s.",
+      );
       // The first event the verdict fails after: one event before, every answer is explained.
       const reference = createRun(KNOWN_RUNS['read-from-memory'].description);
       while (reference.events() < paused.events - 1) reference.step();

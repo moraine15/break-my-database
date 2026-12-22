@@ -153,3 +153,38 @@ export function withDrawnRead(rng: Rng, history: readonly Operation[]): Operatio
   changed[at] = { ...reader, result: { kind: 'read', value } };
   return changed;
 }
+
+/**
+ * Makes the store forget a drawn write or change: of the operations of its key asked for once it
+ * had been answered, three in four become reads that see an older value again, one answered before
+ * it was asked for. The others stay, so it may be lost for good, for a while, or only to some of
+ * the readers, and it may have been overwritten. The history as it was if it has no such write.
+ */
+export function withForgottenWrite(rng: Rng, history: readonly Operation[]): Operation[] {
+  const pairs = history.flatMap((newer) => {
+    if (valueWritten(newer) === null) {
+      return [];
+    }
+    const before = history.filter(
+      (one) =>
+        one.op.key === newer.op.key &&
+        valueWritten(one) !== null &&
+        answeredBefore(one, newer.invokedAt),
+    );
+    const older = before[rng.below(Math.max(before.length, 1))];
+    return older === undefined ? [] : [{ newer, value: valueWritten(older) }];
+  });
+  const pair = pairs[rng.below(Math.max(pairs.length, 1))];
+  if (pair === undefined) {
+    return history.slice();
+  }
+  const { newer, value } = pair;
+  return history.map((one) =>
+    one.op.key === newer.op.key &&
+    one.completedAt !== null &&
+    answeredBefore(newer, one.invokedAt) &&
+    rng.chance(3, 4)
+      ? { ...one, op: { kind: 'read', key: one.op.key }, result: { kind: 'read', value } }
+      : one,
+  );
+}

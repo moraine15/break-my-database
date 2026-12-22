@@ -9,7 +9,7 @@ import { KEYS } from '../../../src/engine/kv/store.ts';
 import type { Key, Op, Result } from '../../../src/engine/kv/store.ts';
 import { SERVERS } from '../../../src/engine/run.ts';
 import { n } from '../kernel/world.ts';
-import { validHistory, withDrawnRead, withImpossibleRead } from './drawn.ts';
+import { validHistory, withDrawnRead, withForgottenWrite, withImpossibleRead } from './drawn.ts';
 
 // Clients come after the five servers: c1 is n(5), c2 is n(6), c3 is n(7), c4 is n(8).
 const C1 = 5;
@@ -44,13 +44,13 @@ const WRITTEN: Result = { kind: 'written' };
 const SWAPPED: Result = { kind: 'cas', swapped: true };
 const NOT_SWAPPED: Result = { kind: 'cas', swapped: false };
 
-/** The checker's answer for a history it must reject, in one sentence. */
-function explained(history: readonly Operation[]): Explanation {
+/** The checker's answer for a history it must reject, in one sentence; the run is over unless said. */
+function explained(history: readonly Operation[], over = true): Explanation {
   const answer = checkLinearizable(history);
   if (answer.kind !== 'violation') {
     throw new Error(`the history is ${answer.kind}, not a violation`);
   }
-  return explain(history, answer.blocked, SERVERS);
+  return explain(history, answer.blocked, SERVERS, over);
 }
 
 describe('a linearizability violation in one sentence', () => {
@@ -76,7 +76,8 @@ describe('a linearizability violation in one sentence', () => {
       op(C3, 1, read('x'), 3_100_000, 3_150_000, saw(37)),
       op(C2, 1, read('x'), 3_200_000, 3_204_500, saw(21)),
     ];
-    expect(explained(history)).toEqual({
+    const old = op(C2, 2, read('x'), 3_300_000, 3_400_000, saw(21));
+    expect(explained([...history, old])).toEqual({
       shape: 'lost-write',
       sentence:
         "c1's write of x = 37, which was never answered, took effect and was then lost: c2 read x = 21 at 3.204500 s, and no later read saw 37.",
@@ -151,17 +152,89 @@ describe('a linearizability violation in one sentence', () => {
     });
   });
 
-  it('tells a lost write: no later read sees the newer value', () => {
+  describe('calls a write lost only when the run is over and a later read bears it out', () => {
+    const LOST: Explanation = {
+      shape: 'lost-write',
+      sentence:
+        "c1's write of x = 37 was acknowledged at 3.101200 s and then lost: c2 read x = 21 at 3.204500 s, and no later read saw 37.",
+      at: micros(3_204_500),
+    };
+    const STALE: Explanation = {
+      shape: 'stale-read',
+      sentence:
+        "c2 read x = 21 at 3.204500 s, after c1's write of x = 37 had been acknowledged at 3.101200 s.",
+      at: micros(3_204_500),
+    };
     const history = [
       op(C1, 1, write('x', 21), 1_000_000, 1_100_000, WRITTEN),
       op(C1, 2, write('x', 37), 3_000_000, 3_101_200, WRITTEN),
       op(C2, 1, read('x'), 3_200_000, 3_204_500, saw(21)),
     ];
-    expect(explained(history)).toEqual({
-      shape: 'lost-write',
-      sentence:
-        "c1's write of x = 37 was acknowledged at 3.101200 s and then lost: c2 read x = 21 at 3.204500 s, and no later read saw 37.",
-      at: micros(3_204_500),
+    const old = op(C3, 1, read('x'), 3_300_000, 3_400_000, saw(21));
+
+    it('when a later read sees the older value too', () => {
+      expect(explained([...history, old])).toEqual(LOST);
+    });
+
+    it('when a later read sees nothing', () => {
+      const nothing = op(C3, 1, read('x'), 3_300_000, 3_400_000, saw(null));
+      expect(explained([...history, nothing])).toEqual(LOST);
+    });
+
+    it('not while the run goes on', () => {
+      expect(explained(history, false)).toEqual(STALE);
+      expect(explained([...history, old], false)).toEqual(STALE);
+    });
+
+    it('not when the stale read is the last read of its key', () => {
+      expect(explained(history)).toEqual(STALE);
+      // Neither a read of another key nor one that was never answered says anything of it.
+      const others = [
+        op(C3, 1, read('y'), 3_300_000, 3_400_000, saw(null)),
+        op(C4, 1, read('x'), 3_300_000, null, null),
+      ];
+      expect(explained([...history, ...others])).toEqual(STALE);
+    });
+
+    it('not when the only other read of the older value was asked for before the stale one was heard', () => {
+      // c3's read may have been carried out before 37 was written, and only its answer come late.
+      const early = op(C3, 1, read('x'), 2_900_000, 3_400_000, saw(21));
+      const [first, second, third] = history;
+      if (first === undefined || second === undefined || third === undefined) throw new Error();
+      expect(explained([first, early, second, third])).toEqual(STALE);
+    });
+
+    it('not when another client changed it, as two had read it, before the later read', () => {
+      // The Lab's run of "read-from-memory": c4's change of 37 was under way when c2 asked.
+      const changed = [
+        op(C1, 1, write('x', 21), 1_000_000, 1_100_000, WRITTEN),
+        op(C1, 2, write('x', 37), 3_000_000, 3_101_200, WRITTEN),
+        op(C3, 1, read('x'), 3_110_000, 3_120_000, saw(37)),
+        op(C4, 1, cas('x', 37, 50), 3_150_000, 3_202_000, SWAPPED),
+        op(C2, 1, read('x'), 3_200_000, 3_204_500, saw(21)),
+      ];
+      expect(explained([...changed, old])).toEqual(STALE);
+    });
+
+    it.each([
+      { what: 'acknowledged', result: WRITTEN, completedAt: 3_290_000 },
+      { what: 'never answered', result: null, completedAt: null },
+    ])('not when a write that was $what may have overwritten it', ({ result, completedAt }) => {
+      const over = op(C4, 1, write('x', 50), 3_250_000, completedAt, result);
+      expect(explained([...history, over, old])).toEqual(STALE);
+      // One asked for after the later read was answered could not have.
+      const later = op(C4, 1, write('x', 50), 3_500_000, 3_600_000, WRITTEN);
+      expect(explained([...history, old, later])).toEqual(LOST);
+    });
+
+    it('not when a change found it later, though no read saw it', () => {
+      const found = op(C4, 1, cas('x', 37, 50), 3_500_000, 3_600_000, SWAPPED);
+      expect(explained([...history, old, found])).toEqual(STALE);
+    });
+
+    it('not when a later read sees a value nobody wrote', () => {
+      const odd = op(C4, 1, read('x'), 3_500_000, 3_600_000, saw(99));
+      expect(explained([...history, old, odd])).toEqual(STALE);
     });
   });
 
@@ -170,6 +243,7 @@ describe('a linearizability violation in one sentence', () => {
       op(C1, 1, write('x', 21), 1_000_000, 1_100_000, WRITTEN),
       op(C1, 2, cas('x', 21, 37), 3_000_000, 3_101_200, SWAPPED),
       op(C2, 1, read('x'), 3_200_000, 3_204_500, saw(21)),
+      op(C2, 2, read('x'), 3_300_000, 3_400_000, saw(21)),
     ];
     expect(explained(history)).toEqual({
       shape: 'lost-write',
@@ -316,11 +390,12 @@ describe('a linearizability violation in one sentence', () => {
     const late21 = op(C1, 1, write('x', 21), 1_000_000, 3_050_000, WRITTEN);
     const write37 = op(C4, 1, write('x', 37), 3_000_000, 3_101_200, WRITTEN);
     const witness = op(C2, 1, read('x'), 3_200_000, 3_204_500, saw(21));
+    const again = op(C2, 2, read('x'), 3_210_000, 3_220_000, saw(21));
 
     it('(a) the write of the value read was acknowledged first', () => {
       const later = op(C3, 1, read('x'), 3_150_000, 3_500_000, saw(37));
       expect(explained([...acknowledgedFirst, later, witness])).toEqual(STALE);
-      expect(explained([...acknowledgedFirst, witness])).toEqual(LOST);
+      expect(explained([...acknowledgedFirst, witness, again])).toEqual(LOST);
     });
 
     it('(b) a read of the value was answered before the newer write was asked for', () => {
@@ -335,7 +410,7 @@ describe('a linearizability violation in one sentence', () => {
         op(C4, 2, read('x'), 3_400_000, 3_500_000, saw(50)),
       ];
       expect(explained(stale)).toEqual(STALE);
-      expect(explained([late21, early, write37, witness])).toEqual(LOST);
+      expect(explained([late21, early, write37, witness, again])).toEqual(LOST);
     });
 
     it('leaves a read of 21 unexplained when only a later read of 37 orders them, the ambiguity of history (3)', () => {
@@ -388,13 +463,17 @@ describe('a linearizability violation in one sentence', () => {
         "c2 read x = 21 at 3.250000 s, after c1's write of x = 37 had been acknowledged at 3.100000 s.",
       at: micros(3_250_000),
     });
-    // Without the later read of 50, no read after c2's saw 37 or a value written after it.
-    expect(explained(history.slice(0, 4))).toEqual({
-      shape: 'lost-write',
-      sentence:
-        "c1's write of x = 37 was acknowledged at 3.100000 s and then lost: c2 read x = 21 at 3.250000 s, and no later read saw 37.",
-      at: micros(3_250_000),
-    });
+    // Without the later read of 50 too, and with one of 21: 50 may have overwritten 37, so
+    // nothing shows that it was 37 that was lost.
+    const old = op(C3, 1, read('x'), 4_100_000, 4_200_000, saw(21));
+    for (const later of [[], [old]]) {
+      expect(explained([...history.slice(0, 4), ...later])).toEqual({
+        shape: 'stale-read',
+        sentence:
+          "c2 read x = 21 at 3.250000 s, after c1's write of x = 37 had been acknowledged at 3.100000 s.",
+        at: micros(3_250_000),
+      });
+    }
   });
 
   it('leaves a change that cannot be placed unexplained', () => {
@@ -469,6 +548,66 @@ function shownByHistory(history: readonly Operation[], sentence: string): boolea
   return tookEffect && shownOlder;
 }
 
+/**
+ * Whether a lost-write sentence is borne out by the history alone, checked apart from the code
+ * that wrote it. (1) Not only the read it names is wrong: without that read no order explains the
+ * rest either. (2) Nobody was shown the value afterwards, by a read or by a change that replaced
+ * it. (3) A read asked for after the named one was heard saw another value, though every other
+ * write or change of the key had been answered before this one was asked for, or was asked for
+ * after that read was heard, or had set a value someone had seen before this one was asked for.
+ */
+function lostByHistory(history: readonly Operation[], sentence: string): boolean {
+  const named = /: c\d+ read (\w) = \d+ at (\d+)\.(\d{6}) s, and no later read saw (\d+)\.$/.exec(
+    sentence,
+  );
+  if (named === null) {
+    return false;
+  }
+  const [, key = '', whole = '', fraction = '', lostText = ''] = named;
+  const heard = Number(whole) * 1_000_000 + Number(fraction);
+  const lost = Number(lostText);
+  const onKey = history.filter((one) => one.op.key === key);
+  const witness = onKey.find((one) => one.completedAt === heard && one.result?.kind === 'read');
+  const setter = onKey.find((one) => setsTo(one.op) === lost);
+  if (witness === undefined || setter === undefined) {
+    return false;
+  }
+  const shown = (one: Operation): number | null =>
+    one.result?.kind === 'read'
+      ? one.result.value
+      : one.op.kind === 'cas' && one.result?.kind === 'cas' && one.result.swapped
+        ? one.op.from
+        : null;
+  const answered = (one: Operation): number => one.completedAt ?? Infinity;
+  const seenBefore = (value: number | null): boolean =>
+    onKey.some(
+      (one) =>
+        one.result?.kind === 'read' &&
+        one.result.value === value &&
+        answered(one) <= setter.invokedAt,
+    );
+  return (
+    checkLinearizable(onKey.filter((one) => one !== witness)).kind === 'violation' &&
+    !onKey.some(
+      (one) => one.completedAt !== null && answered(one) > heard && shown(one) === lost,
+    ) &&
+    onKey.some(
+      (read) =>
+        read.result?.kind === 'read' &&
+        read.result.value !== lost &&
+        read.invokedAt >= heard &&
+        onKey.every(
+          (one) =>
+            one === setter ||
+            one.op.kind === 'read' ||
+            answered(one) <= setter.invokedAt ||
+            one.invokedAt >= answered(read) ||
+            seenBefore(setsTo(one.op)),
+        ),
+    )
+  );
+}
+
 describe('the explanations of drawn violations', { timeout: 60_000 }, () => {
   it('name, in every stale read and lost write, a newer write the history alone shows', () => {
     const rng = createRng({ high: 3, low: 5 }, 'clients');
@@ -484,7 +623,7 @@ describe('the explanations of drawn violations', { timeout: 60_000 }, () => {
         continue;
       }
       violations += 1;
-      const explanation = explain(history, answer.blocked, SERVERS);
+      const explanation = explain(history, answer.blocked, SERVERS, true);
       shapes[explanation.shape] = (shapes[explanation.shape] ?? 0) + 1;
       if (explanation.shape === 'stale-read' || explanation.shape === 'lost-write') {
         expect(
@@ -495,5 +634,30 @@ describe('the explanations of drawn violations', { timeout: 60_000 }, () => {
     }
     expect(violations).toBe(400);
     expect((shapes['stale-read'] ?? 0) + (shapes['lost-write'] ?? 0)).toBeGreaterThan(200);
+  });
+
+  it('call a write lost only where the history alone bears it out, and never before the end', () => {
+    const rng = createRng({ high: 3, low: 6 }, 'clients');
+    const shapes: Record<string, number> = {};
+    for (let round = 0; round < 3_000; round += 1) {
+      const history = withForgottenWrite(rng, validHistory(rng, 24, KEYS));
+      const answer = checkLinearizable(history);
+      if (answer.kind !== 'violation') {
+        continue;
+      }
+      const { shape, sentence } = explain(history, answer.blocked, SERVERS, true);
+      shapes[shape] = (shapes[shape] ?? 0) + 1;
+      if (shape === 'lost-write') {
+        const words = `round ${String(round)}: ${sentence}`;
+        expect(shownByHistory(history, sentence), words).toBe(true);
+        expect(lostByHistory(history, sentence), words).toBe(true);
+      }
+      expect(explain(history, answer.blocked, SERVERS, false).shape).toBe(
+        shape === 'lost-write' ? 'stale-read' : shape,
+      );
+    }
+    // Both are said often enough for the test to mean something.
+    expect(shapes['lost-write'] ?? 0).toBeGreaterThan(50);
+    expect(shapes['stale-read'] ?? 0).toBeGreaterThan(50);
   });
 });

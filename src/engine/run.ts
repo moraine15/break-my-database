@@ -192,9 +192,10 @@ export interface Verdict {
   readonly explanation: Explanation | null;
 }
 
-/** The checker's answer for a history of `length` events. */
+/** The checker's answer for a history of `length` events, in a run that was over or not. */
 interface Checked {
   readonly length: number;
+  readonly over: boolean;
   readonly linearizable: Linearizability;
   readonly explanation: Explanation | null;
 }
@@ -240,7 +241,10 @@ export interface Run {
   trace(): readonly TraceEvent[];
   operations(): readonly Operation[];
   cluster(): ClusterView;
-  /** Runs the checker if the history has grown since the last call; otherwise its answer then. */
+  /**
+   * Runs the checker if the history has grown since the last call; otherwise its answer then. The
+   * explanation is told whether the run is over: until then no write is called lost.
+   */
   verdict(): Verdict;
   /** The rules seen broken so far, as a copy, without running the checker: cheap to ask often. */
   violations(): readonly Violation[];
@@ -667,15 +671,19 @@ export function createRun(description: RunDescription, options: RunOptions = { t
     },
     verdict() {
       const length = history.events().length;
-      if (answered?.length !== length) {
+      const over = sim.finished();
+      if (answered?.length !== length || answered.over !== over) {
         const operations = history.operations();
-        const linearizable = checkLinearizable(operations);
+        // The same answers are checked once; their explanation may say more once the run is over.
+        const linearizable =
+          answered?.length === length ? answered.linearizable : checkLinearizable(operations);
         answered = {
           length,
+          over,
           linearizable,
           explanation:
             linearizable.kind === 'violation'
-              ? explain(operations, linearizable.blocked, SERVERS)
+              ? explain(operations, linearizable.blocked, SERVERS, over)
               : null,
         };
       }

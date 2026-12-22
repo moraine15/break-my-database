@@ -342,7 +342,7 @@ for (const bug of ['forget-the-vote', 'trust-the-clock'] as const) {
     page,
   }) => {
     test.setTimeout(120_000);
-    const { said, link, failure } = casePage(bug);
+    const { said, link } = casePage(bug);
     await page.goto(`/cases/${bug}`);
     await page.getByRole('link', { name: 'Watch it fail in the Lab', exact: true }).click();
     const status = page.locator('#lab-status');
@@ -360,10 +360,7 @@ for (const bug of ['forget-the-vote', 'trust-the-clock'] as const) {
       timeout: 60_000,
     });
     await expect(status).toContainText('paused at');
-    // The page's failure: a rule's in the very words of the page, and the same read of the same
-    // client, which the checker calls a lost write until someone has read the new value.
-    await expect(page.locator('#lab-announce')).toContainText(
-      failure.kind === 'rule' ? said : said.slice(0, said.indexOf(' s, after')),
-    );
+    // The page's failure, in the very words of the page.
+    await expect(page.locator('#lab-announce')).toContainText(said);
   });
 }
