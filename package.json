@@ -29,6 +29,7 @@
     "bench": "node tools/bench.ts",
     "fuzz": "node tools/fuzz.ts",
     "hunt": "node tools/hunt.ts",
+    "social": "node tools/social-image.ts",
     "trace": "node tools/trace.ts",
     "check": "eslint . --max-warnings 0 && prettier --check . && astro check && vitest run tests/repo tests/lint tests/config tests/support tests/engine tests/tools tests/site tests/picture tests/lab && astro build && vitest run tests/build && playwright test && node tools/count-tests.ts --check"
   },

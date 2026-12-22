@@ -1,0 +1,56 @@
+{
+  "break-my-database": {
+    "seed": "9C41-07E2",
+    "fingerprint": "c072826f",
+    "title": "Break my database",
+    "line": "A replicated database that runs in your browser, built to be broken."
+  },
+  "vote-for-anyone": {
+    "seed": "0000-0001",
+    "fingerprint": "30bf8e84",
+    "title": "Vote for anyone",
+    "line": "A server votes without comparing logs, and a leader is elected that lacks committed writes."
+  },
+  "count-old-terms": {
+    "seed": "0000-0001",
+    "fingerprint": "9ee87a7a",
+    "title": "Count old terms",
+    "line": "A leader counts copies of an old entry, calls it committed, and the next leader erases it."
+  },
+  "forget-the-vote": {
+    "seed": "0000-000E",
+    "fingerprint": "cf95d751",
+    "title": "Forget the vote",
+    "line": "A server crashes, forgets its vote and votes again, so one term has two leaders."
+  },
+  "answer-before-saving": {
+    "seed": "0000-0002",
+    "fingerprint": "a4f5ad6d",
+    "title": "Answer before saving",
+    "line": "Followers confirm writes that are not on disk yet, and three crashes erase them."
+  },
+  "keep-the-wrong-tail": {
+    "seed": "0000-0001",
+    "fingerprint": "dc47e934",
+    "title": "Keep the wrong tail",
+    "line": "A follower keeps its own entries where the leader’s log has others, and applies them."
+  },
+  "read-from-memory": {
+    "seed": "0000-0001",
+    "fingerprint": "fa494ed3",
+    "title": "Read from memory",
+    "line": "A leader that was replaced without knowing it goes on answering reads with old values."
+  },
+  "trust-the-clock": {
+    "seed": "0000-0043",
+    "fingerprint": "365bef32",
+    "title": "Trust the clock",
+    "line": "A read lease outlives its promise because the leader’s clock runs slow."
+  },
+  "apply-twice": {
+    "seed": "0000-0001",
+    "fingerprint": "68ee3443",
+    "title": "Apply twice",
+    "line": "A change succeeds, its answer is lost, and the retry is told that it failed."
+  }
+}

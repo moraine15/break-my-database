@@ -1,0 +1,60 @@
+/* The picture a link is shown with: the first screen of the site as one card. The site's own
+   stylesheet comes before this one, so its colours, its typefaces and its trace are used here; only
+   the card's layout is written down. tools/social-image.ts lays it out in the browser, at 1200 by
+   630 pixels or, for the repository, 1280 by 640. A chat shows it about 400 pixels wide: the name
+   and the line under it are large enough to be read there, and the trace to be seen. */
+
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.card-words {
+  padding: 2.75rem 4.5rem 0;
+}
+
+.card h1 {
+  font-size: 5.5rem;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  /* One line, always: the tool stops at a name that does not fit. */
+  white-space: nowrap;
+}
+
+.card-line {
+  max-width: none;
+  margin-top: 1.5rem;
+  font-size: 2.25rem;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+/* The folder runs off the lower edge, and the trace with it. */
+.card-folder {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin: 4.25rem 2.5rem 0;
+  padding: 1.25rem 2rem 0;
+}
+
+.card-tab {
+  position: absolute;
+  bottom: calc(100% - 1px);
+  left: 0;
+  padding: 0.5rem 2rem 0;
+  background: var(--paper);
+  clip-path: polygon(var(--tab-slope) 0, calc(100% - var(--tab-slope)) 0, 100% 100%, 0 100%);
+  font-size: 1.625rem;
+  font-weight: 600;
+  line-height: 2rem;
+}
+
+.card .trace-picture {
+  display: block;
+  width: 100%;
+  height: auto;
+}

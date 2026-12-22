@@ -1,0 +1,188 @@
+// Draws the pictures a link to the site is shown with, from the built site: one for the site and one
+// for each case, 1200 by 630 pixels, into public/social. Each is the first screen as a card: the
+// name, one line, and the real trace on paper, taken with the typefaces and the stylesheet from the
+// page that shows it. The card is laid out in the browser only (social-card.css); no page is added
+// to the site for it. Beside the pictures, run.json says which run each one shows and which words
+// stand on it, so that a test can tell when a picture has grown old.
+// With `--repository <folder>` it draws the site's card once more, 1280 by 640 as GitHub asks, into
+// that folder and nowhere else.
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { chromium } from '@playwright/test';
+import type { Browser } from '@playwright/test';
+import { casePages } from '../src/build/cases.ts';
+import { SOCIAL_SIZE } from '../src/build/page-facts.ts';
+import { recordedRun } from '../src/build/recorded-run.ts';
+import { seedText } from '../src/engine/record/print.ts';
+import { site } from '../src/site.config.ts';
+import { ownArguments } from './arguments.ts';
+
+const USAGE = 'usage: node tools/social-image.ts [--repository <folder>]';
+const FOLDER = 'public/social';
+const REPOSITORY_SIZE = { width: 1280, height: 640 } as const;
+/** No server is started: every request of the browser to this address is answered from dist/. */
+const ORIGIN = 'http://dist.invalid';
+
+export interface Card {
+  /** The file's name, without its ending. */
+  readonly name: string;
+  /** The page whose name and trace the card shows. */
+  readonly page: string;
+  readonly line: string;
+  /** What stands on the folder's tab. */
+  readonly tab: string;
+  readonly seed: string;
+  readonly fingerprint: string;
+}
+
+/** What run.json keeps of a card. */
+export type Drawn = Pick<Card, 'seed' | 'fingerprint' | 'line'> & { readonly title: string };
+
+const inHex = (fingerprint: number): string => fingerprint.toString(16).padStart(8, '0');
+
+/** The site's own card, then one for each case. */
+export function cards(): Card[] {
+  const { description, fingerprint } = recordedRun();
+  const seed = seedText(description.seed);
+  // The first sentence says what it is; the second, what to do with it.
+  const [line = ''] = /^[^.]+\./.exec(site.description) ?? [];
+  return [
+    {
+      name: 'break-my-database',
+      page: '/',
+      line,
+      tab: `Run ${seed}`,
+      seed,
+      fingerprint: inHex(fingerprint),
+    },
+    ...casePages().map((page) => ({
+      name: page.bug,
+      page: `/cases/${page.bug}`,
+      line: page.told.line,
+      tab: site.name,
+      seed: seedText(page.link.description.seed),
+      fingerprint: inHex(page.fingerprint),
+    })),
+  ];
+}
+
+/** Draws one card, and gives the picture and the title that stands on it. */
+async function draw(
+  browser: Browser,
+  card: Card,
+  viewport: { width: number; height: number },
+): Promise<{ picture: Buffer; title: string }> {
+  // Without script the page keeps the trace it was built with. The policy would refuse the card's
+  // own stylesheet, which is no part of the site.
+  const page = await browser.newPage({ viewport, javaScriptEnabled: false, bypassCSP: true });
+  try {
+    await page.route('**/*', async (route) => {
+      const { pathname } = new URL(route.request().url());
+      const path = pathname === '/' ? '/index.html' : pathname;
+      const file = [path, `${path}.html`].find((name) => existsSync(join('dist', name)));
+      await (file === undefined ? route.abort() : route.fulfill({ path: join('dist', file) }));
+    });
+    await page.goto(`${ORIGIN}${card.page}`);
+    const title = await page.evaluate(
+      ({ line, tab, seed }) => {
+        const heading = document.querySelector('h1');
+        const trace = document.querySelector('.trace-picture--wide');
+        if (heading === null || trace === null) throw new Error('the page has no name or no trace');
+        if (trace.querySelector('title')?.textContent.includes(seed) !== true) {
+          throw new Error(`the trace is not that of run ${seed}: build the site again`);
+        }
+        const make = (tag: string, name: string, ...inside: (string | Node)[]): HTMLElement => {
+          const element = document.createElement(tag);
+          element.className = name;
+          element.append(...inside);
+          return element;
+        };
+        const words = heading.textContent.trim();
+        document.body.replaceChildren(
+          make(
+            'div',
+            'card',
+            make('div', 'card-words', make('h1', '', words), make('p', 'card-line', line)),
+            make('div', 'card-folder paper', make('p', 'card-tab', tab), trace),
+          ),
+        );
+        return words;
+      },
+      { line: card.line, tab: card.tab, seed: card.seed },
+    );
+    await page.evaluate(
+      async (css) => {
+        const style = document.createElement('style');
+        style.textContent = css;
+        document.head.append(style);
+        await document.fonts.ready;
+      },
+      readFileSync('tools/social-card.css', 'utf8'),
+    );
+    const over = await page.evaluate(() => {
+      const heading = document.querySelector('h1');
+      return heading === null ? 0 : heading.scrollWidth - heading.clientWidth;
+    });
+    if (over > 0) throw new Error(`the name "${title}" is wider than its card`);
+    return { picture: await page.screenshot(), title };
+  } finally {
+    await page.close();
+  }
+}
+
+/** The folder the repository's picture goes to, null for the site's own pictures, or undefined for anything else. */
+export function folderAsked(args: readonly string[]): string | null | undefined {
+  const [option, folder, ...more] = args;
+  if (option === undefined) return null;
+  return option === '--repository' && folder !== undefined && more.length === 0
+    ? folder
+    : undefined;
+}
+
+async function main(args: string[]): Promise<void> {
+  const folder = folderAsked(args);
+  if (folder === undefined) {
+    console.error(USAGE);
+    process.exitCode = 2;
+    return;
+  }
+  if (folder !== null && statSync(folder, { throwIfNoEntry: false })?.isDirectory() !== true) {
+    console.error(`"${folder}" is not a folder`);
+    process.exitCode = 2;
+    return;
+  }
+  if (!existsSync('dist')) {
+    console.error('Build the site first: pnpm build');
+    process.exitCode = 1;
+    return;
+  }
+  const [own, ...ofCases] = cards();
+  if (own === undefined) throw new Error('there is no card');
+  const browser = await chromium.launch();
+  try {
+    if (folder !== null) {
+      const { picture } = await draw(browser, own, REPOSITORY_SIZE);
+      const file = join(folder, 'repository.png');
+      writeFileSync(file, picture);
+      console.log(`${file}: ${String(Math.ceil(picture.length / 1024))} KB`);
+      return;
+    }
+    mkdirSync(FOLDER, { recursive: true });
+    const drawn: Record<string, Drawn> = {};
+    for (const card of [own, ...ofCases]) {
+      const { picture, title } = await draw(browser, card, SOCIAL_SIZE);
+      const file = `${FOLDER}/${card.name}.png`;
+      writeFileSync(file, picture);
+      const { seed, fingerprint, line } = card;
+      drawn[card.name] = { seed, fingerprint, title, line };
+      console.log(`${file}: ${String(Math.ceil(picture.length / 1024))} KB`);
+    }
+    writeFileSync(`${FOLDER}/run.json`, `${JSON.stringify(drawn, null, 2)}\n`);
+  } finally {
+    await browser.close();
+  }
+}
+
+if (import.meta.main) {
+  await main(ownArguments(process.argv.slice(2)));
+}
