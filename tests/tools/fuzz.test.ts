@@ -1,10 +1,17 @@
 import { spawnSync } from 'node:child_process';
-import { describe, expect, it } from 'vitest';
-import { MAX_RUN_MICROS } from '../../src/engine/kernel/sim.ts';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { campaign } from '../../src/content/campaign.ts';
+import { MAX_EVENTS, MAX_RUN_MICROS } from '../../src/engine/kernel/sim.ts';
 import { micros } from '../../src/engine/kernel/units.ts';
 import { invariantWords, seconds } from '../../src/engine/record/print.ts';
 import { CHAOS, createRun, ENGINE_VERSION } from '../../src/engine/run.ts';
 import type { PlantedBug, Run } from '../../src/engine/run.ts';
+import { fuzz as fuzzWith } from '../../tools/fuzz.ts';
+import type { Outcome } from '../../tools/fuzz.ts';
+import { LAST_SEED } from '../../tools/seeds.ts';
 
 // Runs the tool the way a person does: plain Node, no test runner in between.
 function fuzz(...args: string[]) {
@@ -25,7 +32,7 @@ function chaosRun(low: number, bug: PlantedBug): Run {
 }
 
 const USAGE =
-  'usage: node tools/fuzz.ts [--seeds <1 to 100000> | --seconds <1 to 3600>] [--from <0 to 4294967295, or 0000-0000 to FFFF-FFFF>] [--bug <name>]\n';
+  'usage: node tools/fuzz.ts [--seeds <1 to 100000> | --seconds <1 to 3600>] [--from <0 to 4294967295, or 0000-0000 to FFFF-FFFF>] [--bug <name>] [--record <file>]\n';
 
 describe('the fuzz command', { timeout: 60_000 }, () => {
   it('runs seeds under plain Node and reports them clean', () => {
@@ -175,10 +182,133 @@ describe('the fuzz command', { timeout: 60_000 }, () => {
     { args: ['--seconds'] },
     { args: ['--seeds', '5', '--seconds', '5'] },
     { args: ['--seconds', '5', '--seconds', '5'] },
+    { args: ['--record'] },
+    { args: ['--record', 'a.json', '--record', 'b.json'] },
+    // Too few seeds to be a campaign, a planted bug, and a folder that is not there.
+    { args: ['--seeds', '99', '--record', 'campaign.json'] },
+    { args: ['--bug', 'apply-twice', '--record', 'campaign.json'] },
+    { args: ['--record', 'no-such-folder/campaign.json'] },
   ])('answers $args with one line of usage and exit code 2', ({ args }) => {
     const { status, stdout, stderr } = fuzz(...args);
     expect(status).toBe(2);
     expect(stdout).toBe('');
     expect(stderr).toBe(USAGE);
+  });
+});
+
+// A hundred seeds take a minute or two, so here the runs are made up; the tool's own runs are held
+// by the tests above.
+describe('recording a campaign', () => {
+  const CLEAN: Outcome = { found: [], events: 1_000, answered: 10, undecided: false };
+  const asked = { length: { seeds: 120 }, from: 5_000, bug: null };
+  let folder = '';
+  let file = '';
+  let said: string[] = [];
+
+  beforeEach(() => {
+    folder = mkdtempSync(join(tmpdir(), 'campaign-'));
+    file = join(folder, 'campaign.json');
+    said = [];
+    vi.useFakeTimers({ now: Date.UTC(2027, 0, 9, 23, 30), toFake: ['Date'] });
+    vi.spyOn(console, 'log').mockImplementation((line: string) => said.push(line));
+    vi.spyOn(console, 'error').mockImplementation((line: string) => said.push(line));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    rmSync(folder, { recursive: true });
+    process.exitCode = undefined;
+  });
+
+  const recorded = (): unknown => JSON.parse(readFileSync(file, 'utf8'));
+
+  it('writes what it ran, and prints what it prints without', () => {
+    fuzzWith({ ...asked, record: null }, () => CLEAN);
+    const without = said;
+    said = [];
+    fuzzWith({ ...asked, record: file }, () => CLEAN);
+    expect(said).toEqual(without);
+    expect(recorded()).toEqual({
+      day: '2027-01-09',
+      firstSeed: 5_000,
+      seeds: 120,
+      events: 120_000,
+      operations: 1_200,
+      failed: 0,
+      undecided: 0,
+      engineVersion: ENGINE_VERSION,
+    });
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('counts the histories the checker could not decide', () => {
+    fuzzWith({ ...asked, record: file }, (seed) => ({ ...CLEAN, undecided: seed < 5_003 }));
+    expect(recorded()).toMatchObject({ seeds: 120, failed: 0, undecided: 3 });
+    expect(said.at(-1)).toBe('117 histories linearizable, 3 undecided');
+  });
+
+  // Without the option the tool stops at the first seed that fails.
+  it('goes on past a seed that fails, names each, counts them and fails', () => {
+    const run = (seed: number): Outcome =>
+      seed === 5_001 || seed === 5_100
+        ? {
+            found: [`seed ${String(seed)} broke a rule`],
+            events: 400,
+            answered: 4,
+            undecided: false,
+          }
+        : CLEAN;
+    fuzzWith({ ...asked, record: file }, run);
+    expect(recorded()).toMatchObject({
+      seeds: 120,
+      events: 118_800,
+      operations: 1_188,
+      failed: 2,
+      undecided: 0,
+    });
+    expect(said).toEqual([
+      'seed 5001 broke a rule',
+      'see it with: node tools/trace.ts --seed 5001',
+      'seed 5100 broke a rule',
+      'see it with: node tools/trace.ts --seed 5100',
+      '120 seeds from 5000 (0000-1388), 118800 events, 1188 operations answered',
+    ]);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('stops at the first seed that fails when it records nothing', () => {
+    fuzzWith({ ...asked, record: null }, () => ({ ...CLEAN, found: ['broken'] }));
+    expect(said).toEqual(['broken', 'see it with: node tools/trace.ts --seed 5000']);
+  });
+
+  it('records nothing when the time ran out before the hundredth seed, and says so', () => {
+    fuzzWith(
+      { length: { seconds: 1 }, from: LAST_SEED - 98, bug: null, record: file },
+      () => CLEAN,
+    );
+    expect(existsSync(file)).toBe(false);
+    expect(said.at(-1)).toBe('not recorded: a campaign is at least 100 seeds, and this one ran 99');
+    expect(process.exitCode).toBe(1);
+  });
+});
+
+describe('the committed campaign', () => {
+  it('was run by the present engine', () => {
+    expect(campaign.engineVersion).toBe(ENGINE_VERSION);
+  });
+
+  it('has whole numbers that make sense together', () => {
+    const { day, firstSeed, seeds, events, operations, failed, undecided } = campaign;
+    expect(new Date(day).toISOString().slice(0, 10)).toBe(day);
+    for (const count of [firstSeed, seeds, events, operations, failed, undecided]) {
+      expect(Number.isInteger(count) && count >= 0).toBe(true);
+    }
+    expect(seeds).toBeGreaterThanOrEqual(100);
+    expect(firstSeed + seeds - 1).toBeLessThanOrEqual(LAST_SEED);
+    expect(events).toBeGreaterThan(operations);
+    expect(events).toBeLessThanOrEqual(seeds * MAX_EVENTS);
+    expect(operations).toBeGreaterThan(seeds);
+    expect(failed + undecided).toBeLessThanOrEqual(seeds);
   });
 });
