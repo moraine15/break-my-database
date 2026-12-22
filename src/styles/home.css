@@ -236,7 +236,8 @@
   max-width: var(--measure);
   text-wrap: pretty;
   margin-top: var(--space-5);
-  /* Room for the longest thing the live run says, so that the page's foot stays where it is. */
+  /* Room for the longest thing the live run says, so that the page's foot stays where it is. The
+     narrower the caption, the more lines: see the end of this file. */
   min-height: 2lh;
 }
 
@@ -359,10 +360,6 @@
     order: 3;
   }
 
-  .trace-summary {
-    min-height: 4lh;
-  }
-
   [data-ui].trace-picture--wide {
     display: none;
   }
@@ -372,9 +369,27 @@
   }
 }
 
-/* The narrowest phones, where the longest caption takes a line more. */
-@media (max-width: 21.99rem) {
+/* The longest caption, a run stopped with three servers cut off, in lines at each width. */
+@media (max-width: 63.99rem) {
+  .trace-summary {
+    min-height: 3lh;
+  }
+}
+
+@media (max-width: 43.99rem) {
+  .trace-summary {
+    min-height: 4lh;
+  }
+}
+
+@media (max-width: 25.99rem) {
   .trace-summary {
     min-height: 5lh;
+  }
+}
+
+@media (max-width: 21.99rem) {
+  .trace-summary {
+    min-height: 6lh;
   }
 }

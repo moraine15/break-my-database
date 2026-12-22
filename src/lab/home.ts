@@ -20,8 +20,9 @@ import workerUrl from './worker.ts?worker&url';
 //
 // The run plays only while it is in front of the visitor (the folder in view, the tab seen) and
 // nothing holds it: the visitor's Pause, or the run's own stop (first-screen.ts). With reduced
-// motion asked for, the still picture stays until "Break it" is pressed. If no worker will start,
-// the page is the still page again, and "Break it" the link to the Lab it was.
+// motion asked for, the still picture stays until "Break it" is pressed; asked for while the run
+// plays, it pauses it. If no worker will start, the page is the still page again, and "Break it"
+// the link to the Lab it was.
 
 type State = Extract<FromWorker, { kind: 'state' }>;
 
@@ -30,6 +31,7 @@ const LINK_EVERY = 250;
 /** A stretch of the trace lost this many times in a row ends the live picture. */
 const MOST_GAPS = 2;
 const RESTARTED = 'The simulation stopped answering and was restarted.';
+const OVER = 'Paused. Play starts a new run.';
 
 /** The still picture's own measures, which the live one takes over: its size and its time axis, in its units. */
 interface Still {
@@ -104,7 +106,7 @@ if (
   let changed = false;
   let frame: number | null = null;
 
-  // What holds the run: the visitor's Pause, or its own stop.
+  // What holds the run: the visitor (Pause, or a wish for less motion), or its own stop.
   let held: 'visitor' | 'itself' | null = null;
   let inView = false;
   // Whether the worker was last asked to play.
@@ -130,6 +132,15 @@ if (
     lab?.send(wanted ? { kind: 'play', speed: 'twentieth' } : { kind: 'pause' });
   };
 
+  /**
+   * Nothing more comes of this run: it has ended, or it stopped by itself with too few servers left
+   * to elect a leader. Play starts a new one then.
+   */
+  const over = (): boolean =>
+    held !== null &&
+    state !== null &&
+    (state.ending !== null || (held === 'itself' && live.cuts().length >= NO_MAJORITY));
+
   const say = (): void => {
     // Until a fresh run has spoken, what was said last stands.
     if (!shown || state === null) return;
@@ -143,7 +154,7 @@ if (
       said,
       // Asked for while nobody leads: the press was heard, and waits.
       ...(asked && live.leader() === null ? ['Waiting for a leader to cut off.'] : []),
-      ...(held === 'itself' ? ['Paused.'] : []),
+      ...(over() ? [OVER] : held === 'itself' ? ['Paused.'] : []),
     ].join(' ');
     // Written only when it changes: after the first press a change is announced.
     if (caption.textContent !== words) caption.textContent = words;
@@ -346,7 +357,9 @@ if (
         // The still picture draws itself in when the page opens: it is let finish.
         const entrance = still().svg.getAnimations();
         void Promise.allSettled(entrance.map((animation) => animation.finished)).then(() => {
-          if (lab !== null) show();
+          if (lab === null) return;
+          if (reduced.matches) swap(breakLink, breakIt);
+          else show();
         });
       }
       return;
@@ -428,7 +441,7 @@ if (
     if (held === null) {
       held = 'visitor';
     } else {
-      if (state?.ending != null) begin();
+      if (over()) begin();
       else if (state !== null && state.now >= stop) stop = Infinity;
       held = null;
     }
@@ -455,6 +468,14 @@ if (
     { passive: true },
   );
   narrow.addEventListener('change', shape);
+  reduced.addEventListener('change', () => {
+    // Asked for while the run plays: it rests as if the visitor had pressed Pause.
+    if (!reduced.matches || !shown || held !== null) return;
+    held = 'visitor';
+    sync();
+    say();
+    showControls();
+  });
 
   const start = (): void => {
     lab = startLab(workerUrl);
