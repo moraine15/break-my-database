@@ -2,12 +2,10 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { tests } from '../../src/content/tests.ts';
 import { site } from '../../src/site.config';
+import { wordsOf } from '../support/words.ts';
 
 const html = readFileSync('dist/method.html', 'utf8');
-const words = html
-  .replaceAll(/<[^>]*>/g, ' ')
-  .replaceAll('&nbsp;', ' ')
-  .replaceAll(/\s+/g, ' ');
+const words = wordsOf(html, ' ').replaceAll('&nbsp;', ' ').replaceAll(/\s+/g, ' ');
 
 describe('the method page', () => {
   it('links only to files and folders of the repository, each as what it is', () => {
@@ -44,7 +42,24 @@ describe('the method page', () => {
       folders.live,
     ]);
     const all = sums.code + sums.build + sums.browser + sums.live;
-    expect(words).toContain(`${all.toLocaleString('en')} tests in all`);
+    const listed = counts.reduce((sum, count) => sum + count, 0);
+    // The rows and the folders they leave out are all there is: the reader can add them up.
+    expect(all - listed).toBe(
+      folders.config + folders.repo + folders.site + folders.support + folders.tools,
+    );
+    expect(words).toContain(
+      `${all.toLocaleString('en')} tests in all, ${(all - listed).toLocaleString('en')} of them in folders that the table leaves out`,
+    );
+  });
+
+  it('says how the trace is turned on a narrow screen before it compares the two drawings', () => {
+    const turned = words.indexOf('On a narrow screen the trace is turned');
+    expect(turned).toBeGreaterThan(0);
+    expect(turned).toBeLessThan(
+      words.indexOf('The trace has servers where the graph has stations'),
+    );
+    // True of the wide drawing only.
+    expect(words).not.toContain('Below the servers');
   });
 
   it('leaves no value unfilled', () => {

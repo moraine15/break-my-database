@@ -68,6 +68,8 @@ export interface HistoryRow {
 export interface WorkedHistory {
   /** The write of the old value, the write of the new one, a read that may see the old value, and one that may not. */
   readonly rows: readonly HistoryRow[];
+  /** The one key they are all on. */
+  readonly key: string;
   /** Who wrote the new value. */
   readonly writer: string;
   readonly old: string;
@@ -147,6 +149,7 @@ export function workedHistory(
       answered: answeredAt(operation),
       answer: resultText(must(operation.result, 'answer to an operation of the table')),
     })),
+    key: must(key, 'key'),
     writer: must(writer, 'writer'),
     old: must(old, 'old value'),
     sentence,

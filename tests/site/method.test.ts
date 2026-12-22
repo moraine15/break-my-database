@@ -4,7 +4,10 @@ import { campaignSaid, downFor, recordedPicture, workedHistory } from '../../src
 import { campaign } from '../../src/content/campaign.ts';
 import { decodeRunLink } from '../../src/engine/record/link.ts';
 import { createRun } from '../../src/engine/run.ts';
+import { createRng } from '../../src/engine/kernel/rng.ts';
+import { KEYS } from '../../src/engine/kv/store.ts';
 import { KNOWN_RUNS } from '../../src/engine/search/known.ts';
+import { validHistory, withImpossibleRead } from '../engine/check/drawn.ts';
 
 // What the build works out for the method page, and the numbers in its words that no value of the
 // code gives: each is held to the line of the source it was read from.
@@ -44,7 +47,8 @@ describe('the worked history', { timeout: 60_000 }, () => {
   });
 
   it("ends with the checker's own sentence", () => {
-    const { writer, old, sentence } = workedHistory();
+    const { key, writer, old, sentence } = workedHistory();
+    expect(key).toBe('z');
     expect(writer).toBe('c3');
     expect(old).toBe('293');
     expect(sentence).toBe(
@@ -106,6 +110,15 @@ it('five of the eight bugs were hunted, and failed by seed 2; the other three we
   ]);
 });
 
+it('all but one of the 300 drawn histories have a read to give an impossible answer to', () => {
+  // Drawn as tests/engine/check/linearizable.test.ts draws them, from the same seed.
+  const rng = createRng({ high: 21, low: 21 }, 'clients');
+  const changed = Array.from({ length: 300 }, () =>
+    withImpossibleRead(validHistory(rng, 40, KEYS)),
+  );
+  expect(changed.filter((history) => history !== null)).toHaveLength(299);
+});
+
 /** Each file, and the lines of it that a sentence of the page repeats in words. */
 const REPEATED: Readonly<Record<string, readonly string[]>> = {
   'src/engine/kernel/network.ts': [
@@ -119,7 +132,12 @@ const REPEATED: Readonly<Record<string, readonly string[]>> = {
     "type Stream = 'network' | 'timers' | 'clients' | 'chaos' | 'faults'",
   ],
   'tests/engine/raft/properties.test.ts': ['ROUNDS = 100', 'STEPS = 400'],
-  'tests/engine/check/linearizable.test.ts': ['round < 300', 'round < 2_000'],
+  'tests/engine/check/linearizable.test.ts': [
+    'createRng({ high: 21, low: 21 }',
+    'withImpossibleRead(validHistory(rng, 40, KEYS))',
+    'round < 300',
+    'round < 2_000',
+  ],
   'tests/engine/record/link.test.ts': [
     'never throws for 20,000 strings of random letters',
     'never throws for 20,000 strings of random bytes, nor for 20,000 random bodies',
