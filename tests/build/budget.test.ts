@@ -30,27 +30,52 @@ function imported(code: string): string[] {
   );
 }
 
-describe("the Lab page's script", () => {
-  it('holds none of the run loop, which is in the worker alone', () => {
-    const html = readFileSync('dist/lab.html', 'utf8');
-    const loaded = [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map((tag) => tag[1] ?? '');
-    expect(loaded.length).toBeGreaterThan(0);
-    // Every script the page loads, and every file those import, one level after another.
-    const seen = new Set<string>();
-    for (let next = loaded; next.length > 0;) {
-      const fresh = next.filter((src) => !seen.has(src));
-      for (const src of fresh) seen.add(src);
-      next = fresh.flatMap((src) => imported(readFileSync(`dist${src}`, 'utf8')));
-    }
-    const code = [...seen].map((src) => readFileSync(`dist${src}`, 'utf8'));
+/** Every script a built page loads, and every file those import, one level after another. */
+function scriptsOf(file: string): Map<string, string> {
+  const html = readFileSync(`dist/${file}`, 'utf8');
+  const loaded = [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map((tag) => tag[1] ?? '');
+  const seen = new Map<string, string>();
+  for (let next = loaded; next.length > 0;) {
+    const fresh = next.filter((src) => !seen.has(src));
+    for (const src of fresh) seen.set(src, readFileSync(`dist${src}`, 'utf8'));
+    next = fresh.flatMap((src) => imported(seen.get(src) ?? ''));
+  }
+  return seen;
+}
 
-    // The worker's file is named in the page's script as a string, and is not loaded as a script.
-    const workers = new Set(code.join('\n').match(/\/_astro\/worker-[\w-]+\.js/g) ?? []);
-    expect(workers.size).toBe(1);
-    const worker = readFileSync(`dist${[...workers][0] ?? ''}`, 'utf8');
-    expect(worker).toContain(RUN_LOOP);
-    for (const [place, text] of code.entries()) {
-      expect(text.includes(RUN_LOOP), [...seen][place]).toBe(false);
+/** The workers a page's scripts name: as a string, not loaded as a script. */
+function workersOf(scripts: ReadonlyMap<string, string>): string[] {
+  const code = [...scripts.values()].join('\n');
+  return [...new Set(code.match(/\/_astro\/worker-[\w-]+\.js/g) ?? [])];
+}
+
+// All the script a live page takes, compressed: its own and the worker's.
+const SCRIPT_BUDGET = 150 * 1024;
+
+describe.each(['lab.html', 'index.html'])('the scripts of %s', (file) => {
+  it('hold none of the run loop, which is in the worker alone', () => {
+    const scripts = scriptsOf(file);
+    expect(scripts.size).toBeGreaterThan(0);
+    const workers = workersOf(scripts);
+    expect(workers).toHaveLength(1);
+    expect(readFileSync(`dist${workers[0] ?? ''}`, 'utf8')).toContain(RUN_LOOP);
+    for (const [src, text] of scripts) {
+      expect(text.includes(RUN_LOOP), src).toBe(false);
     }
+  });
+
+  it('weigh under 150 KB compressed, the worker with them', () => {
+    const scripts = scriptsOf(file);
+    const weight = [...scripts.keys(), ...workersOf(scripts)]
+      .map((src) => gzipSync(readFileSync(`dist${src}`)).length)
+      .reduce((sum, size) => sum + size, 0);
+    expect(weight).toBeGreaterThan(0);
+    expect(weight).toBeLessThan(SCRIPT_BUDGET);
+  });
+});
+
+describe('the worker', () => {
+  it('is one file for both pages, so that the Lab finds it fetched already', () => {
+    expect(workersOf(scriptsOf('index.html'))).toEqual(workersOf(scriptsOf('lab.html')));
   });
 });
