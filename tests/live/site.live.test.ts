@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { site } from '../../src/site.config';
 import { EXPECTED_CSP, EXPECTED_HEADERS, parseCsp } from '../support/expected-headers';
+import { ask } from './ask';
 
-const get = (path: string): Promise<Response> =>
-  fetch(`${site.url}${path}`, { redirect: 'manual' });
+const get = (path: string): Promise<Response> => ask(`${site.url}${path}`);
 
 const read = async (path: string): Promise<string> => (await get(path)).text();
 
@@ -18,8 +18,9 @@ const named = (text: string): string[] =>
   );
 
 // These ask the live site for its real responses, so they run only with
-// LIVE=1: after a production deployment, once a week, and by hand.
-describe.skipIf(process.env.LIVE !== '1')('the live site', { timeout: 30_000 }, () => {
+// LIVE=1: after a production deployment, once a week, and by hand. The time limit leaves room for
+// three connections that each take ten seconds to fail.
+describe.skipIf(process.env.LIVE !== '1')('the live site', { timeout: 60_000 }, () => {
   // The colophon says every page and file comes with these headers. This is
   // the proof: the pages the sitemap lists, the files they load, the files for
   // crawlers and researchers, and the not-found page.
@@ -90,9 +91,7 @@ describe.skipIf(process.env.LIVE !== '1')('the live site', { timeout: 30_000 }, 
   });
 
   it('moves plain HTTP to HTTPS', async () => {
-    const response = await fetch(`${site.url.replace('https://', 'http://')}/`, {
-      redirect: 'manual',
-    });
+    const response = await ask(`${site.url.replace('https://', 'http://')}/`);
     expect(response.status).toBe(308);
     expect(response.headers.get('location')).toBe(`${site.url}/`);
   });
