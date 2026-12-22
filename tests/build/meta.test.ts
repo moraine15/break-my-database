@@ -33,9 +33,10 @@ const canonicals = (html: string): string[] =>
 type Item = Record<string, unknown> & { '@type': string };
 
 const blocks = (html: string): string[] =>
-  [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map(
-    (found) => found[1] ?? '',
-  );
+  html
+    .split('<script type="application/ld+json">')
+    .slice(1)
+    .map((rest) => rest.split('</script>')[0] ?? '');
 
 /** The items of the page's one block of structured data. */
 function items(html: string): Item[] {
