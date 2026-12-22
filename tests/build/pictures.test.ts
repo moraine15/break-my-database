@@ -1,0 +1,85 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { credits } from '../../src/content/credits.ts';
+import type { Credit, PictureFile } from '../../src/content/credits.ts';
+
+const KB = 1024;
+/** What a picture may weigh, by its width in pixels. A width that is not here is not allowed. */
+const LIMITS = new Map([
+  [264, 40 * KB],
+  [800, 150 * KB],
+  [1600, 400 * KB],
+  [2400, 600 * KB],
+]);
+/** The licences a picture may have, each with the one address it is linked to. */
+const LICENCES = new Map([
+  ['public domain', 'https://creativecommons.org/publicdomain/mark/1.0/'],
+  ['CC0', 'https://creativecommons.org/publicdomain/zero/1.0/'],
+  ['CC BY 2.0', 'https://creativecommons.org/licenses/by/2.0/'],
+]);
+const ARCHIVES = ['commons.wikimedia.org', 'www.loc.gov', 'loc.gov'];
+
+const entries: [string, Credit][] = Object.entries(credits);
+const filesOf = (credit: Credit): PictureFile[] => [
+  ...credit.files,
+  ...(credit.stamp === undefined ? [] : [credit.stamp]),
+];
+const files = entries.flatMap(([, credit]) => filesOf(credit));
+
+/** A lossy WebP's width and height, from the frame header at its start. */
+function webpSize(file: Buffer): { width: number; height: number } {
+  expect(file.toString('latin1', 0, 4)).toBe('RIFF');
+  expect(file.toString('latin1', 8, 16)).toBe('WEBPVP8 ');
+  // The two high bits of each number are a scale for the decoder, not part of the size.
+  return { width: file.readUInt16LE(26) & 0x3fff, height: file.readUInt16LE(28) & 0x3fff };
+}
+
+describe('the archive pictures', () => {
+  it.each(files)('$file is in the build, at the size its credit says', ({ file, ...size }) => {
+    expect(webpSize(readFileSync(`dist/pictures/${file}`))).toEqual(size);
+  });
+
+  it.each(files)('$file weighs no more than its width allows', ({ file, width }) => {
+    expect(statSync(`dist/pictures/${file}`).size).toBeLessThan(LIMITS.get(width) ?? 0);
+  });
+
+  it('are the only files in their folder', () => {
+    expect(readdirSync('dist/pictures').sort()).toEqual(files.map(({ file }) => file).sort());
+  });
+
+  it.each(entries)('%s has its widths in order, all in one shape', (_, { files: widths }) => {
+    expect(widths.map(({ width }) => width)).toEqual(
+      widths.map(({ width }) => width).sort((a, b) => a - b),
+    );
+    expect(new Set(widths.map(({ width, height }) => width / height)).size).toBe(1);
+  });
+
+  it.each(entries)('%s has a licence from the list, linked to its text', (_, { licence }) => {
+    expect(LICENCES.get(licence.name)).toBe(licence.url);
+  });
+
+  it.each(entries)('%s names its page in the archive it comes from', (_, { source }) => {
+    const page = new URL(source);
+    expect(page.protocol).toBe('https:');
+    expect(ARCHIVES).toContain(page.hostname);
+  });
+
+  // A page prints the line and makes the licence's name in it a link, so the name is there once.
+  it.each(entries)('%s has a credit line that names its licence once', (_, credit) => {
+    expect(credit.credit.split(credit.licence.name)).toHaveLength(2);
+  });
+
+  // CC BY asks for the work's title, its author, and word of any change made to it.
+  it.each(entries.filter(([, { licence }]) => licence.name.startsWith('CC BY')))(
+    '%s is credited as CC BY asks',
+    (_, { credit, title, author }) => {
+      expect(credit).toContain(title);
+      expect(credit).toContain(author);
+      expect(credit).toMatch(/cropped/);
+    },
+  );
+
+  it.each(entries)('%s is described in one plain sentence', (_, { alt }) => {
+    expect(alt).toMatch(/^[A-Z][^.]{20,}\.$/);
+  });
+});
