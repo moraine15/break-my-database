@@ -1,6 +1,5 @@
 import type { PlantedBug } from '../engine/run.ts';
 import { invariantWords, seedText } from '../engine/record/print.ts';
-import { LAST_SEED } from '../engine/search/hunt.ts';
 import type { Failure } from '../engine/search/hunt.ts';
 import { KNOWN_RUNS } from '../engine/search/known.ts';
 import type { FromWorker, ToWorker } from './protocol.ts';
@@ -18,7 +17,11 @@ export const HUNT_SEEDS = 2_000;
 /** How long a hunt runs before its rate is said, in milliseconds: before that it jumps about. */
 const RATE_AFTER = 1_000;
 
-/** A hunt for `bug` from a seed made of 32 random bits, low enough that all its seeds are seeds. */
+/**
+ * A hunt for `plantedBug` from a random seed. `random` is 32 random bits and the seed is 31 of them:
+ * it is below half of the last seed, which leaves room for all the hunt's seeds after it, and every
+ * first seed is as likely as every other, which a remainder would not give.
+ */
 export function huntMessage(
   plantedBug: PlantedBug | null,
   random: number,
@@ -26,7 +29,7 @@ export function huntMessage(
   return {
     kind: 'hunt',
     plantedBug,
-    from: random % (LAST_SEED - HUNT_SEEDS + 2),
+    from: random >>> 1,
     seeds: HUNT_SEEDS,
   };
 }

@@ -1267,13 +1267,14 @@ test('a link put into the address while the old run plays at full speed opens on
 });
 
 // The hunt, by keyboard. The page's random numbers are fixed: the first makes the fresh run's seed,
-// and every later one is 2, so each hunt begins at seed 2 and is the same every time.
+// and every later one is 4: a new run's seed is 4, and each hunt begins at seed 2, half of it, and is
+// the same every time.
 
 const FIX_THE_SEEDS = `
 (() => {
   let calls = 0;
   crypto.getRandomValues = (array) => {
-    array.fill(calls === 0 ? 0xa11e0b0e : 2);
+    array.fill(calls === 0 ? 0xa11e0b0e : 4);
     calls += 1;
     return array;
   };
@@ -1497,7 +1498,7 @@ test.describe('the hunt', () => {
       document.getElementById('lab-new')?.click();
       document.getElementById('lab-hunt-start')?.click();
     });
-    await expect(page.locator('#lab-seed')).toHaveText('0000-0002');
+    await expect(page.locator('#lab-seed')).toHaveText('0000-0004');
     await expect.poll(() => seedsTried(page), { timeout: 20_000 }).toBeGreaterThan(0);
     await expect(page.locator('#lab-play')).toBeDisabled();
     await page.getByRole('button', { name: 'Cancel' }).click();

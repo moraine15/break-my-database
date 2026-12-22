@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { micros } from '../../src/engine/kernel/units.ts';
+import { LAST_SEED } from '../../src/engine/search/hunt.ts';
 import type { Failure } from '../../src/engine/search/hunt.ts';
 import {
   endSaid,
@@ -42,21 +43,22 @@ const said = (
 ) => endSaid(done(more), { from, bug, messages });
 
 describe('what the hunt panel sends', () => {
-  it('asks for 2,000 seeds with the bug chosen, from a seed that leaves room for them all', () => {
+  it('asks for 2,000 seeds with the bug chosen, from a seed made of 31 random bits', () => {
     expect(HUNT_SEEDS).toBe(2_000);
-    expect(huntMessage('apply-twice', 7)).toEqual({
+    expect(huntMessage('apply-twice', 14)).toEqual({
       kind: 'hunt',
       plantedBug: 'apply-twice',
       from: 7,
       seeds: 2_000,
     });
-    for (const low of [0, 0x8000_0000, 0xffff_f830, 0xffff_f831, 0xffff_ffff]) {
-      const { from, seeds } = huntMessage(null, low);
-      expect(Number.isInteger(from) && from >= 0).toBe(true);
-      expect(from + seeds - 1).toBeLessThanOrEqual(0xffff_ffff);
-    }
-    // The last seed with room for the rest is used as it is.
-    expect(huntMessage(null, 0xffff_f830).from).toBe(0xffff_f830);
+    expect(huntMessage(null, 0).from).toBe(0);
+    expect(huntMessage(null, 0x8000_0000).from).toBe(0x4000_0000);
+  });
+
+  it('leaves room for all its seeds, whatever the random number', () => {
+    const { from, seeds } = huntMessage(null, 0xffff_ffff);
+    expect(from).toBe(0x7fff_ffff);
+    expect(from + seeds - 1).toBeLessThanOrEqual(LAST_SEED);
   });
 });
 
