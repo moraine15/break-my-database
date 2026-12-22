@@ -502,7 +502,12 @@ for (const path of ['/', '/lab']) {
     const trace = page.getByRole('img', { name: /^The trace of run/ });
     await expect(trace).toHaveCount(1);
     await expect(trace).toHaveClass(/\btrace-picture--tall\b/);
-    const box = await trace.boundingBox();
-    expect(box?.height ?? 0).toBeGreaterThan(box?.width ?? 0);
+    // Asked again if the still picture gives way to the live one in between: it has no box then.
+    await expect
+      .poll(async () => {
+        const box = await trace.boundingBox();
+        return (box?.height ?? 0) > (box?.width ?? 0);
+      })
+      .toBe(true);
   });
 }
