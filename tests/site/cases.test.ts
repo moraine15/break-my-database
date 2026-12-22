@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { casePage, casePages, cutCode } from '../../src/build/cases.ts';
+import { cutCode } from '../../src/build/case-code.ts';
+import { casePage, casePages } from '../../src/build/cases.ts';
 import type { CasePage } from '../../src/build/cases.ts';
 import { CASE_ORDER, cases, SEEDS_WITHOUT_A_FAILURE } from '../../src/content/cases.ts';
 import type { Excerpt } from '../../src/content/cases.ts';

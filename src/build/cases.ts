@@ -20,14 +20,13 @@ import { createPictureModel } from '../picture/model.ts';
 import type { Picture } from '../picture/model.ts';
 import { cutCode, onGitHub } from './case-code.ts';
 import type { CodeCut } from './case-code.ts';
-import { moment, questions, stop, VALUES } from './case-values.ts';
+import { moment, questions, VALUES } from './case-values.ts';
 import type { Values } from './case-values.ts';
+import { stop } from './stop.ts';
 
 // What the build works out for the eight case pages: each bug's known run is replayed to its end,
 // held to failing as it is known to, and read for its picture, its link and every value in its
 // words (case-values.ts); its code is cut from the source (case-code.ts).
-
-export { cutCode };
 
 export interface Drawn {
   readonly title: string;

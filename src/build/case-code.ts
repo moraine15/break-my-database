@@ -1,7 +1,7 @@
 import type { Excerpt } from '../content/cases.ts';
 import type { PlantedBug } from '../engine/raft/bugs.ts';
 import { site } from '../site.config.ts';
-import { stop } from './case-values.ts';
+import { stop } from './stop.ts';
 
 // The engine's source as a case page shows it: a piece found by the text of its first and its last
 // line, with the lines a planted bug changes marked. The build stops with the case's name when a

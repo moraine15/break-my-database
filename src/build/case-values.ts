@@ -11,6 +11,7 @@ import { SERVERS } from '../engine/run.ts';
 import type { ClusterView, Verdict } from '../engine/run.ts';
 import type { Failure } from '../engine/search/hunt.ts';
 import type { KnownRun } from '../engine/search/known.ts';
+import { stop } from './stop.ts';
 
 // The questions the eight cases ask of their runs, and the values their sentences take from the
 // answers. A page tells what a run did, so each value comes with the checks that the run still did
@@ -35,11 +36,6 @@ interface Replayed {
 
 const SECOND = 1_000_000;
 const MILLISECOND = 1_000;
-
-/** Stops the build, with the case's name and what its page says that is no longer so. */
-export function stop(bug: PlantedBug, why: string): never {
-  throw new Error(`the case "${bug}": ${why}`);
-}
 
 /** A server is n1, n2, ...; a client, whose id comes after the servers', is c1, c2, .... */
 const name = (node: NodeId): string =>
