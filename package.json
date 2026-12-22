@@ -27,6 +27,7 @@
     "test:live": "vitest run tests/live",
     "count-tests": "node tools/count-tests.ts",
     "bench": "node tools/bench.ts",
+    "demo": "node tools/record-demo.ts",
     "fuzz": "node tools/fuzz.ts",
     "hunt": "node tools/hunt.ts",
     "social": "node tools/social-image.ts",
