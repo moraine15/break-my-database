@@ -267,7 +267,11 @@ figcaption {
 /* The switchboard, on the ground, with the words beside it. */
 .exchange {
   display: grid;
-  gap: var(--space-6);
+  gap: var(--space-5) var(--space-6);
+}
+
+.page-ground.exchange > * {
+  margin-top: 0;
 }
 
 /* The worked history: the words, the table across the sheet, the words again. */
@@ -536,6 +540,18 @@ figcaption {
     white-space: nowrap;
   }
 
+  .exchange h2 {
+    grid-area: 1 / 2;
+  }
+
+  .exchange figure {
+    grid-area: 1 / 1 / span 2;
+  }
+
+  .exchange-words {
+    grid-area: 2 / 2;
+  }
+
   /* Cut to a square, as tall as the words beside it with the lines under it. */
   .exchange .picture {
     aspect-ratio: 1;
@@ -543,6 +559,7 @@ figcaption {
 
   .exchange {
     grid-template-columns: minmax(0, 3fr) minmax(0, 5fr);
+    grid-template-rows: auto 1fr;
     align-items: start;
     padding-left: var(--frame);
   }
