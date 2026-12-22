@@ -528,19 +528,25 @@
       font-weight: 600;
     }
 
-    /* The other rows step back while one is pointed at. */
     .index-row p {
       transition: color 240ms ease;
     }
 
-    .index:has(li:hover) li:not(:hover) .index-row p,
-    .index:not(:has(li:hover)):has(li:focus-within) li:not(:focus-within) .index-row p {
+    /* The other rows step back while one is pointed at or has the focus. */
+    .index:has(li:hover, a:focus-visible) .index-row p {
       color: var(--ink-soft);
     }
 
-    .index:not(:has(li:hover, li:focus-within)) .index-group:first-child li:first-child,
-    .index:not(:has(li:hover)) li:focus-within,
-    .index li:hover {
+    /* The row that is shown: the one the pointer is on; else the one the keyboard is at; else the one
+       whose picture the pointer is on; else the first. */
+    .index li:has(.index-row:hover),
+    .index:not(:has(.index-row:hover)) li:has(a:focus-visible),
+    .index:not(:has(.index-row:hover, a:focus-visible)) li:hover,
+    .index:not(:has(li:hover, a:focus-visible)) .index-group:first-child li:first-child {
+      .index-row p {
+        color: var(--ink);
+      }
+
       .index-row {
         background: var(--paper-2);
       }

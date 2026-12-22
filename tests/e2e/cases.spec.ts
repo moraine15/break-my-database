@@ -301,6 +301,28 @@ test.describe('the preview on /cases', () => {
     await expect.poll(() => seen(page)).toEqual(['Trust the clock']);
   });
 
+  test('follows a focus that moves by keyboard while the pointer rests in the frame', async ({
+    page,
+  }) => {
+    await page.goto('/cases');
+    const frame = page.locator('.preview-frame:visible');
+    const box = await frame.boundingBox();
+    if (box === null) throw new Error('nothing is shown');
+    await page.mouse.move(box.x + box.width / 2, box.y + 60);
+    await expect.poll(() => seen(page)).toEqual(['Vote for anyone']);
+
+    await tabToLink(page, 'Count old terms');
+    await expect.poll(() => seen(page)).toEqual(['Count old terms']);
+    await page.keyboard.press('Tab');
+    await expect.poll(() => seen(page)).toEqual(['Forget the vote']);
+    await page.waitForTimeout(400);
+    expect(await seen(page)).toEqual(['Forget the vote']);
+
+    // A row that is itself pointed at says more than the focus.
+    await page.getByRole('link', { name: 'Vote for anyone', exact: true }).hover();
+    await expect.poll(() => seen(page)).toEqual(['Vote for anyone']);
+  });
+
   test('crossfades in 240 ms, and at once where less motion is asked for', async ({ page }) => {
     const fade = (): Promise<string> =>
       page
