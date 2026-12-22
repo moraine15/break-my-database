@@ -16,7 +16,7 @@ describe('the stretch of time the live picture shows', () => {
     ['full', 10],
   ])('following the run at %s, it is %f s wide and ends at the newest moment', (speed, width) => {
     const now = micros(42 * SECOND);
-    expect(windowFor({ now, speed }, { kind: 'following' })).toEqual({
+    expect(windowFor({ now, speed })).toEqual({
       from: now - width * SECOND,
       to: now,
     });
@@ -31,28 +31,13 @@ describe('the stretch of time the live picture shows', () => {
   ])(
     'following a run younger than its width at %s, it starts at 0 and the run grows into it',
     (speed, width) => {
-      expect(windowFor({ now: micros(0.2 * SECOND), speed }, { kind: 'following' })).toEqual({
+      expect(windowFor({ now: micros(0.2 * SECOND), speed })).toEqual({
         from: 0,
         to: width * SECOND,
       });
-      expect(windowFor({ now: micros(0), speed }, { kind: 'following' })).toEqual({
+      expect(windowFor({ now: micros(0), speed })).toEqual({
         from: 0,
         to: width * SECOND,
-      });
-    },
-  );
-
-  it.each<Speed>(['fiftieth', 'twentieth', 'fifth', 'real', 'full'])(
-    'fixed, at %s, it is where the visitor put it, whatever the run does',
-    (speed) => {
-      const view = { kind: 'fixed', from: micros(3 * SECOND), to: micros(4.5 * SECOND) } as const;
-      expect(windowFor({ now: micros(0), speed }, view)).toEqual({
-        from: 3 * SECOND,
-        to: 4.5 * SECOND,
-      });
-      expect(windowFor({ now: micros(90 * SECOND), speed }, view)).toEqual({
-        from: 3 * SECOND,
-        to: 4.5 * SECOND,
       });
     },
   );

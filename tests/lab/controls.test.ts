@@ -27,7 +27,7 @@ import { KNOWN_RUNS } from '../../src/engine/search/known.ts';
 
 const SECOND = 1_000_000;
 
-describe('the time a slider value means, and back', () => {
+describe('the time a slider value means', () => {
   const moments = () => {
     const held = createMoments();
     held.remember({ events: 0, now: micros(0), traced: 0 });
@@ -49,21 +49,6 @@ describe('the time a slider value means, and back', () => {
     expect(createMoments().at(7)).toEqual({ events: 0, now: 0, traced: 0 });
   });
 
-  it('goes back from a time to the last moment heard of at or before it', () => {
-    const held = moments();
-    expect(held.eventsAt(micros(0.5 * SECOND))).toBe(25);
-    expect(held.eventsAt(micros(0.9 * SECOND))).toBe(25);
-    expect(held.eventsAt(micros(5 * SECOND))).toBe(40);
-    expect(held.eventsAt(micros(0))).toBe(0);
-  });
-
-  it('a value and its time go back to the same value', () => {
-    const held = moments();
-    for (const events of [0, 10, 25, 40]) {
-      expect(held.eventsAt(held.at(events).now)).toBe(events);
-    }
-  });
-
   it('reaches as far as the furthest moment heard of, in any order', () => {
     const held = createMoments();
     held.remember({ events: 30, now: micros(SECOND), traced: 50 });
@@ -76,8 +61,10 @@ describe('the time a slider value means, and back', () => {
     const held = createMoments();
     held.remember({ events: 12, now: micros(0.3 * SECOND), traced: 20 });
     held.remember({ events: 12, now: micros(0.3 * SECOND), traced: 21 });
-    expect(held.size()).toBe(1);
     expect(held.at(12).traced).toBe(21);
+    // Forgetting what is after nothing leaves nothing: there was one entry, not two.
+    held.forgetAfter(11);
+    expect(held.furthest()).toBe(0);
   });
 
   it('forgets the moments after a change of the past', () => {
@@ -203,6 +190,22 @@ describe('the keys of the page', () => {
     expect(pressFor({ key: 'ArrowLeft', altKey: true }, on('BODY'))).toBeNull();
     expect(pressFor({ key: ' ', ctrlKey: true }, on('BODY'))).toBeNull();
     expect(pressFor({ key: 'ArrowRight', metaKey: true }, on('BODY'))).toBeNull();
+    expect(pressFor({ key: ' ', shiftKey: true }, on('BODY'))).toBeNull();
+    expect(pressFor({ key: ' ', shiftKey: true, repeat: true }, on('BODY'))).toBeNull();
+  });
+
+  it('plays with the space bar on the time slider, which has no use for it', () => {
+    expect(pressFor({ key: ' ' }, on('INPUT', 'range'))).toBe('play');
+    expect(pressFor({ key: ' ' }, on('INPUT', 'checkbox'))).toBeNull();
+    expect(pressFor({ key: ' ' }, on('INPUT', 'number'))).toBeNull();
+  });
+
+  it('acts once for a key held down: the presses that repeat are the page’s, and do nothing', () => {
+    for (const key of [' ', 'ArrowRight', 'ArrowLeft']) {
+      expect(pressFor({ key, repeat: true }, on('BODY'))).toBe('held');
+    }
+    expect(pressFor({ key: ' ', repeat: true }, on('BUTTON'))).toBeNull();
+    expect(pressFor({ key: 'a', repeat: true }, on('BODY'))).toBeNull();
   });
 });
 
@@ -325,7 +328,10 @@ describe('what each fault form sends', () => {
       ok: false,
       reason: 'no such server',
     });
-    expect(faultFromForm('partition', { side: ['0', '1', '2', '3', '4', '0'] }).ok).toBe(false);
+    expect(faultFromForm('partition', { side: ['0', '1', '2', '3', '4', '0'] })).toEqual({
+      ok: false,
+      reason: 'a split names each server once',
+    });
     // The engine answers these in its own words.
     expect(faultFromForm('cut-link', { a: '2', b: '2' })).toEqual({
       ok: true,
@@ -388,6 +394,16 @@ describe('a run’s address', () => {
     expect(runAddress('https://example.test/lab#r=old', 'AQEA')).toBe(
       'https://example.test/lab#r=AQEA',
     );
+  });
+
+  it('leaves out the page’s query, which may say where the visitor came from', () => {
+    for (const page of [
+      'https://example.test/lab?utm_source=mail&id=7',
+      'https://example.test/lab?id=7#r=old?x',
+      'https://example.test/lab#r=old?x',
+    ]) {
+      expect(runAddress(page, 'AQEA')).toBe('https://example.test/lab#r=AQEA');
+    }
   });
 
   it('holds a run only after "#r="', () => {

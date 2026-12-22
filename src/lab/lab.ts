@@ -8,8 +8,9 @@ import type { ClusterView, PlantedBug, RunDescription, Verdict } from '../engine
 import { geometry } from '../picture/geometry.ts';
 import type { Drawing, Form } from '../picture/geometry.ts';
 import { createPictureModel } from '../picture/model.ts';
+import { capital, hundredths, sentence } from '../picture/words.ts';
 import { drawOn, readLook, windowFor } from './canvas.ts';
-import type { Look, View } from './canvas.ts';
+import type { Look } from './canvas.ts';
 import { placeBatch, startLab } from './client.ts';
 import {
   afterRestart,
@@ -31,18 +32,18 @@ import {
 import type { Control, FaultFields, Moment, Where } from './controls.ts';
 import type { Fault } from '../engine/kernel/faults.ts';
 import { findHuntPanel, huntMessage } from './hunt.ts';
-import type { FromWorker, Speed } from './protocol.ts';
-import type { TimedRow } from './tables.ts';
+import type { FromWorker, Speed, ToWorker } from './protocol.ts';
+import type { PlacedFault } from './tables.ts';
 import {
   dueRows,
   eventRows,
-  faultRows,
+  faultsAmong,
   fillCluster,
   fillEvents,
   fillFaults,
   fillVerdict,
   fillWaiting,
-  hundredths,
+  rowsUpTo,
   verdictRows,
   verdictSaid,
 } from './tables.ts';
@@ -62,6 +63,10 @@ import workerUrl from './worker.ts?worker&url';
 // newest while it follows the run, or the one the time slider points at; the worker is asked to go
 // there once the slider has rested.
 //
+// The run rests while the tab is hidden and goes on when it is seen again, unless the visitor paused
+// it; a hunt goes on. A control that has to wait (a link replays, the worker was started again) gets
+// the keyboard's focus back once it works again.
+//
 // While a hunt is under way (hunt.ts) every other control that acts on the run waits: the run is
 // where it was, and either stays so or gives way to the run the hunt found.
 
@@ -75,6 +80,9 @@ const REFRESHED = 'Part of the trace was lost on its way to the page, so a fresh
 /** A second restart with a run in the address: that run may be what stops the worker. */
 const INSTEAD =
   'The simulation stopped answering again, so a fresh run was started in place of the link’s.';
+/** No worker would start, and the address holds a run: the still page is not that run. */
+const NOT_SHOWN =
+  'The run in this link cannot be shown here: the Lab’s worker did not start. This is a recorded run, held still.';
 const ANOTHER_VERSION =
   'This link was made by another version of the engine. The replay below is what this version computes.';
 const COPIED = 'Link copied';
@@ -86,6 +94,14 @@ const NOT_COPIED = 'The clipboard is not open to this page: the link is in the f
  * the run's own again soon.
  */
 const NOTICE_FOR = 6_000;
+/** The page's controls, as a selector: what the keyboard's focus is given back to. */
+const CONTROLS = '.lab button, .lab input, .lab select';
+/** Messages that leave a run that plays playing. */
+const KEEPS_GOING: ReadonlySet<ToWorker['kind']> = new Set<ToWorker['kind']>([
+  'inject',
+  'cut-off-the-leader',
+  'cancel',
+]);
 const SVG = 'http://www.w3.org/2000/svg';
 /** The least time between two drawings of the strip, in milliseconds. */
 const STRIP_EVERY = 250;
@@ -122,9 +138,6 @@ function line(run: string, state: State, cluster: ClusterView, reduced: boolean)
     ? `${said} It does not play by itself while your device asks for reduced motion.`
     : said;
 }
-
-/** Words with their first letter in capitals: "forget the vote" is "Forget the vote". */
-const capital = (words: string): string => `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 
 /** An element of an SVG, with its attributes. */
 function svgElement(tag: string, attributes: Record<string, string | number>): SVGElement {
@@ -182,6 +195,7 @@ function drawStrip(svg: SVGSVGElement, drawing: Drawing, title: string): void {
   svg.replaceChildren(...parts);
 }
 
+const title = document.querySelector<HTMLElement>('.lab-title');
 const status = document.getElementById('lab-status');
 const figure = document.querySelector('.lab-trace');
 const caption = document.getElementById('trace-window');
@@ -215,6 +229,7 @@ const chaosButton = document.getElementById('lab-chaos') as HTMLButtonElement | 
 const bugChoice = document.getElementById('lab-bug-choice');
 const bugSelect = document.getElementById('lab-bug-select') as HTMLSelectElement | null;
 const bugMistake = document.getElementById('lab-bug-mistake');
+const bugNumbers = document.getElementById('lab-bug-numbers');
 const bugKnown = document.getElementById('lab-bug-known');
 const toFailure = document.getElementById('lab-to-failure') as HTMLButtonElement | null;
 const realBug = document.getElementById('lab-real-bug');
@@ -223,6 +238,7 @@ const injectPanel = document.getElementById('inject')?.closest('section') ?? nul
 const hunt = findHuntPanel();
 const faultForms = [...document.querySelectorAll<HTMLFormElement>('#lab-inject form[data-fault]')];
 if (
+  title !== null &&
   status !== null &&
   figure !== null &&
   caption !== null &&
@@ -256,6 +272,7 @@ if (
   bugChoice !== null &&
   bugSelect !== null &&
   bugMistake !== null &&
+  bugNumbers !== null &&
   bugKnown !== null &&
   toFailure !== null &&
   realBug !== null &&
@@ -284,9 +301,11 @@ if (
   let verdict: Verdict | null = null;
   let cluster: ClusterView | null = null;
   let plantedBug: PlantedBug | null = null;
-  // The description of the run as it started, and how it was opened.
+  // The description of the run as it started, and how it was opened: null between two runs, and
+  // 'changed' once a run known to fail, or one a hunt found, holds a fault the visitor put in. It is
+  // another run from then on, whatever moment the visitor goes back to.
   let started: RunDescription | null = null;
-  let opened: Extract<FromWorker, { kind: 'started' }>['opened'] = 'fresh';
+  let opened: Extract<FromWorker, { kind: 'started' }>['opened'] | 'changed' | null = null;
   // The run reopened after a lost stretch of trace was a known run, or one a hunt found: it still is.
   let keepAs: 'known' | 'hunt' | null = null;
   // The run aimed at a bug was asked for from the hunt's answer: the focus goes on to the way to its
@@ -294,19 +313,14 @@ if (
   let onToFailure = false;
   // Every trace entry of this timeline the page has been sent, by index.
   let trace: TraceEvent[] = [];
-  // The faults up to the moment shown, and what they were worked out for.
-  let faultsFor: { trace: number; traced: number; rows: TimedRow[] } = {
-    trace: -1,
-    traced: -1,
-    rows: [],
-  };
+  // The faults among them, kept as they come.
+  let faults: PlacedFault[] = [];
   // How many times in a row part of the trace was lost; reset when a reopened run has replayed.
   let gaps = 0;
   let freshAfterGap = false;
   // The last verdict said in the live region, or null for none broken.
   let announced: string | null = null;
   let model = createPictureModel(SERVERS);
-  const view: View = { kind: 'following' };
   // The moments of this timeline the page has heard of, for the slider.
   let moments = createMoments();
   // The moment the slider points at while the visitor holds it there, in events; null while the
@@ -327,6 +341,15 @@ if (
   let carried = '';
   // Where the engine's answer to the last fault sent from a form is said: beside that form.
   let askedFrom: HTMLElement | null = null;
+
+  // The run was asked to play and nothing has asked it to stop since. While the tab is hidden it
+  // rests, and this is the speed it goes on at.
+  let goes = false;
+  let resting: Speed | null = null;
+  // The last thing asked for was a fault: what became of it is said in the note or beside its form.
+  let faultAsked = false;
+  // A control that had the keyboard's focus when it had to wait: it gets it back when it works.
+  let heldFocus: HTMLElement | null = null;
 
   // The live pictures, made when the run first speaks.
   let live: { canvas: HTMLCanvasElement; strip: SVGSVGElement; look: Look } | null = null;
@@ -362,38 +385,84 @@ if (
           finished: state.ending !== null,
         };
 
+  /** Sends the worker a message of the page's own or the visitor's, and notes whether the run goes on. */
+  const send = (message: ToWorker): void => {
+    if (message.kind === 'play') goes = true;
+    else if (!KEEPS_GOING.has(message.kind)) goes = false;
+    resting = null;
+    faultAsked = message.kind === 'inject' || message.kind === 'cut-off-the-leader';
+    lab.send(message);
+  };
+
+  /** Rests a run that plays while nobody sees it. */
+  const rest = (): void => {
+    if (!document.hidden || !goes || resting !== null || state?.playing !== true) return;
+    resting = state.speed;
+    lab.send({ kind: 'pause' });
+  };
+
+  /** Not to be used now: turned off, by itself or with its form, or not shown. */
+  const isHidden = (control: Element): boolean => control.closest('[hidden]') !== null;
+  const isOff = (control: Element): boolean => control.matches(':disabled') || isHidden(control);
+
+  /** The focus goes to the name of the panel this control is in, or of the page. */
+  const focusHeading = (control: Element): void => {
+    const name = control.closest('.panel')?.querySelector('h2') ?? title;
+    const heading = isHidden(name) ? title : name;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  };
+
+  /** The focus of a transport button that has nothing left to do goes to Play, or at the run's end to Back. */
+  const handOn = (): void => {
+    if (!play.disabled) play.focus();
+    else if (!back.disabled) back.focus();
+    else focusHeading(play);
+  };
+
+  /** This control has to wait, and has the focus: it is given back once the control works again. */
+  const hold = (control: HTMLElement): void => {
+    // The field with the link goes with its run; the button that showed it stays.
+    heldFocus = control === linkField ? copy : control;
+    control.blur();
+  };
+
+  /** Every control is about to wait: whichever has the focus is remembered. */
+  const holdFocus = (): void => {
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && focused.matches(CONTROLS)) hold(focused);
+  };
+
+  /** Gives the focus back, unless the visitor has taken it elsewhere since. */
+  const giveBack = (): void => {
+    const control = heldFocus;
+    heldFocus = null;
+    const focused = document.activeElement;
+    if (control === null || (focused !== null && focused !== document.body)) return;
+    if (!isOff(control)) control.focus({ preventScroll: true });
+    else if (isHidden(control)) focusHeading(control);
+    else handOn();
+  };
+
   /** The buttons, the slider and its label, as the run and the page stand. */
   const showControls = (): void => {
     const here = where();
     const at = moment();
+    const focused = document.activeElement;
     const playing = state?.playing ?? false;
     // Its name says what it will do, so it carries no pressed state; it looks pressed in.
     play.textContent = playing ? 'Pause' : 'Play';
     play.classList.toggle('is-playing', playing);
     const working = ready && !replaying && !hunt.working();
     const on = here === null || !working ? null : enabled(here);
-    const off = new Map<HTMLElement, boolean>([
-      [back, on?.back !== true],
-      [play, on?.play !== true],
-      [step, on?.step !== true],
-      [cut, !working],
-      [slider, !working],
-      [speed, !working],
-      [copy, !ready || replaying],
-    ]);
-    // A control turned off under the keyboard's focus would drop it: it goes to Play first.
-    const focused = document.activeElement;
-    if (focused instanceof HTMLElement && off.get(focused) === true && off.get(play) === false) {
-      play.focus();
-    }
-    back.disabled = off.get(back) === true;
-    play.disabled = off.get(play) === true;
-    step.disabled = off.get(step) === true;
+    back.disabled = on?.back !== true;
+    play.disabled = on?.play !== true;
+    step.disabled = on?.step !== true;
     cut.disabled = !working;
     slider.disabled = !working;
     speed.disabled = !working;
     // The run does not move while a hunt is under way: its link can still be copied.
-    copy.disabled = off.get(copy) === true;
+    copy.disabled = !ready || replaying;
     // Starting another run or a hunt works at any time but while a link replays or a hunt is under
     // way: these are not turned off between runs, so that the keyboard's focus stays where the
     // visitor left it.
@@ -407,6 +476,12 @@ if (
       const fields = form.querySelector('fieldset');
       if (fields !== null) fields.disabled = !working;
     }
+    // A control turned off under the keyboard's focus would drop it.
+    if (focused instanceof HTMLElement && isOff(focused)) {
+      if (working) handOn();
+      else hold(focused);
+    }
+    if (working) giveBack();
     // The speed shown follows the run's, but never under the visitor's hand.
     if (
       state?.playing === true &&
@@ -426,12 +501,19 @@ if (
     }
   };
 
-  const say = (words: string): void => {
+  /**
+   * Says in the note what the visitor's action led to: it is announced, and `silently` only what is
+   * announced elsewhere at that moment. The note is not on the page until the run is; what is said
+   * before then is announced in the region that is.
+   */
+  const say = (words: string, silently = false): void => {
+    note.setAttribute('aria-live', silently ? 'off' : 'polite');
     note.textContent = words;
+    if (words !== '' && !silently && transport.hidden) announce.textContent = words;
   };
 
   const seekLater = createSeekLater((events) => {
-    lab.send({ kind: 'seek', events });
+    send({ kind: 'seek', events });
   });
 
   /** Sends what a control asks for, at the moment the page shows. */
@@ -445,7 +527,7 @@ if (
     for (const message of messages) {
       // The slider shows at once where the worker is sent; the worker's answer then confirms it.
       if (message.kind === 'seek') shown = message.events;
-      lab.send(message);
+      send(message);
     }
     changed = true;
     stripChanged = true;
@@ -456,7 +538,8 @@ if (
   /**
    * Shows Run to the failure in the panel that loaded a run known to fail, until it has failed:
    * the planted bug's, or the hunt's when a hunt found it. Neither shows while no run is there.
-   * Hidden under the keyboard's focus, it hands it to Play.
+   * Hidden under the keyboard's focus, it hands it to Play once the run has failed; between runs the
+   * focus is held.
    */
   const showToFailure = (run = true): void => {
     const { failed } = verdictSaid(verdict);
@@ -464,7 +547,10 @@ if (
       [toFailure, run && opened === 'known' && !failed],
       [hunt.toFailure, run && opened === 'hunt' && !failed && !hunt.working()],
     ] as const) {
-      if (!shown && document.activeElement === button) play.focus();
+      if (!shown && document.activeElement === button) {
+        if (run) handOn();
+        else hold(button);
+      }
       button.hidden = !shown;
     }
   };
@@ -491,12 +577,15 @@ if (
     showToFailure();
   };
 
-  /** Says the verdict in the live region when it changes, and only then. */
+  /**
+   * Says the verdict in the live region when it changes, and only then. That no rule is broken any
+   * more goes unsaid when a fault was asked for, whose own answer is announced: one press speaks once.
+   */
   const announceVerdict = (): void => {
     if (verdict === null) return;
     const { said } = verdictSaid(verdict);
     if (said === announced) return;
-    announce.textContent = said ?? 'No rule is broken at this moment.';
+    announce.textContent = said ?? (faultAsked ? '' : 'No rule is broken at this moment.');
     announced = said;
   };
 
@@ -514,11 +603,7 @@ if (
     const decoded =
       state !== null && !state.playing && shown === null ? decodeRunLink(state.link) : null;
     const due = decoded?.ok === true ? dueRows(decoded.link.description.interventions, at.now) : [];
-    // The faults are worked out again only when the trace or the moment shown has changed.
-    if (faultsFor.trace !== trace.length || faultsFor.traced !== at.traced) {
-      faultsFor = { trace: trace.length, traced: at.traced, rows: faultRows(trace, at.traced) };
-    }
-    fillFaults(faultsList, [...faultsFor.rows, ...due]);
+    fillFaults(faultsList, [...rowsUpTo(faults, at.traced), ...due]);
   };
 
   const showCluster = (): void => {
@@ -548,6 +633,7 @@ if (
         : `This run has the planted bug “${capital(plantedBug.replaceAll('-', ' '))}” switched on.`;
     bugMistake.textContent = plantedBug === null ? '' : PLANTED_BUG_MISTAKES[plantedBug];
     bugMistake.hidden = plantedBug === null;
+    bugNumbers.hidden = plantedBug === null;
     bugKnown.hidden = opened !== 'known';
     showToFailure();
     bugChoice.hidden = false;
@@ -601,7 +687,7 @@ if (
     // At rest the picture is for reading: no wider than at 1/20 speed, so that a run paused after
     // playing as fast as it goes (at its failure, say) shows the stretch just before it, close up.
     const looking = state.playing || state.speed === 'fiftieth' ? state.speed : 'twentieth';
-    const { from, to } = windowFor({ now: at.now, speed: looking }, view);
+    const { from, to } = windowFor({ now: at.now, speed: looking });
     // A window that starts after the newest event shows nothing the page knows: the last
     // drawing stays.
     if (model.events() > 0 && model.indexAt(from) >= model.events()) return;
@@ -647,7 +733,7 @@ if (
       stripAt = now;
       const furthest = moments.at(moments.furthest()).now;
       const end = Math.max(furthest, state.now, to, SECOND) as Micros;
-      const drawing = geometry(model.window(0 as Micros, end, false), {
+      const drawing = geometry(model.window(0 as Micros, end, false, 'lanes'), {
         form: 'strip',
         length: form() === 'wide' ? 780 : 300,
         marked: { from, to },
@@ -705,6 +791,8 @@ if (
 
   /** Back to the still page: no worker would start. */
   const goStill = (): void => {
+    const focused = heldFocus ?? document.activeElement;
+    heldFocus = null;
     if (frame !== null) cancelAnimationFrame(frame);
     if (stripLater !== null) clearTimeout(stripLater);
     seekLater.drop();
@@ -732,11 +820,13 @@ if (
     hunt.panel.hidden = true;
     bugChoice.hidden = true;
     bugMistake.hidden = true;
+    bugNumbers.hidden = true;
     bugKnown.hidden = true;
     toFailure.hidden = true;
     realBug.hidden = true;
     cut.hidden = true;
     say('');
+    if (focused?.matches(CONTROLS) === true) focusHeading(focused);
   };
 
   /** Forgets the run the page holds: a new one begins, and fills the cleared pictures again. */
@@ -747,7 +837,9 @@ if (
     verdict = null;
     cluster = null;
     trace = [];
-    faultsFor = { trace: -1, traced: -1, rows: [] };
+    faults = [];
+    opened = null;
+    resting = null;
     replaying = false;
     announced = null;
     announce.textContent = '';
@@ -770,6 +862,7 @@ if (
       for (const waiting of [clusterBody, eventsBody, faultsList]) fillWaiting(waiting);
       bugSaid.textContent = 'Waiting for the run';
       bugMistake.hidden = true;
+      bugNumbers.hidden = true;
       bugKnown.hidden = true;
       showToFailure(false);
       realBug.hidden = true;
@@ -790,14 +883,29 @@ if (
     showControls();
   };
 
+  /**
+   * A run known to fail, or one a hunt found, that holds a fault more than it began with is the
+   * visitor's own: nothing is known of how it ends, and nothing on the page says so any longer.
+   */
+  const noteChange = (link: string): void => {
+    if ((opened !== 'known' && opened !== 'hunt') || started === null) return;
+    const decoded = decodeRunLink(link);
+    if (!decoded.ok) return;
+    if (decoded.link.description.interventions.length <= started.interventions.length) return;
+    opened = 'changed';
+    onToFailure = false;
+    hunt.runChanged();
+    showBug();
+  };
+
   /** What the page asks for at its start, and again after a restart: the run in the address, or a fresh one. */
   const begin = (): void => {
     const link = linkIn(location.hash);
     if (link === null) {
-      lab.send({ kind: 'start', description: fresh() });
-      if (!reduced.matches) lab.send({ kind: 'play', speed: 'twentieth' });
+      send({ kind: 'start', description: fresh() });
+      if (!reduced.matches) send({ kind: 'play', speed: 'twentieth' });
     } else {
-      lab.send({ kind: 'open', link });
+      send({ kind: 'open', link });
     }
   };
 
@@ -829,7 +937,7 @@ if (
     if (link === null) {
       begin();
     } else {
-      lab.send({ kind: 'open', link });
+      send({ kind: 'open', link });
     }
   };
 
@@ -846,21 +954,15 @@ if (
           hunt.reset();
           forget();
           speed.value = 'twentieth';
-          lab.send({ kind: 'start', description: fresh() });
-          if (!reduced.matches) lab.send({ kind: 'play', speed: 'twentieth' });
+          send({ kind: 'start', description: fresh() });
+          if (!reduced.matches) send({ kind: 'play', speed: 'twentieth' });
           reopening = true;
           break;
         }
-        run = seedText(message.description.seed);
-        plantedBug = message.description.plantedBug;
-        started = message.description;
-        opened = keepAs !== null && message.opened === 'link' ? keepAs : message.opened;
-        keepAs = null;
-        if (opened !== 'known') onToFailure = false;
         // What the panel says of a hunt goes with its run. A hunt under way is not about this run:
         // it found it and ends next, or was asked for just after it. Whatever ends a hunt from the
         // page's side (a link in the address, a restart) has put the panel back already.
-        if (opened !== 'hunt' && !hunt.working()) hunt.reset();
+        if ((keepAs ?? message.opened) !== 'hunt' && !hunt.working()) hunt.reset();
         // A run starts at the default speed, whatever the last one ran at.
         if (message.opened === 'hunt') speed.value = 'twentieth';
         // Another run than the address's: the address no longer names it, so that a reload, a
@@ -869,6 +971,12 @@ if (
           history.replaceState(null, '', `${location.pathname}${location.search}`);
         }
         forget();
+        run = seedText(message.description.seed);
+        plantedBug = message.description.plantedBug;
+        started = message.description;
+        opened = keepAs !== null && message.opened === 'link' ? keepAs : message.opened;
+        keepAs = null;
+        if (opened !== 'known') onToFailure = false;
         replaying = message.opened === 'link';
         showBug();
         say(carried);
@@ -882,6 +990,7 @@ if (
         const place = placeBatch(model.events(), message.first, message.events.length);
         if (place.kind === 'new') {
           const added = message.events.slice(place.skip);
+          faults.push(...faultsAmong(added, trace.length));
           model.add(added);
           trace.push(...added);
           changed = true;
@@ -894,6 +1003,7 @@ if (
       case 'kept':
         model.keep(message.events);
         trace.length = Math.min(trace.length, message.events);
+        faults = faults.filter((fault) => fault.place < message.events);
         changedThePast = true;
         changed = true;
         stripChanged = true;
@@ -911,7 +1021,8 @@ if (
           gaps = 0;
         }
         if (message.pausedBy === 'failure' && state?.pausedBy !== 'failure') {
-          say('Paused: the run has just failed.');
+          // The verdict, which comes with it, is what is announced.
+          say('Paused: the run has just failed.', true);
         }
         state = message;
         // The worker is where the slider was let go: the page follows the run again.
@@ -920,15 +1031,14 @@ if (
         changed = true;
         stripChanged = true;
         goLive();
-        showControls();
+        noteChange(message.link);
+        rest();
         if (onToFailure && opened === 'known') {
           onToFailure = false;
-          // Unless the visitor has gone elsewhere since.
-          const focused = document.activeElement;
-          if (focused === null || focused === document.body || focused === hunt.aimed) {
-            toFailure.focus();
-          }
+          // From the button that asked for this run to the way to its failure.
+          if (heldFocus === null || heldFocus === hunt.aimed) heldFocus = toFailure;
         }
+        showControls();
         break;
       }
       case 'cluster':
@@ -956,9 +1066,9 @@ if (
       case 'refused':
         if (message.what === 'seek') shown = null;
         if (message.what === 'fault' && askedFrom !== null) {
-          askedFrom.textContent = `${capital(message.reason)}.`;
+          askedFrom.textContent = `${sentence(message.reason)}.`;
         } else {
-          say(`${capital(message.reason)}.`);
+          say(`${sentence(message.reason)}.`);
         }
         askedFrom = null;
         showControls();
@@ -993,7 +1103,7 @@ if (
     noticeEnds = null;
     run = '';
     // The link's replay will hold the panel's buttons.
-    if (opens === 'link') hunt.holdFocus();
+    if (opens === 'link') holdFocus();
     hunt.reset();
     forget();
     say('');
@@ -1011,8 +1121,8 @@ if (
     say('');
     // A run starts at the default speed, whatever the last one ran at, and the select says so.
     speed.value = 'twentieth';
-    lab.send({ kind: 'start', description });
-    if (!reduced.matches) lab.send({ kind: 'play', speed: 'twentieth' });
+    send({ kind: 'start', description });
+    if (!reduced.matches) send({ kind: 'play', speed: 'twentieth' });
   };
 
   newButton.addEventListener('click', () => {
@@ -1040,7 +1150,7 @@ if (
     carried = '';
     say('');
     speed.value = 'twentieth';
-    lab.send({ kind: 'known', plantedBug: bug });
+    send({ kind: 'known', plantedBug: bug });
   };
 
   bugSelect.addEventListener('change', () => {
@@ -1068,7 +1178,7 @@ if (
   hunt.start.addEventListener('click', () => {
     if (replaying || hunt.working()) return;
     // The slider has not rested: the run goes where it points before the hunt holds it there.
-    if (seekLater.pending() && shown !== null) lab.send({ kind: 'seek', events: shown });
+    if (seekLater.pending() && shown !== null) send({ kind: 'seek', events: shown });
     seekLater.drop();
     say('');
     announce.textContent = '';
@@ -1076,11 +1186,11 @@ if (
     const bug = PLANTED_BUGS.find((name) => name === bugSelect.value) ?? null;
     const message = huntMessage(bug, randomLow());
     hunt.begin({ from: message.from, bug });
-    lab.send(message);
+    send(message);
     showControls();
   });
   hunt.cancel.addEventListener('click', () => {
-    lab.send({ kind: 'cancel' });
+    send({ kind: 'cancel' });
   });
 
   copy.addEventListener('click', () => {
@@ -1109,7 +1219,11 @@ if (
     }
   });
   // No worker would start: the page is the still page again, with its own pictures and sentence.
-  lab.onGaveUp(goStill);
+  lab.onGaveUp(() => {
+    goStill();
+    // The address names a run: this is not it, and the page says so.
+    if (linkIn(location.hash) !== null) status.textContent = NOT_SHOWN;
+  });
 
   play.addEventListener('click', () => {
     act('play');
@@ -1157,7 +1271,7 @@ if (
       const message = injectMessage(asked.fault, here);
       // The slider shows at once the moment the fault is asked for.
       if (message.kind === 'inject' && message.atEvents !== null) shown = message.atEvents;
-      lab.send(message);
+      send(message);
       changed = true;
       stripChanged = true;
       showControls();
@@ -1171,7 +1285,7 @@ if (
     if (!ready || state === null || hunt.working()) return;
     // The visitor takes the slider: a playing run stops where it is, and the picture goes at once
     // where the slider points; the worker follows once the slider rests.
-    if (state.playing) lab.send({ kind: 'pause' });
+    if (state.playing) send({ kind: 'pause' });
     shown = Number(slider.value);
     say('');
     seekLater.moved(shown);
@@ -1190,7 +1304,7 @@ if (
     });
     if (action === null) return;
     event.preventDefault();
-    act(action);
+    if (action !== 'held') act(action);
   });
 
   // A link put into the address of the open page (pasted, or followed from the same page) opens
@@ -1201,17 +1315,40 @@ if (
     seekLater.drop();
     restarts = 0;
     carried = '';
-    hunt.holdFocus();
+    holdFocus();
     hunt.reset();
     forget();
     say('');
-    lab.send({ kind: 'open', link });
+    send({ kind: 'open', link });
     // The page has forgotten the old run already: whatever is still on its way from it (a batch, a
     // state) is ignored until the link's run starts, as for a damaged link.
     reopening = true;
     keepAs = null;
   });
-  document.addEventListener('visibilitychange', ask);
+  document.addEventListener('visibilitychange', () => {
+    rest();
+    if (!document.hidden && resting !== null) {
+      const speed = resting;
+      resting = null;
+      if (state?.pausedBy !== 'failure') lab.send({ kind: 'play', speed });
+    }
+    ask();
+  });
+  // Asked for while the run plays, or rests in a hidden tab: it pauses, as if the visitor had.
+  reduced.addEventListener('change', () => {
+    if (reduced.matches && goes) send({ kind: 'pause' });
+    writeLine();
+  });
+  // Forced colours switched on or off, or their theme changed: the canvas takes the new look.
+  for (const query of ['(forced-colors: active)', '(prefers-color-scheme: dark)']) {
+    matchMedia(query).addEventListener('change', () => {
+      if (live === null) return;
+      figure.querySelector('.lab-sample')?.remove();
+      live = { ...live, look: readLook(figure) };
+      changed = true;
+      ask();
+    });
+  }
   wide.addEventListener('change', shape);
   addEventListener('resize', () => {
     changed = true;

@@ -1,12 +1,13 @@
 ---
 import { finding, picture } from '../picture/model.ts';
+import { called, capital, curly, hundredths } from '../picture/words.ts';
 import { recordedRun } from '../build/recorded-run.ts';
 import LabPanel from '../components/lab/LabPanel.astro';
 import TraceKey from '../components/lab/TraceKey.astro';
 import TracePicture from '../components/TracePicture.astro';
 import { explain } from '../engine/check/explain.ts';
 import type { InvariantName } from '../engine/check/invariants.ts';
-import { micros } from '../engine/kernel/units.ts';
+import { micros, nodeId } from '../engine/kernel/units.ts';
 import { eventText, invariantWords, seconds, seedText } from '../engine/record/print.ts';
 import { SERVERS } from '../engine/run.ts';
 import { PLANTED_BUGS } from '../engine/raft/bugs.ts';
@@ -35,13 +36,10 @@ const whole = picture(run.trace, SERVERS, { from: micros(0), to: stoppedAt, hear
 const from = micros(Math.floor((run.cutAt - 2 * TENTH) / TENTH) * TENTH);
 const to = micros(from + 10 * TENTH);
 const detail = picture(run.trace, SERVERS, { from, to, heartbeats: false });
-const hundredths = (time: number) => (time / (10 * TENTH)).toFixed(2);
 const wholeTitle = `The whole of run ${seed}, from 0 s to ${hundredths(stoppedAt)} s`;
 const title = `The trace of run ${seed}, from ${hundredths(from)} s to ${hundredths(to)} s`;
 
-const name = (node: number) => `n${String(node + 1)}`;
-const capital = (words: string) => `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
-const nodes = Array.from({ length: SERVERS }, (_, node) => node);
+const nodes = Array.from({ length: SERVERS }, (_, node) => nodeId(node));
 
 // The nine faults, each a form of its own: what it is called, its button, and what it asks for.
 type Field = 'link' | 'node' | 'side' | 'pause' | 'rate' | 'slow';
@@ -75,7 +73,7 @@ const AMOUNTS = {
 const faults = whole.marks.map((mark) => ({ at: seconds(mark.at), text: mark.text }));
 const events = run.trace
   .slice(-12)
-  .map((event) => ({ at: seconds(event.at), text: eventText(event, SERVERS) }));
+  .map((event) => ({ at: seconds(event.at), text: curly(eventText(event, SERVERS)) }));
 
 // All five rules, by name: a rule added to the checker cannot be left off the verdict.
 const RULES: Record<InvariantName, null> = {
@@ -95,7 +93,7 @@ const rules = (Object.keys(RULES) as InvariantName[]).map((rule) => {
   const words = invariantWords(rule);
   const at = broken.get(rule);
   return {
-    name: `${words.charAt(0).toUpperCase()}${words.slice(1)}`,
+    name: capital(words),
     state: at === undefined ? 'held' : `broken at ${at} s`,
     broken: at !== undefined,
   };
@@ -109,7 +107,7 @@ const answers =
     : linearizable.kind === 'violation'
       ? {
           checked: null,
-          state: explain(run.operations, linearizable.blocked, SERVERS).sentence,
+          state: curly(explain(run.operations, linearizable.blocked, SERVERS).sentence),
           broken: true,
         }
       : { checked: null, state: 'not decided within the budget', broken: false };
@@ -120,7 +118,7 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
 
 <Base
   title="The Lab · Break My Database"
-  description="One recorded run of a five-server replicated database: its trace, the cluster where it stops, the faults put into it and the checker's verdict."
+  description="A five-server replicated database running live in your browser: its trace as it happens, faults to put into it, eight planted bugs and the checker’s verdict."
   path="/lab"
   kind="app"
   layout="own"
@@ -261,7 +259,7 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
               0.00 s
             </span>
           </div>
-          <p class="lab-note" id="lab-note"></p>
+          <p class="lab-note" id="lab-note" role="status" aria-live="polite"></p>
         </div>
       </LabPanel>
 
@@ -282,7 +280,7 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
           <tbody id="lab-cluster-rows">
             {cluster.map((server) => (
               <tr class:list={{ 'is-leader': server.state === 'leader' }}>
-                <th scope="row">{name(server.node)}</th>
+                <th scope="row">{called(server.node)}</th>
                 <td>{server.state}</td>
                 <td class="num">{server.term}</td>
                 <td class="num">{server.logLength}</td>
@@ -321,7 +319,7 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
                           <select class="lab-control" name="a">
                             {nodes.map((node) => (
                               <option value={node} selected={node === 0}>
-                                {name(node)}
+                                {called(node)}
                               </option>
                             ))}
                           </select>
@@ -331,7 +329,7 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
                           <select class="lab-control" name="b">
                             {nodes.map((node) => (
                               <option value={node} selected={node === 1}>
-                                {name(node)}
+                                {called(node)}
                               </option>
                             ))}
                           </select>
@@ -342,7 +340,7 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
                         <span>Server</span>
                         <select class="lab-control" name="node">
                           {nodes.map((node) => (
-                            <option value={node}>{name(node)}</option>
+                            <option value={node}>{called(node)}</option>
                           ))}
                         </select>
                       </label>
@@ -352,7 +350,7 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
                         {nodes.map((node) => (
                           <label class="lab-tick">
                             <input type="checkbox" name="side" value={node} checked={node < 2} />
-                            <span>{name(node)}</span>
+                            <span>{called(node)}</span>
                           </label>
                         ))}
                       </fieldset>
@@ -398,7 +396,7 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
                 <span class="lab-checked">
                   <span class="num">{answers.checked}</span> checked
                 </span>
-              )}
+              )}{' '}
               {answers.state}
             </span>
           </li>
@@ -447,6 +445,9 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
           <div class="lab-bug-said">
             <p id="lab-bug-said">None is switched on in this run.</p>
             <p id="lab-bug-mistake" hidden></p>
+            <p class="lab-aside" id="lab-bug-numbers" hidden>
+              The numbers are sections of the Raft paper.
+            </p>
             <p class="lab-known" id="lab-bug-known" hidden>
               This run is known to fail with this bug.
             </p>

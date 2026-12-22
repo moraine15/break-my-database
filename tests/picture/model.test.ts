@@ -11,6 +11,7 @@ import type { Role } from '../../src/engine/raft/types.ts';
 import { traceLine } from '../../src/engine/record/print.ts';
 import type { TraceEvent } from '../../src/engine/record/trace.ts';
 import { CHAOS, createRun, ENGINE_VERSION, SERVERS } from '../../src/engine/run.ts';
+import { geometry } from '../../src/picture/geometry.ts';
 import { caption, createPictureModel, finding, picture } from '../../src/picture/model.ts';
 import type { Lane, Picture, PictureModel, Window } from '../../src/picture/model.ts';
 import { picture as reference } from './reference.ts';
@@ -660,7 +661,7 @@ describe('the marks of a picture', () => {
     const early = fault(10, { kind: 'crash', node: n(0) });
     const drawn = picture([...booted, early, isolate, heal, unapplied], SERVERS, window(100, 6e6));
     expect(drawn.marks).toEqual([
-      { at: 2_000_001, text: 'isolate n3' },
+      { at: 2_000_001, text: 'cut off n3' },
       { at: 4_000_001, text: 'heal all' },
       { at: 4_500_000, text: 'restart n2 (not applied)' },
     ]);
@@ -876,6 +877,16 @@ describe('the picture model, fed as the trace arrives', { timeout: 120_000 }, ()
       for (const model of models) {
         expect(model.events()).toBe(trace.length);
       }
+    }
+  });
+
+  it('leaves the messages and the operations out for a strip, which draws neither, and nothing else', () => {
+    const model = fed(stormy, 1_000);
+    for (const shown of windows(stormy, 20)) {
+      const whole = model.window(shown.from, shown.to, shown.heartbeats);
+      const lanes = model.window(shown.from, shown.to, shown.heartbeats, 'lanes');
+      expect(lanes).toEqual({ ...whole, lines: [], bars: [] });
+      expect(geometry(lanes, { form: 'strip' })).toEqual(geometry(whole, { form: 'strip' }));
     }
   });
 

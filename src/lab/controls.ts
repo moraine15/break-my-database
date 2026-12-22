@@ -1,6 +1,6 @@
 import type { Fault } from '../engine/kernel/faults.ts';
 import type { Micros, NodeId } from '../engine/kernel/units.ts';
-import { CALM, CHAOS, ENGINE_VERSION } from '../engine/run.ts';
+import { CALM, CHAOS, ENGINE_VERSION, SERVERS } from '../engine/run.ts';
 import type { Chaos, PlantedBug, RunDescription, Verdict } from '../engine/run.ts';
 import type { Speed, ToWorker } from './protocol.ts';
 
@@ -34,26 +34,23 @@ export interface Moments {
   remember(moment: Moment): void;
   /** The last moment heard of at or before this many events; the start when there is none. */
   at(events: number): Moment;
-  /** The event count of the last moment heard of at or before this time. */
-  eventsAt(time: Micros): number;
   /** The most events of any moment heard of: as far as the slider reaches. */
   furthest(): number;
   /** Forgets the moments after this many events: the past changed there. */
   forgetAfter(events: number): void;
-  size(): number;
 }
 
 const START: Moment = { events: 0, now: 0 as Micros, traced: 0 };
 
-/** The place of the last entry whose key is at or below `key` in a list sorted by it, or -1. */
-function lastAtOrBelow(list: readonly Moment[], key: (moment: Moment) => number, value: number) {
+/** The place of the last moment at or before this many events in a list in their order, or -1. */
+function lastAtOrBefore(list: readonly Moment[], events: number): number {
   let low = 0;
   let high = list.length;
   // A binary search: about 16 turns for a whole run's 60,000 events.
   while (low < high) {
     const middle = (low + high) >>> 1;
     const moment = list[middle];
-    if (moment !== undefined && key(moment) <= value) {
+    if (moment !== undefined && moment.events <= events) {
       low = middle + 1;
     } else {
       high = middle;
@@ -68,10 +65,9 @@ function lastAtOrBelow(list: readonly Moment[], key: (moment: Moment) => number,
  */
 export function createMoments(): Moments {
   const list: Moment[] = [];
-  const byEvents = (moment: Moment) => moment.events;
   return {
     remember(moment) {
-      const place = lastAtOrBelow(list, byEvents, moment.events);
+      const place = lastAtOrBefore(list, moment.events);
       if (list[place]?.events === moment.events) {
         list[place] = moment;
       } else {
@@ -79,17 +75,12 @@ export function createMoments(): Moments {
       }
     },
     at(events) {
-      return list[lastAtOrBelow(list, byEvents, events)] ?? START;
-    },
-    eventsAt(time) {
-      // Time never goes down as events go up, so the list is sorted by time too.
-      return list[lastAtOrBelow(list, (moment) => moment.now, time)]?.events ?? 0;
+      return list[lastAtOrBefore(list, events)] ?? START;
     },
     furthest: () => list.at(-1)?.events ?? 0,
     forgetAfter(events) {
-      list.length = lastAtOrBelow(list, byEvents, events) + 1;
+      list.length = lastAtOrBefore(list, events) + 1;
     },
-    size: () => list.length,
   };
 }
 
@@ -199,7 +190,11 @@ function amount(value: string | undefined, bounds: { min: number; max: number })
  * link between two servers, a split with servers on both sides) is the engine's to say: it
  * checks every fault again and answers with its own reason.
  */
-export function faultFromForm(kind: Fault['kind'], fields: FaultFields, servers = 5): FaultForm {
+export function faultFromForm(
+  kind: Fault['kind'],
+  fields: FaultFields,
+  servers = SERVERS,
+): FaultForm {
   const refuse = (reason: string): FaultForm => ({ ok: false, reason });
   switch (kind) {
     case 'heal-all':
@@ -218,7 +213,7 @@ export function faultFromForm(kind: Fault['kind'], fields: FaultFields, servers 
     case 'partition': {
       const ticked = fields.side ?? [];
       // A side longer than the cluster is refused before the loop, so it makes at most `servers` turns.
-      if (ticked.length > servers) return refuse('a partition names each server once');
+      if (ticked.length > servers) return refuse('a split names each server once');
       const side: NodeId[] = [];
       for (const value of ticked) {
         const node = server(value, servers);
@@ -291,10 +286,12 @@ export function linkIn(hash: string): string | null {
   return hash.startsWith('#r=') ? hash.slice('#r='.length) : null;
 }
 
-/** A run's address: the page's address, without its fragment, and "#r=" with the run's link. */
+/**
+ * A run's address: the page's own, and "#r=" with the run's link. The page's fragment and its query
+ * are left out: a query may say where a visitor came from, and the address is there to be shared.
+ */
 export function runAddress(page: string, link: string): string {
-  const cut = page.indexOf('#');
-  return `${cut === -1 ? page : page.slice(0, cut)}#r=${link}`;
+  return `${page.replace(/[?#].*$/s, '')}#r=${link}`;
 }
 
 /**
@@ -342,6 +339,9 @@ export interface Press {
   readonly altKey?: boolean;
   readonly ctrlKey?: boolean;
   readonly metaKey?: boolean;
+  readonly shiftKey?: boolean;
+  /** The key is held down, and this is the press again. */
+  readonly repeat?: boolean;
 }
 
 /** As much of the focused element as tells whether it uses a key. */
@@ -364,6 +364,8 @@ function usesKey(key: string, focused: Focused): boolean {
   }
   switch (focused.tagName) {
     case 'INPUT':
+      // A slider moves with the arrows and has no use for the space bar.
+      return key !== ' ' || focused.type !== 'range';
     case 'SELECT':
     case 'TEXTAREA':
       return true;
@@ -379,14 +381,23 @@ function usesKey(key: string, focused: Focused): boolean {
 
 /**
  * What a key does on the page: the space bar plays and pauses, the right arrow steps, the left
- * arrow goes one event back; nothing when a modifier is held or the focused control uses the key.
+ * arrow goes one event back; nothing (null) when a modifier is held or the focused control uses the
+ * key. A key held down acts once: its repeats are still the page's ('held'), so that the browser
+ * does not scroll with them, and do nothing.
  */
-export function pressFor(press: Press, focused: Focused): 'play' | 'step' | 'back' | null {
+export function pressFor(press: Press, focused: Focused): 'play' | 'step' | 'back' | 'held' | null {
   const action = KEYS[press.key];
-  if (action === undefined || press.altKey || press.ctrlKey || press.metaKey) {
+  if (
+    action === undefined ||
+    press.altKey ||
+    press.ctrlKey ||
+    press.metaKey ||
+    press.shiftKey ||
+    usesKey(press.key, focused)
+  ) {
     return null;
   }
-  return usesKey(press.key, focused) ? null : action;
+  return press.repeat === true ? 'held' : action;
 }
 
 export interface SeekLater {

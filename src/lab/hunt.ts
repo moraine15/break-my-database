@@ -2,8 +2,8 @@ import type { PlantedBug } from '../engine/run.ts';
 import { invariantWords, seedText } from '../engine/record/print.ts';
 import type { Failure } from '../engine/search/hunt.ts';
 import { KNOWN_RUNS } from '../engine/search/known.ts';
+import { curly, hundredths } from '../picture/words.ts';
 import type { FromWorker, ToWorker } from './protocol.ts';
-import { hundredths } from './tables.ts';
 
 // The Lab's "Hunt" panel: what it asks the worker for, what it says while the worker hunts and at
 // the end, and its own elements. The page's script (lab.ts) passes it the worker's messages, and
@@ -58,9 +58,11 @@ export function progressSaid(
 
 /** What went wrong, as a clause that ends the sentence. */
 function failureSaid(failure: Failure): string {
-  return failure.kind === 'rule'
-    ? `${failure.detail}, which breaks the rule “${invariantWords(failure.invariant)}”.`
-    : failure.sentence;
+  return curly(
+    failure.kind === 'rule'
+      ? `${failure.detail}, which breaks the rule “${invariantWords(failure.invariant)}”.`
+      : failure.sentence,
+  );
 }
 
 /** What the page knows of a hunt that the worker's last message does not say. */
@@ -114,8 +116,8 @@ export function endSaid(done: HuntDone, hunted: Hunted): string {
     if (isAimedAt(bug)) {
       said.push(
         knownLoaded === bug
-          ? 'Random faults rarely reach this one, and the run loaded now is aimed at it.'
-          : 'Random faults rarely reach this one.',
+          ? 'Random faults rarely reach this bug, and the run loaded now is aimed at it.'
+          : 'Random faults rarely reach this bug.',
       );
     }
   }
@@ -143,16 +145,15 @@ export interface HuntPanel {
   /** The panel as it was at the start: no hunt, and nothing said of one. */
   reset(): void;
   /**
-   * Moves the focus from the panel's buttons, if one has it, to the panel's name: its buttons are
-   * about to wait, and the keyboard goes on from here.
+   * The visitor changed the run that is loaded, so it is neither the one aimed at the bug nor the
+   * one an earlier hunt found: the panel no longer says so.
    */
-  holdFocus(): void;
+  runChanged(): void;
 }
 
 /** The panel in the page, or null on a page without it. */
 export function findHuntPanel(): HuntPanel | null {
-  const name = document.getElementById('hunt');
-  const panel = name?.closest('section') ?? null;
+  const panel = document.getElementById('hunt')?.closest('section') ?? null;
   const about = document.getElementById('lab-hunt-about');
   const said = document.getElementById('lab-hunt-said');
   const start = document.getElementById('lab-hunt-start') as HTMLButtonElement | null;
@@ -160,7 +161,6 @@ export function findHuntPanel(): HuntPanel | null {
   const toFailure = document.getElementById('lab-hunt-to-failure') as HTMLButtonElement | null;
   const aimed = document.getElementById('lab-hunt-aimed') as HTMLButtonElement | null;
   if (
-    name === null ||
     panel === null ||
     about === null ||
     said === null ||
@@ -178,6 +178,9 @@ export function findHuntPanel(): HuntPanel | null {
     readonly bug: PlantedBug | null;
     readonly since: number;
   } | null = null;
+
+  // The last hunt's end and what was loaded then, for as long as the panel says it.
+  let ended: { readonly message: HuntDone; readonly hunted: Hunted } | null = null;
 
   /** Shows `words`, or what a hunt is when there are none. */
   const say = (words: string | null): void => {
@@ -203,6 +206,7 @@ export function findHuntPanel(): HuntPanel | null {
     working: () => hunt !== null,
     begin(asked) {
       hunt = { ...asked, since: performance.now() };
+      ended = null;
       say(progressSaid({ phase: 'hunting', tried: 0, faults: null }, 0));
       swap(start, cancel);
       toFailure.hidden = true;
@@ -215,8 +219,10 @@ export function findHuntPanel(): HuntPanel | null {
     end(message, loaded) {
       if (hunt === null) return '';
       const { from, bug } = hunt;
-      const words = endSaid(message, { ...loaded, from, bug });
+      const hunted = { ...loaded, from, bug };
+      const words = endSaid(message, hunted);
       hunt = null;
+      ended = { message, hunted };
       say(words);
       aimed.hidden = !aimedRunOffered(message, bug, loaded.knownLoaded);
       start.hidden = false;
@@ -225,16 +231,19 @@ export function findHuntPanel(): HuntPanel | null {
     },
     reset() {
       hunt = null;
+      ended = null;
       say(null);
       swap(cancel, start);
       toFailure.hidden = true;
       aimed.hidden = true;
     },
-    holdFocus() {
-      const focused = document.activeElement;
-      if (focused === null || !panel.contains(focused)) return;
-      name.tabIndex = -1;
-      name.focus();
+    runChanged() {
+      if (ended === null) return;
+      const { message } = ended;
+      const hunted = { ...ended.hunted, knownLoaded: null, foundLoaded: false };
+      ended = { message, hunted };
+      say(endSaid(message, hunted));
+      aimed.hidden = !aimedRunOffered(message, hunted.bug, null);
     },
   };
 }

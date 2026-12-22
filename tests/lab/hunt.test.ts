@@ -25,6 +25,9 @@ const ANSWERS: Failure = {
     "c2 read x = 21 at 3.204500 s, after c1's write of x = 37 had been acknowledged at 3.101200 s.",
   at: micros(3_204_500),
 };
+/** The checker's sentence with the page's apostrophes. */
+const ANSWERS_SAID =
+  'c2 read x = 21 at 3.204500 s, after c1’s write of x = 37 had been acknowledged at 3.101200 s.';
 const RULE_SAID =
   'n2 leads term 2 without the committed entry at position 106, which breaks the rule “leader completeness”.';
 
@@ -110,7 +113,7 @@ describe('what the panel says at the end', () => {
     );
     // The checker's sentence ends itself.
     expect(said({ outcome: 'found', faults: 0, failure: ANSWERS })).toBe(
-      `Seed 5E21-0A7C fails with no fault by 3.20 s: ${ANSWERS.sentence}`,
+      `Seed 5E21-0A7C fails with no fault by 3.20 s: ${ANSWERS_SAID}`,
     );
   });
 
@@ -129,7 +132,7 @@ describe('what the panel says at the end', () => {
   });
 
   it('offers the aimed run for a bug random faults rarely reach, or says it is the one loaded', () => {
-    const rarely = 'No failure in 2,000 seeds. Random faults rarely reach this one';
+    const rarely = 'No failure in 2,000 seeds. Random faults rarely reach this bug';
     for (const bug of ['count-old-terms', 'forget-the-vote', 'trust-the-clock'] as const) {
       const nothing = done({ tried: 2_000 });
       expect(said(nothing, { bug })).toBe(`${rarely}.`);

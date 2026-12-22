@@ -3,7 +3,8 @@ import {
   clusterRows,
   dueRows,
   eventRows,
-  faultRows,
+  faultsAmong,
+  rowsUpTo,
   SHOWN_EVENTS,
   verdictRows,
   verdictSaid,
@@ -58,12 +59,22 @@ describe('the cluster table', () => {
 describe('the faults list', () => {
   it('lists the faults up to the moment shown, in the trace own words', () => {
     const trace = [role(10, 2, 'leader'), isolate(2_310_000, 2), isolate(3_000_000, 1, false)];
-    expect(faultRows(trace, 2)).toEqual([{ text: 'isolate n3', at: '2.310000' }]);
-    expect(faultRows(trace, 3)).toEqual([
-      { text: 'isolate n3', at: '2.310000' },
-      { text: 'isolate n2 (not applied)', at: '3.000000' },
+    const faults = faultsAmong(trace, 0);
+    expect(rowsUpTo(faults, 2)).toEqual([{ text: 'cut off n3', at: '2.310000' }]);
+    expect(rowsUpTo(faults, 3)).toEqual([
+      { text: 'cut off n3', at: '2.310000' },
+      { text: 'cut off n2 (not applied)', at: '3.000000' },
     ]);
-    expect(faultRows(trace, 1)).toEqual([]);
+    expect(rowsUpTo(faults, 1)).toEqual([]);
+  });
+
+  it('is the same worked out from each batch as it comes', () => {
+    const trace = [isolate(1, 0), role(10, 2, 'leader'), isolate(20, 2), isolate(30, 1)];
+    const pieces = [0, 1, 3].flatMap((first, piece) =>
+      faultsAmong(trace.slice(first, [1, 3, 4][piece]), first),
+    );
+    expect(pieces).toEqual(faultsAmong(trace, 0));
+    expect(pieces.map(({ place }) => place)).toEqual([0, 2, 3]);
   });
 });
 
@@ -74,7 +85,7 @@ describe('a fault asked for while the run rests', () => {
       { at: micros(2_310_001), fault: { kind: 'isolate' as const, node: nodeId(2) } },
       { at: micros(4_000_000), fault: { kind: 'heal-all' as const } },
     ];
-    expect(dueRows(asked, micros(2_310_000))).toEqual([{ text: 'isolate n3', at: '2.310001' }]);
+    expect(dueRows(asked, micros(2_310_000))).toEqual([{ text: 'cut off n3', at: '2.310001' }]);
     // Faults of an earlier or a later moment are the trace's, or not yet asked on this timeline.
     expect(dueRows(asked, micros(2_309_999))).toEqual([]);
   });
@@ -155,6 +166,64 @@ describe('the verdict panel', () => {
       badge: 'Rule broken: one leader per term',
       said: 'A rule was broken: one leader per term, at 4.12 s. n2 and n4 lead term 3.',
     });
+  });
+
+  // The checker's own words for each rule (invariants.ts), with the tools' apostrophes.
+  it.each([
+    [
+      'one-leader-per-term',
+      'n2 and n3 both led term 1',
+      'A rule was broken: one leader per term, at 13.17 s. n2 and n3 both led term 1.',
+    ],
+    [
+      'log-matching',
+      "n4's log matches an earlier log at position 9, term 2, and differs from it there or just before",
+      'A rule was broken: log matching, at 13.17 s. n4’s log matches an earlier log at position 9, term 2, and differs from it there or just before.',
+    ],
+    [
+      'state-machine-safety',
+      'n5 applied a different command at position 459',
+      'A rule was broken: state machine safety, at 13.17 s. n5 applied a different command at position 459.',
+    ],
+    [
+      'leader-completeness',
+      'n1 leads term 12 without the committed entry at position 239',
+      'A rule was broken: leader completeness, at 13.17 s. n1 leads term 12 without the committed entry at position 239.',
+    ],
+    [
+      'acknowledged-write-kept',
+      'the write acknowledged at position 5 is on 2 of 5 disks',
+      'A rule was broken: acknowledged write kept, at 13.17 s. The write acknowledged at position 5 is on 2 of 5 disks.',
+    ],
+  ] as const)('says in whole sentences that %s was broken', (invariant, detail, said) => {
+    const broken: Verdict = {
+      ...held,
+      violations: [{ invariant, at: micros(13_176_778), detail }],
+    };
+    expect(verdictSaid(broken).said).toBe(said);
+    expect(verdictRows(broken).find((row) => row.broken)?.detail).not.toContain("'");
+  });
+
+  it('writes the page’s apostrophes in the explanation and in the events', () => {
+    const lost: Verdict = {
+      violations: [],
+      linearizable: { kind: 'violation', blocked: {} as Blocked, steps: 12 },
+      explanation: {
+        shape: 'lost-write',
+        sentence: "c3's write of x = 5 was acknowledged at 1.000000 s and then lost.",
+        at: micros(2_000_000),
+      },
+    };
+    const words = 'c3’s write of x = 5 was acknowledged at 1.000000 s and then lost.';
+    expect(verdictSaid(lost).said).toBe(words);
+    expect(verdictRows(lost).at(-1)?.detail).toBe(words);
+    const broken: TraceEvent = {
+      kind: 'violation',
+      at: micros(1),
+      invariant: 'log-matching',
+      detail: "n4's log differs",
+    };
+    expect(eventRows([broken], 1)[0]?.text).toBe('VIOLATION log matching: n4’s log differs');
   });
 
   it('says the explanation when the answers are not linearizable', () => {

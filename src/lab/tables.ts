@@ -3,15 +3,16 @@ import type { Intervention } from '../engine/kernel/faults.ts';
 import type { Micros } from '../engine/kernel/units.ts';
 import { eventText, faultText, invariantWords, seconds } from '../engine/record/print.ts';
 import type { TraceEvent } from '../engine/record/trace.ts';
+import { SERVERS } from '../engine/run.ts';
 import type { ClusterView, Verdict } from '../engine/run.ts';
+import { called, capital, curly, hundredths, sentence } from '../picture/words.ts';
 
 // The Lab's tables and lists, live: the cluster, the faults, the verdict and the events, in the
-// same words as the still page and the tools (print.ts). The rows are worked out as plain data;
+// same words as the still page and the tools (print.ts), with the page's own apostrophes. The rows are worked out as plain data;
 // the page fills its own table bodies and lists with them, through `createElement` and text.
 
 /** How many events the events table shows: the last ones up to the moment shown. */
 export const SHOWN_EVENTS = 12;
-const SERVERS = 5;
 
 // All five rules, by name: a rule added to the checker cannot be left off the verdict.
 const RULES: Record<InvariantName, null> = {
@@ -20,14 +21,6 @@ const RULES: Record<InvariantName, null> = {
   'state-machine-safety': null,
   'leader-completeness': null,
   'acknowledged-write-kept': null,
-};
-
-const name = (node: number) => `n${String(node + 1)}`;
-const capital = (words: string) => `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
-/** A time to the hundredth that has passed: 4120500 is "4.12". */
-export const hundredths = (time: number): string => {
-  const counted = Math.floor(time / 10_000);
-  return `${String(Math.floor(counted / 100))}.${String(counted % 100).padStart(2, '0')}`;
 };
 
 export interface ClusterRow {
@@ -40,7 +33,7 @@ export interface ClusterRow {
 
 export function clusterRows(cluster: ClusterView): ClusterRow[] {
   return cluster.map((server) => ({
-    node: name(server.node),
+    node: called(server.node),
     role: server.state,
     term: String(server.term),
     log: String(server.logLength),
@@ -53,17 +46,30 @@ export interface TimedRow {
   readonly text: string;
 }
 
-/** The faults among the first `upTo` trace entries, in order. */
-export function faultRows(trace: readonly TraceEvent[], upTo: number): TimedRow[] {
-  const rows: TimedRow[] = [];
-  // At most the trace's length: the page holds a run's trace, 60,000 events' worth at most.
-  for (const event of trace.slice(0, upTo)) {
+/** A fault of the trace: its place among the trace's entries, and its row. */
+export interface PlacedFault {
+  readonly place: number;
+  readonly row: TimedRow;
+}
+
+/** The faults among these trace entries, the first of which is the trace's entry number `first`. */
+export function faultsAmong(events: readonly TraceEvent[], first: number): PlacedFault[] {
+  const faults: PlacedFault[] = [];
+  events.forEach((event, index) => {
     if (event.kind === 'fault') {
       const text = faultText(event.fault, SERVERS);
-      rows.push({ text: event.applied ? text : `${text} (not applied)`, at: seconds(event.at) });
+      faults.push({
+        place: first + index,
+        row: { text: event.applied ? text : `${text} (not applied)`, at: seconds(event.at) },
+      });
     }
-  }
-  return rows;
+  });
+  return faults;
+}
+
+/** The rows of the faults among the trace's first `upTo` entries, in order. */
+export function rowsUpTo(faults: readonly PlacedFault[], upTo: number): TimedRow[] {
+  return faults.filter(({ place }) => place < upTo).map(({ row }) => row);
 }
 
 /**
@@ -85,7 +91,7 @@ export function eventRows(trace: readonly TraceEvent[], upTo: number): TimedRow[
   const end = Math.max(0, Math.min(upTo, trace.length));
   return trace
     .slice(Math.max(0, end - SHOWN_EVENTS), end)
-    .map((event) => ({ at: seconds(event.at), text: eventText(event, SERVERS) }));
+    .map((event) => ({ at: seconds(event.at), text: curly(eventText(event, SERVERS)) }));
 }
 
 export interface VerdictRow {
@@ -125,7 +131,7 @@ export function verdictRows(verdict: Verdict | null): VerdictRow[] {
     return {
       name: capital(invariantWords(rule)),
       state: first === undefined ? 'held' : `broken at ${seconds(first.at)} s`,
-      detail: first?.detail ?? null,
+      detail: first === undefined ? null : curly(first.detail),
       broken: first !== undefined,
       checked: null,
     };
@@ -144,7 +150,7 @@ export function verdictRows(verdict: Verdict | null): VerdictRow[] {
         ? {
             name: 'Answers linearizable',
             state: 'broken',
-            detail: explanation?.sentence ?? null,
+            detail: explanation === null ? null : curly(explanation.sentence),
             broken: true,
             checked: null,
           }
@@ -176,40 +182,48 @@ export function verdictSaid(verdict: Verdict | null): {
     return {
       failed: true,
       badge: `Rule broken: ${words}`,
-      said: `A rule was broken: ${words}, at ${hundredths(first.at)} s. ${first.detail}.`,
+      said: `A rule was broken: ${words}, at ${hundredths(first.at)} s. ${sentence(first.detail)}.`,
     };
   }
   if (verdict.linearizable.kind === 'violation') {
     return {
       failed: true,
       badge: 'Answers not linearizable',
-      said: verdict.explanation?.sentence ?? 'The answers are not linearizable.',
+      said: curly(verdict.explanation?.sentence ?? 'The answers are not linearizable.'),
     };
   }
   return { failed: false, badge: 'No rule broken so far', said: null };
 }
 
-/** A table body's rows, made again from `cells`: a header cell for the first, data cells after. */
+/**
+ * A table body's rows from `cells`: a header cell for the first, data cells after. A row or a cell
+ * that is there already is kept and only its text changes, when it does, so that a table that is
+ * filled many times a second while a run plays costs little and keeps a screen reader's place.
+ */
 export function fillRows(
   body: HTMLTableSectionElement,
   rows: readonly { readonly cells: readonly string[]; readonly numeric: readonly boolean[] }[],
   classOf: (index: number) => string | null = () => null,
 ): void {
-  body.replaceChildren(
-    ...rows.map((row, index) => {
-      const line = document.createElement('tr');
-      const named = classOf(index);
-      if (named !== null) line.className = named;
-      row.cells.forEach((text, place) => {
-        const cell = document.createElement(place === 0 && row.numeric[0] !== true ? 'th' : 'td');
-        if (cell.tagName === 'TH') cell.setAttribute('scope', 'row');
-        if (row.numeric[place] === true) cell.className = 'num';
-        cell.textContent = text;
-        line.append(cell);
-      });
-      return line;
-    }),
-  );
+  rows.forEach((row, index) => {
+    const line = body.rows[index] ?? body.insertRow();
+    const named = classOf(index) ?? '';
+    if (line.className !== named) line.className = named;
+    row.cells.forEach((text, place) => {
+      const heads = place === 0 && row.numeric[0] !== true;
+      let cell = line.cells[place];
+      if (cell?.tagName !== (heads ? 'TH' : 'TD') || cell.colSpan !== 1) {
+        const made = document.createElement(heads ? 'th' : 'td');
+        if (heads) made.setAttribute('scope', 'row');
+        if (row.numeric[place] === true) made.className = 'num';
+        if (cell === undefined) line.append(made);
+        else cell.replaceWith(made);
+        cell = made;
+      }
+      if (cell.textContent !== text) cell.textContent = text;
+    });
+  });
+  while (body.rows.length > rows.length) body.deleteRow(-1);
 }
 
 /** The cluster table's body. */
@@ -254,14 +268,25 @@ export function fillWaiting(element: HTMLElement): void {
     element.replaceChildren(row);
     return;
   }
+  filledWith.delete(element);
   const item = document.createElement('li');
   item.className = 'lab-none';
   item.textContent = words;
   element.replaceChildren(item);
 }
 
+/** What each list was last filled with, as text: filled with the same, it is left alone. */
+const filledWith = new WeakMap<HTMLElement, string>();
+function holds(list: HTMLElement, rows: unknown): boolean {
+  const said = JSON.stringify(rows);
+  if (filledWith.get(list) === said) return true;
+  filledWith.set(list, said);
+  return false;
+}
+
 /** The faults list, or one line saying there is none yet. */
 export function fillFaults(list: HTMLElement, rows: readonly TimedRow[]): void {
+  if (holds(list, rows)) return;
   if (rows.length === 0) {
     const item = document.createElement('li');
     item.className = 'lab-none';
@@ -280,6 +305,7 @@ export function fillFaults(list: HTMLElement, rows: readonly TimedRow[]): void {
 
 /** The verdict's list: a rule a row, its state beside it, and what broke under it. */
 export function fillVerdict(list: HTMLElement, rows: readonly VerdictRow[]): void {
+  if (holds(list, rows)) return;
   list.replaceChildren(
     ...rows.map((row) => {
       const item = document.createElement('li');
@@ -288,7 +314,8 @@ export function fillVerdict(list: HTMLElement, rows: readonly VerdictRow[]): voi
       if (row.checked !== null) {
         const checked = span('', 'lab-checked');
         checked.append(span(String(row.checked), 'num'), ' checked');
-        state.append(checked);
+        // A space of its own: without it a reader hears one word, "checkedheld".
+        state.append(checked, ' ');
       }
       state.append(row.state);
       item.append(span(row.name), state);

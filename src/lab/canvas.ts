@@ -171,13 +171,8 @@ export function drawOn(canvas: CanvasLike, drawing: Drawing, look: Look): void {
   }
 }
 
-/** Where the live picture looks: following the run, or fixed where the visitor put it. */
-export type View =
-  | { readonly kind: 'following' }
-  | { readonly kind: 'fixed'; readonly from: Micros; readonly to: Micros };
-
 const SECOND = 1_000_000;
-/** How much time the picture shows while it follows a run, at each speed: about a second of watching, or more. */
+/** How much time the picture shows of a run, at each speed: about a second of watching, or more. */
 const WIDTHS: Record<Speed, number> = {
   fiftieth: 0.5 * SECOND,
   twentieth: 1 * SECOND,
@@ -187,16 +182,13 @@ const WIDTHS: Record<Speed, number> = {
 };
 
 /**
- * The stretch of time the live picture shows. Following, the newest moment is at its right; a run
- * younger than the width starts at the left and grows into it.
+ * The stretch of time the live picture shows: the moment shown is at its right; a run younger than
+ * the width starts at the left and grows into it.
  */
-export function windowFor(
-  state: { readonly now: Micros; readonly speed: Speed },
-  view: View,
-): { readonly from: Micros; readonly to: Micros } {
-  if (view.kind === 'fixed') {
-    return { from: view.from, to: view.to };
-  }
+export function windowFor(state: { readonly now: Micros; readonly speed: Speed }): {
+  readonly from: Micros;
+  readonly to: Micros;
+} {
   const width = WIDTHS[state.speed];
   const to = Math.max(state.now, width);
   return { from: (to - width) as Micros, to: to as Micros };

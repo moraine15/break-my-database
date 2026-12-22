@@ -117,8 +117,12 @@ export interface PictureModel {
   /** Forgets every event after the first `count` (the run went back and took another way). */
   keep(count: number): void;
   events(): number;
-  /** The part between `from` and `to` as a picture. Costs time for what the window holds, not for the whole run. */
-  window(from: Micros, to: Micros, heartbeats: boolean): Picture;
+  /**
+   * The part between `from` and `to` as a picture. Costs time for what the window holds, not for
+   * the whole run. `parts` 'lanes' leaves out the messages and the operations, which a strip of a
+   * whole run does not draw: of 84 s they are some 50,000 lines and bars.
+   */
+  window(from: Micros, to: Micros, heartbeats: boolean, parts?: 'all' | 'lanes'): Picture;
   /** The index of the first event at or after `time` (events are in time order). */
   indexAt(time: Micros): number;
 }
@@ -598,15 +602,15 @@ export function createPictureModel(servers: number): PictureModel {
       add(kept);
     },
     events: () => trace.length,
-    window(from, to, heartbeats) {
+    window(from, to, heartbeats, parts = 'all') {
       const newest = trace.at(-1)?.at ?? from;
       const knownUntil = micros(Math.min(Math.max(newest, from), to));
       return {
         from,
         to,
         lanes: lanes(filed, servers, from, knownUntil),
-        lines: lines(filed, from, to, heartbeats),
-        bars: bars(filed, servers, from, to, knownUntil),
+        lines: parts === 'lanes' ? [] : lines(filed, from, to, heartbeats),
+        bars: parts === 'lanes' ? [] : bars(filed, servers, from, to, knownUntil),
         marks: between(filed.marks, from, to),
         violations: between(filed.violations, from, to).map((note) => note.text),
         knownUntil,
