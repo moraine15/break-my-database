@@ -1,0 +1,134 @@
+---
+import { casePages } from '../../build/cases.ts';
+import CodeExcerpt from '../../components/CodeExcerpt.astro';
+import TracePicture from '../../components/TracePicture.astro';
+import Base from '../../layouts/Base.astro';
+import '../../styles/cases.css';
+
+export function getStaticPaths() {
+  const pages = casePages();
+  return pages.map((page, place) => ({
+    params: { name: page.bug },
+    // After the last one, the first again.
+    props: { page, next: pages[(place + 1) % pages.length] ?? page },
+  }));
+}
+
+const { page, next } = Astro.props;
+const { bug, told, said, detail, strip, href, earlier, code, rest } = page;
+const marked = { from: detail.from, to: detail.to };
+---
+
+<Base
+  title={told.meta.title}
+  description={told.meta.description}
+  path={`/cases/${bug}`}
+  layout="own"
+>
+  <header class="case-head">
+    <h1>{told.title}</h1>
+    <p class="case-lead">{told.lead}</p>
+  </header>
+
+  <div class="case-folder paper">
+    <p class="case-tab">
+      <a href="/cases">All eight cases</a>
+    </p>
+
+    <section class="case-consequence">
+      <h2>What it lets happen</h2>
+      <p>{told.consequence}</p>
+    </section>
+
+    <section>
+      <h2>The run that fails</h2>
+      <figure class="run">
+        <div class="run-pictures">
+          {strip !== null && (
+            <>
+              <TracePicture
+                picture={strip.picture}
+                title={strip.title}
+                describedBy="run-caption"
+                form="strip"
+                length={1008}
+                marked={marked}
+                class="run-wide"
+              />
+              <TracePicture
+                picture={strip.picture}
+                title={strip.title}
+                describedBy="run-caption"
+                form="strip"
+                length={330}
+                marked={marked}
+                class="run-tall"
+              />
+            </>
+          )}
+          <TracePicture
+            picture={detail.picture}
+            title={detail.title}
+            describedBy="run-caption"
+            length={880}
+            class="run-wide"
+          />
+          <TracePicture
+            picture={detail.picture}
+            title={detail.title}
+            describedBy="run-caption"
+            form="tall"
+            class="run-tall"
+          />
+        </div>
+        <figcaption class="run-told">
+          <p id="run-caption">{told.caption}</p>
+          <div class="run-verdict">
+            <p class="verdict">{said}</p>
+            <a class="button" href={href}>
+              Watch it fail in the Lab
+            </a>
+            {earlier !== null && <p class="run-earlier">{earlier}</p>}
+          </div>
+        </figcaption>
+      </figure>
+    </section>
+  </div>
+
+  <section class="case-code">
+    <h2>The difference in the code</h2>
+    <div class="case-difference">
+      <p>{told.difference}</p>
+      {rest !== null && (
+        <p>
+          <a href={rest.href}>{rest.text}</a>
+        </p>
+      )}
+    </div>
+    {code.map((each) => (
+      <CodeExcerpt code={each} />
+    ))}
+  </section>
+
+  <div class="case-sheet paper">
+    <section>
+      <h2>What the paper says</h2>
+      <p>{told.paper}</p>
+    </section>
+    <section>
+      <h2>What catches it</h2>
+      <p>{told.catches}</p>
+      <p>{told.found}</p>
+    </section>
+  </div>
+
+  <nav class="case-ways" aria-label="Cases">
+    <p class="case-tab">
+      <a href="/cases">All eight cases</a>
+    </p>
+    <p class="case-next paper">
+      <a href={`/cases/${next.bug}`}>Next: {next.told.title}</a>
+      <span>{next.told.line}</span>
+    </p>
+  </nav>
+</Base>

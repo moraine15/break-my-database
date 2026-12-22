@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { casePages } from '../../src/build/cases.ts';
 import { recordedRun } from '../../src/build/recorded-run.ts';
+import { CASE_ORDER } from '../../src/content/cases.ts';
 import { site } from '../../src/site.config';
 import { pages } from '../support/pages';
 
@@ -7,12 +9,16 @@ const pick = (html: string, pattern: RegExp): string | undefined => pattern.exec
 
 describe('every built page', () => {
   it('is one of the pages this site is meant to have', () => {
-    expect(pages.map((page) => page.file).sort()).toEqual([
-      '404.html',
-      'colophon.html',
-      'index.html',
-      'lab.html',
-    ]);
+    expect(pages.map((page) => page.file).sort()).toEqual(
+      [
+        '404.html',
+        'cases.html',
+        ...CASE_ORDER.map((bug) => `cases/${bug}.html`),
+        'colophon.html',
+        'index.html',
+        'lab.html',
+      ].sort(),
+    );
   });
 
   it.each(pages)('$file has the required head', ({ file, address, html }) => {
@@ -60,5 +66,40 @@ describe('the Lab page', () => {
     );
     const answered = recordedRun().operations.filter((operation) => operation.result !== null);
     expect(checked).toBe(String(answered.length));
+  });
+});
+
+/** Text as a page's source writes it. */
+const escaped = (text: string): string =>
+  text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+
+describe('the page of a case', { timeout: 120_000 }, () => {
+  it.each(CASE_ORDER)('of "%s" tells its known run, in the words the build fills in', (bug) => {
+    const html = pages.find((page) => page.file === `cases/${bug}.html`)?.html ?? '';
+    const page = casePages().find((each) => each.bug === bug);
+    if (page === undefined) throw new Error(`no case "${bug}"`);
+    const { told, said, href, code } = page;
+    for (const words of [
+      told.title,
+      told.lead,
+      told.consequence,
+      told.caption,
+      told.difference,
+      told.paper,
+      told.catches,
+      told.found,
+      said,
+    ]) {
+      // A quotation mark in running text may stand as it is or as its entity.
+      expect(html.includes(words) || html.includes(escaped(words)), words).toBe(true);
+    }
+    expect(html).toContain(`href="${href}"`);
+    for (const { href: source } of code) expect(html).toContain(`href="${source}"`);
+    expect(html).not.toContain('{{');
   });
 });

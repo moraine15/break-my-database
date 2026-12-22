@@ -1,0 +1,634 @@
+/* The eight cases: /cases, and a page for each. More of the same stationery on the cobalt: a folder
+   with its tab, slips of paper with a cut lower edge, and at the foot the next folder of the stack.
+   A failure is told in words and ink: the red is the Lab's. */
+
+/* A slip's lower edge is cut in teeth, twelve pixels wide: a shape, so nothing is drawn on it. The
+   mask keeps everything above the teeth, and one tooth repeated below. */
+:root {
+  --tooth: 12px;
+  --slip-edge:
+    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / var(--tooth)
+      calc(var(--tooth) / 2) repeat-x,
+    linear-gradient(#000 0 0) top / 100% calc(100% - var(--tooth) / 2) no-repeat;
+}
+
+/* The name on the ground, across the page, and what it means under it. */
+.case-head {
+  display: grid;
+  gap: var(--space-5) var(--space-6);
+  padding: var(--space-6) calc(var(--frame) + var(--pad)) 0;
+}
+
+.case-head h1 {
+  font-size: var(--step-display);
+  line-height: 1;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+.case-lead {
+  max-width: 60ch;
+  font-size: var(--step-lead);
+  line-height: 1.35;
+}
+
+/* Every heading under the name. */
+.case-folder h2,
+.case-code h2,
+.case-sheet h2 {
+  font-size: var(--step-head);
+  text-wrap: balance;
+}
+
+/* Paper on the ground: the folder, and the sheet lower down. */
+.case-folder,
+.case-sheet,
+.case-ways {
+  position: relative;
+  width: calc(100% - 2 * var(--frame));
+  margin: calc(var(--space-6) + var(--tab-height)) auto 0;
+}
+
+.case-folder {
+  display: grid;
+  gap: var(--space-7);
+  padding: var(--space-6) var(--pad);
+}
+
+/* The tab: the folder's own shape, rising from its top edge at the left. */
+.case-tab {
+  --tone: var(--paper);
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  isolation: isolate;
+  max-width: none;
+  height: var(--tab-height);
+  margin: 0;
+  color: var(--ink);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.case-tab::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--tone);
+  clip-path: polygon(var(--tab-slope) 0, calc(100% - var(--tab-slope)) 0, 100% 100%, 0 100%);
+}
+
+.case-tab > * {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding-inline: var(--pad);
+}
+
+/* Its ring is drawn inside it, on paper, never out on the cobalt. */
+.case-tab a {
+  --ring: var(--ring-on-paper);
+  text-decoration: none;
+}
+
+.case-tab a:hover {
+  text-decoration: underline;
+}
+
+.case-tab a:focus-visible {
+  outline-offset: calc(var(--ring-width) * -1);
+}
+
+/* /cases: the list. On a phone, on a touch screen, and wherever the browser cannot tell which row is
+   pointed at, it is a plain list, and each row's picture stands under it. */
+.index {
+  display: grid;
+  gap: var(--space-7);
+}
+
+.index-group > p {
+  margin-top: var(--space-4);
+}
+
+.index-group ul {
+  display: grid;
+  gap: var(--space-6);
+  margin: var(--space-5) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.index-row {
+  position: relative;
+}
+
+.index-row h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--step-lead);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+/* The whole row leads to the page. */
+.index-row a {
+  text-decoration: none;
+}
+
+.index-row a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.index-row:hover a {
+  text-decoration: underline;
+}
+
+.index-row p {
+  margin-top: var(--space-2);
+}
+
+.preview {
+  margin: var(--space-4) 0 0;
+}
+
+.preview figcaption {
+  max-width: var(--measure);
+  margin-top: var(--space-3);
+  font-size: var(--step-small);
+  text-wrap: pretty;
+}
+
+[data-ui].preview-wide {
+  display: none;
+  width: 100%;
+}
+
+[data-ui].preview-narrow {
+  display: block;
+  width: 100%;
+  max-width: 30rem;
+}
+
+/* A case's page. */
+.case-consequence p {
+  margin-top: var(--space-4);
+}
+
+.run {
+  margin: var(--space-5) 0 0;
+}
+
+[data-ui].run-wide {
+  display: none;
+  width: 100%;
+}
+
+[data-ui].run-tall {
+  display: block;
+  width: 100%;
+  max-width: 30rem;
+}
+
+.run-pictures {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.run-told {
+  display: grid;
+  gap: var(--space-5) var(--space-6);
+  margin-top: var(--space-5);
+}
+
+.run-verdict {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+  justify-items: start;
+}
+
+/* What the run's own verdict says, as the last line of a slip: paper on a block of ink. */
+.verdict {
+  width: 100%;
+  padding: var(--space-4) var(--space-4) calc(var(--space-4) + var(--tooth) / 2);
+  -webkit-mask: var(--slip-edge);
+  mask: var(--slip-edge);
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 600;
+  overflow-wrap: break-word;
+}
+
+.verdict::selection {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+/* A note to the button: small, as every note is. */
+.run-earlier {
+  font-size: var(--step-small);
+}
+
+/* The code: the words on the ground, then each piece of the source on a slip of its own. */
+.case-code {
+  display: grid;
+  gap: var(--space-5);
+  margin-top: var(--space-7);
+  padding-inline: calc(var(--frame) + var(--pad));
+}
+
+.code {
+  --ring: var(--ring-on-paper);
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+  margin: 0 calc(var(--pad) * -1);
+  padding-block: var(--space-4) calc(var(--space-4) + var(--tooth) / 2);
+  -webkit-mask: var(--slip-edge);
+  mask: var(--slip-edge);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.code-box {
+  margin: 0;
+  overflow-x: auto;
+  font-family: ui-monospace, 'Cascadia Mono', 'SF Mono', Menlo, Consolas, monospace;
+  font-size: var(--step-small);
+  font-variant-ligatures: none;
+  line-height: 1.7;
+}
+
+.code-box:focus-visible {
+  outline-offset: calc(var(--ring-width) * -1);
+}
+
+.code-box code {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  font: inherit;
+}
+
+.code-same,
+.code-bug {
+  display: block;
+  padding-inline: var(--pad);
+}
+
+/* The bug's lines: a block of ink, notched at its left end like an arrow's tail. */
+.code-bug {
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 600;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 0.75rem 50%);
+}
+
+.code-word {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  user-select: none;
+}
+
+.code-note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  padding-inline: var(--pad);
+  font-size: var(--step-small);
+  text-wrap: balance;
+}
+
+/* The paper and the catch, side by side on one sheet. */
+.case-sheet {
+  display: grid;
+  gap: var(--space-6);
+  margin-top: var(--space-7);
+  padding: var(--space-6) var(--pad);
+}
+
+.case-sheet h2 + p {
+  margin-top: var(--space-4);
+}
+
+/* The foot: two more folders of the stack. The one behind leads back to all eight, the one in front
+   is the next case. */
+.case-ways {
+  --ring: var(--ring-on-paper);
+  margin-top: calc(var(--space-7) + var(--tab-height));
+  padding-top: var(--fold);
+  background: var(--paper-4);
+}
+
+.case-ways .case-tab {
+  --tone: var(--paper-4);
+}
+
+.case-next {
+  position: relative;
+  display: grid;
+  gap: var(--space-3);
+  max-width: none;
+  padding: var(--space-5) var(--pad) var(--space-6);
+}
+
+.case-next a {
+  font-family: var(--font-display);
+  font-size: var(--step-head);
+  font-weight: 800;
+  line-height: 0.95;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+}
+
+.case-next a:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 0.06em;
+}
+
+@media (min-width: 48rem) {
+  /* The tall picture, with its words beside it. */
+  .run {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--space-6);
+  }
+
+  .run-told {
+    align-content: start;
+    margin-top: 0;
+  }
+
+  /* A row's picture stands beside its words. */
+  .index li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--space-6);
+  }
+
+  .preview {
+    margin: 0;
+  }
+}
+
+@media (min-width: 75rem) {
+  /* Room for the picture across the page, its words under it. */
+  .run {
+    display: block;
+  }
+
+  [data-ui].run-wide {
+    display: block;
+  }
+
+  [data-ui].run-tall {
+    display: none;
+  }
+
+  .run-told {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    margin-top: var(--space-5);
+  }
+
+  .case-consequence,
+  .case-sheet {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    column-gap: var(--space-6);
+  }
+
+  .case-consequence p {
+    margin-top: 0;
+  }
+
+  .case-code {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    column-gap: var(--space-6);
+  }
+
+  .code {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Room for a whole line of the source with its note beside it. */
+@media (min-width: 85rem) {
+  .code {
+    grid-template-columns: minmax(0, 1fr) 18rem;
+  }
+
+  .code-note {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    padding-left: 0;
+  }
+}
+
+/* A phone: each name as large as two lines of it allow. */
+@media (max-width: 39.99rem) {
+  .case-head {
+    --step-display: 11.8vw;
+  }
+
+  .case-head--all {
+    --step-display: 10.2vw;
+  }
+}
+
+/* With a pointer and the room for it: one frame at the right of the list. Each row's picture lies in
+   it, and the one of the row that is pointed at, or whose link has the focus, is seen; before
+   either, the first row's. The frame stays in view while the list goes by. */
+@supports selector(:has(*)) {
+  @media (min-width: 70rem) and (hover: hover) {
+    .index {
+      --list: 54%;
+      position: relative;
+      padding-right: calc(100% - var(--list) + var(--space-4));
+    }
+
+    /* The frame's own ground, a step darker than the folder. */
+    .index::before {
+      content: '';
+      position: absolute;
+      inset: 0 0 0 var(--list);
+      background: var(--paper-2);
+    }
+
+    .index-group ul {
+      gap: 0;
+      margin-inline: calc(var(--space-4) * -1);
+    }
+
+    .index li {
+      display: block;
+    }
+
+    /* The row that is shown is one piece with the frame, as a tab is with its folder. */
+    .index-row {
+      padding: var(--space-3) var(--space-4);
+      transition: background-color 240ms ease;
+    }
+
+    /* One picture is there at a time; the one that leaves stays until its fade is over. */
+    .preview {
+      display: none;
+      position: absolute;
+      inset: 0 0 0 var(--list);
+      opacity: 0;
+      pointer-events: none;
+      transition:
+        opacity 240ms ease,
+        display 240ms ease allow-discrete;
+    }
+
+    .preview-frame {
+      position: sticky;
+      top: var(--space-5);
+      padding: var(--space-5) var(--space-4);
+    }
+
+    [data-ui].preview-wide {
+      display: block;
+    }
+
+    [data-ui].preview-narrow {
+      display: none;
+    }
+
+    [data-ui].preview-wide .trace-ticks text {
+      fill: var(--ink);
+    }
+
+    /* As on the case's own page: the verdict on a slip of ink. */
+    .preview figcaption {
+      margin-top: var(--space-4);
+      padding: var(--space-4) var(--space-4) calc(var(--space-4) + var(--tooth) / 2);
+      -webkit-mask: var(--slip-edge);
+      mask: var(--slip-edge);
+      background: var(--ink);
+      color: var(--paper);
+      font-size: var(--step-body);
+      font-weight: 600;
+    }
+
+    /* The other rows step back while one is pointed at. */
+    .index-row p {
+      transition: color 240ms ease;
+    }
+
+    .index:has(li:hover) li:not(:hover) .index-row p,
+    .index:not(:has(li:hover)):has(li:focus-within) li:not(:focus-within) .index-row p {
+      color: var(--ink-soft);
+    }
+
+    .index:not(:has(li:hover, li:focus-within)) .index-group:first-child li:first-child,
+    .index:not(:has(li:hover)) li:focus-within,
+    .index li:hover {
+      .index-row {
+        background: var(--paper-2);
+      }
+
+      .preview {
+        display: block;
+        opacity: 1;
+
+        @starting-style {
+          opacity: 0;
+        }
+      }
+    }
+  }
+}
+
+/* Arrival: what is on the first screen settles once, as the home page's folders do; the pieces below
+   rise a little as they come into view. Nothing waits for it: every word is there from the start. */
+@media (prefers-reduced-motion: no-preference) {
+  .case-head h1,
+  .case-lead,
+  .case-folder,
+  .index-row {
+    animation: case-settle var(--duration-enter) var(--ease-out) backwards;
+  }
+
+  .case-lead {
+    animation-delay: var(--stagger);
+  }
+
+  .case-folder {
+    animation-delay: calc(var(--stagger) * 2);
+  }
+
+  /* The first words in the folder after it, and the picture drawn the way its time runs. */
+  .case-consequence > * {
+    animation: case-settle var(--duration-enter) var(--ease-out) calc(var(--stagger) * 3) backwards;
+  }
+
+  .run-pictures > svg {
+    animation: case-draw-across 1100ms var(--ease-out) 600ms backwards;
+  }
+
+  .run-pictures > .trace-picture--tall {
+    animation-name: case-draw-down;
+  }
+
+  /* The rows one after another. */
+  .index-group:first-child li:nth-child(2) .index-row {
+    animation-delay: var(--stagger);
+  }
+
+  .index-group:first-child li:nth-child(3) .index-row {
+    animation-delay: calc(var(--stagger) * 2);
+  }
+
+  .index-group:first-child li:nth-child(4) .index-row {
+    animation-delay: calc(var(--stagger) * 3);
+  }
+
+  .index-group:first-child li:nth-child(5) .index-row {
+    animation-delay: calc(var(--stagger) * 4);
+  }
+
+  @supports (animation-timeline: view()) {
+    .case-code > *,
+    .case-sheet :is(h2, p),
+    .case-ways,
+    .case-next > *,
+    .run-told > *,
+    .index-group:not(:first-child) > :is(h2, p),
+    .index-group:not(:first-child) .index-row {
+      /* In full: the build's minifier would fold the timeline into the short form, which no
+         browser reads. */
+      animation-name: case-settle;
+      animation-timing-function: linear;
+      animation-fill-mode: backwards;
+      animation-timeline: view();
+      animation-range: entry 0% entry 60%;
+    }
+  }
+}
+
+@keyframes case-settle {
+  from {
+    transform: translateY(var(--space-5));
+  }
+}
+
+@keyframes case-draw-across {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+
+@keyframes case-draw-down {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+}

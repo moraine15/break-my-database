@@ -1,0 +1,88 @@
+---
+import { casePages } from '../../build/cases.ts';
+import type { CasePage } from '../../build/cases.ts';
+import TracePicture from '../../components/TracePicture.astro';
+import Base from '../../layouts/Base.astro';
+import '../../styles/cases.css';
+
+const pages = casePages();
+const groups: { title: string; about: string; cases: CasePage[] }[] = [
+  {
+    title: 'Five that break a rule',
+    about:
+      'Five rules look inside the servers after every event. Each of these mistakes breaks at least one.',
+    cases: pages.filter(({ told }) => told.caughtBy !== 'checker'),
+  },
+  {
+    title: 'Three only the checker sees',
+    about:
+      'In these runs all five rules hold to the end. The checker catches the mistake from what the clients asked and what they were told.',
+    cases: pages.filter(({ told }) => told.caughtBy === 'checker'),
+  },
+];
+---
+
+<Base
+  title="Eight planted Raft bugs, all caught · Break My Database"
+  description="Eight deliberate mistakes in a Raft database, each with a run that fails, the code that differs and the section of the paper it breaks."
+  path="/cases"
+  layout="own"
+>
+  <header class="case-head case-head--all">
+    <h1>Eight deliberate mistakes</h1>
+    <p class="case-lead">
+      Each case is one mistake in the database’s code, off until you switch it on in the Lab. Each
+      comes with a run that fails. The same run without the mistake passes every rule and the
+      checker.
+    </p>
+  </header>
+
+  <div class="case-folder paper">
+    <p class="case-tab">
+      <span>Cases</span>
+    </p>
+    {/* Pointing at a row, or moving the focus to its link, shows its picture in the one frame at
+         the right. Where there is no room or no pointer, each picture stands under its row. */}
+    <div class="index">
+      {groups.map((group) => (
+        <section class="index-group">
+          <h2>{group.title}</h2>
+          <p>{group.about}</p>
+          <ul>
+            {group.cases.map(({ bug, told, said, detail }) => (
+              <li>
+                <div class="index-row">
+                  <h3>
+                    <a href={`/cases/${bug}`}>{told.title}</a>
+                  </h3>
+                  <p>{told.line}</p>
+                </div>
+                <figure class="preview">
+                  <div class="preview-frame">
+                    <TracePicture
+                      picture={detail.picture}
+                      title={detail.title}
+                      describedBy={`said-${bug}`}
+                      length={440}
+                      faultNames={false}
+                      class="preview-wide"
+                    />
+                    <TracePicture
+                      picture={detail.picture}
+                      title={detail.title}
+                      describedBy={`said-${bug}`}
+                      length={220}
+                      faultNames={false}
+                      class="preview-narrow"
+                    />
+                    <figcaption id={`said-${bug}`}>{said}</figcaption>
+                  </div>
+                </figure>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  </div>
+</Base>

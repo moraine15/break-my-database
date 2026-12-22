@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { checkLinearizable } from '../engine/check/linearizable.ts';
 import { REQUEST_TIMEOUT } from '../engine/clients/client.ts';
 import type { Operation } from '../engine/clients/history.ts';
 import type { Fault } from '../engine/kernel/faults.ts';
@@ -17,7 +18,7 @@ import { failureIn } from '../engine/search/hunt.ts';
 import type { Failure } from '../engine/search/hunt.ts';
 import { KNOWN_RUNS } from '../engine/search/known.ts';
 import type { KnownFailure, KnownRun } from '../engine/search/known.ts';
-import { CASE_ORDER, cases, SEEDS_WITHOUT_A_FAILURE } from '../content/cases.ts';
+import { CASE_ORDER, cases, SEEDS_WITHOUT_A_FAILURE, SHOWS_EARLIER } from '../content/cases.ts';
 import type { Case, Excerpt } from '../content/cases.ts';
 import { verdictSaid } from '../lab/tables.ts';
 import { createPictureModel } from '../picture/model.ts';
@@ -60,8 +61,13 @@ export interface CasePage {
   readonly detail: Drawn;
   /** The longer stretch of the run around the detail, if the case asks for one. */
   readonly strip: Drawn | null;
-  /** The known run, stopped at the first event of the picture. */
+  /**
+   * The known run, stopped as long before the mistake first shows as the picture starts before the
+   * failure it tells: at the picture's own first event, unless the mistake shows earlier too.
+   */
   readonly link: RunLink;
+  /** A sentence that says when, if the mistake shows before the picture: the Lab opens there. */
+  readonly earlier: string | null;
   /** The Lab's address with that run in it. */
   readonly href: string;
   readonly code: readonly CodeCut[];
@@ -675,6 +681,36 @@ const written = (failure: Failure): KnownFailure =>
 const inWords = (failure: KnownFailure): string =>
   failure.kind === 'rule' ? `the rule ${failure.invariant}` : `the checker, ${failure.shape}`;
 
+/** The moment from which on no order explains the answers given so far, in a run that ends so. */
+function firstUnexplained(operations: readonly Operation[]): Micros {
+  const answers = operations
+    .flatMap(({ completedAt }) => (completedAt === null ? [] : [completedAt]))
+    .sort((a, b) => a - b);
+  /** The operations as they stood at a time: those asked by then, answered if they were by then. */
+  const until = (time: Micros): Operation[] =>
+    operations
+      .filter(({ invokedAt }) => invokedAt <= time)
+      .map((operation) =>
+        operation.completedAt !== null && operation.completedAt <= time
+          ? operation
+          : { ...operation, completedAt: null, result: null },
+      );
+  // What no order explains, no later answer mends, so the first such moment is found by halves:
+  // a dozen turns.
+  let low = 0;
+  let high = answers.length - 1;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    const time = answers[middle];
+    if (time !== undefined && checkLinearizable(until(time)).kind === 'violation') {
+      high = middle;
+    } else {
+      low = middle + 1;
+    }
+  }
+  return answers[low] ?? micros(0);
+}
+
 /**
  * One case, from its known run. A run that does not fail, or fails in another way than it is known
  * to, stops the build: the page would show a clean run as a failing one, or tell another story.
@@ -687,7 +723,7 @@ export function casePage(bug: PlantedBug, known: KnownRun = KNOWN_RUNS[bug]): Ca
 
   const run = createRun(description);
   run.runUntil(from);
-  const link: RunLink = { description, events: run.events(), fingerprint: run.fingerprint() };
+  let link: RunLink = { description, events: run.events(), fingerprint: run.fingerprint() };
   let atFailure: ClusterView | null = null;
   // Ends by itself: 120 simulated seconds or 60,000 events.
   while (run.step()) {
@@ -711,6 +747,15 @@ export function casePage(bug: PlantedBug, known: KnownRun = KNOWN_RUNS[bug]): Ca
   }
   if (failure.at < from || failure.at > to) {
     stop(bug, `it fails at ${seconds(failure.at)} s, outside its picture`);
+  }
+
+  // A broken rule is seen as it breaks. The checker names one answer it cannot explain, and the
+  // run may have given others before it: the Lab would then open on a run that has failed already.
+  const first = failure.kind === 'rule' ? failure.at : firstUnexplained(run.operations());
+  if (first < from) {
+    const sooner = createRun(description, { trace: false });
+    sooner.runUntil(micros(first - (failure.at - from)));
+    link = { description, events: sooner.events(), fingerprint: sooner.fingerprint() };
   }
 
   const trace = run.trace();
@@ -757,6 +802,7 @@ export function casePage(bug: PlantedBug, known: KnownRun = KNOWN_RUNS[bug]): Ca
     strip:
       told.strip === undefined ? null : drawn(inMicros(told.strip.from), inMicros(told.strip.to)),
     link,
+    earlier: first < from ? SHOWS_EARLIER.replace('{{first}}', moment(first)) : null,
     href: `/lab#r=${encodeRunLink(link)}`,
     code: told.code.map((excerpt) => cutCode(bug, readFileSync(excerpt.file, 'utf8'), excerpt)),
     rest: told.rest === undefined ? null : { text: told.rest.text, href: onGitHub(told.rest.file) },

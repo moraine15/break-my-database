@@ -7,9 +7,12 @@ import type { Excerpt } from '../../src/content/cases.ts';
 import { nodeId } from '../../src/engine/kernel/units.ts';
 import { decodeRunLink } from '../../src/engine/record/link.ts';
 import { createRun, PLANTED_BUGS } from '../../src/engine/run.ts';
-import type { PlantedBug } from '../../src/engine/run.ts';
-import { failureOf } from '../../src/engine/search/hunt.ts';
+import type { PlantedBug, Verdict } from '../../src/engine/run.ts';
+import { failureIn, failureOf } from '../../src/engine/search/hunt.ts';
 import { KNOWN_RUNS } from '../../src/engine/search/known.ts';
+import type { FromWorker } from '../../src/lab/protocol.ts';
+import { createSession } from '../../src/lab/session.ts';
+import { verdictSaid } from '../../src/lab/tables.ts';
 
 // The eight known runs as the case pages show them. The numbers move whenever the engine's
 // behaviour does, and the words with them: when one changes, read the new run's trace
@@ -113,8 +116,8 @@ describe('the eight cases', { timeout: 120_000 }, () => {
     expect([consequence, caption, catches, found].join('\n')).not.toMatch(/\{\{|undefined|NaN/);
   });
 
-  it.each(BUGS)('the link of "%s" opens its known run just before it fails', (bug) => {
-    const { href, link, detail, failure } = page(bug);
+  it.each(BUGS)('the link of "%s" holds its known run, stopped before it fails', (bug) => {
+    const { href, link } = page(bug);
     const read = decodeRunLink(href.slice('/lab#r='.length));
     if (!read.ok) throw new Error(read.reason);
     expect(read.link).toEqual(link);
@@ -122,8 +125,61 @@ describe('the eight cases', { timeout: 120_000 }, () => {
     const run = createRun(link.description, { trace: false });
     while (run.events() < link.events) run.step();
     expect(run.fingerprint()).toBe(link.fingerprint);
-    expect(run.now()).toBeGreaterThanOrEqual(detail.from);
-    expect(run.now()).toBeLessThan(failure.at);
+    expect(failureIn(run)).toBeUndefined();
+  });
+
+  // The Lab's own session, without a page: opened from the link and played at the speed it opens
+  // at. It stops by itself where the mistake first shows, which for two of the runs is before the
+  // failure that the checker names once the whole run is over.
+  it.each(BUGS)('the Lab opens "%s" before it fails, and Play runs into the failure', (bug) => {
+    const { href, link, said, failure, detail, earlier } = page(bug);
+    const session = createSession();
+    let state: Extract<FromWorker, { kind: 'state' }> | undefined;
+    let verdict: Verdict | null = null;
+    const work = (): void => {
+      for (let call = 0; call < 20_000 && (session.busy() || state?.playing === true); call += 1) {
+        for (const message of session.work(16)) {
+          if (message.kind === 'state') state = message;
+          else if (message.kind === 'verdict') verdict = message.verdict;
+        }
+      }
+    };
+    session.take({ kind: 'open', link: href.slice('/lab#r='.length) });
+    work();
+    expect(state).toMatchObject({ events: link.events, playing: false, pausedBy: null });
+    expect(verdictSaid(verdict).failed).toBe(false);
+
+    session.take({ kind: 'play', speed: 'twentieth' });
+    work();
+    expect(state).toMatchObject({ playing: false, pausedBy: 'failure' });
+    const stopped = state?.now ?? 0;
+    const shown = verdictSaid(verdict);
+    if (earlier === null) {
+      expect(stopped).toBe(failure.at);
+      // Of a stale read the Lab says, before anyone has read the new value, that it was lost.
+      expect(shown.said).toContain(
+        failure.kind === 'rule' ? said : said.slice(0, said.indexOf(' s, after')),
+      );
+    } else {
+      expect(stopped).toBeLessThan(detail.from);
+      expect(shown.badge).toBe('Answers not linearizable');
+      expect(plain(earlier)).toContain(
+        `first at ${(Math.floor(stopped / 10_000) / 100).toFixed(2)} s`,
+      );
+    }
+  });
+
+  it('two of the runs show their mistake before the picture, and their pages say when', () => {
+    const said = CASE_ORDER.flatMap((bug) => {
+      const { earlier } = page(bug);
+      return earlier === null ? [] : [[bug, plain(earlier)]];
+    });
+    const words = (time: string): string =>
+      `In this run the mistake shows before the picture too, first at ${time} s. The Lab opens just before that.`;
+    expect(said).toEqual([
+      ['read-from-memory', words('76.44')],
+      ['apply-twice', words('44.05')],
+    ]);
   });
 
   // The last paragraph of its page.

@@ -1,0 +1,42 @@
+---
+import type { CodeCut } from '../build/cases.ts';
+
+// A piece of the engine's source as it stands, the lines a planted bug changes marked: by a block
+// of ink with a point at its left end, and by a word that a screen reader hears. The box scrolls
+// sideways by itself where a line is longer than it, so it can be focused and scrolled by keyboard.
+
+interface Props {
+  code: CodeCut;
+}
+
+const { file, from, to, href, lines } = Astro.props.code;
+const where = `${file}, lines ${String(from)} to ${String(to)}`;
+const several = lines.filter((line) => line.changed).length > 1;
+
+// Lines that follow one another and are both marked, or both not, stand in one block.
+const blocks: { changed: boolean; lines: string[] }[] = [];
+for (const { text, changed } of lines) {
+  const last = blocks.at(-1);
+  if (last?.changed === changed) {
+    last.lines.push(text);
+  } else {
+    blocks.push({ changed, lines: [text] });
+  }
+}
+---
+
+<figure class="code">
+  <pre
+    class="code-box"
+    tabindex="0"
+    role="region"
+    aria-label={where}
+  ><code>{blocks.map((block) => block.changed ? <mark class="code-bug">{block.lines.map((line) => <><span class="code-word">Bug: </span>{`${line}\n`}</>)}</mark> : <span class="code-same">{block.lines.map((line) => `${line}\n`)}</span>)}</code></pre>
+  <figcaption class="code-note">
+    <a href={href}>{where}</a>
+    <span>
+      The bug changes what the marked {several ? 'lines do' : 'line does'}, and only while it is
+      switched on.
+    </span>
+  </figcaption>
+</figure>

@@ -58,6 +58,13 @@ export interface Case {
  */
 export const SEEDS_WITHOUT_A_FAILURE = 5_000;
 
+/**
+ * Beside the way to the Lab, where the mistake shows in the run before the picture's failure, which
+ * is the one the checker names when the whole run is over.
+ */
+export const SHOWS_EARLIER =
+  'In this run the mistake shows before the picture too, first at {{first}}\u00a0s. The Lab opens just before that.';
+
 /** Where a leader takes a read: answered at once, or put in the log like a write. */
 const A_READ_ARRIVES: Excerpt = {
   file: 'src/engine/raft/step.ts',

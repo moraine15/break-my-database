@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { CASE_ORDER } from '../../src/content/cases.ts';
 import { site } from '../../src/site.config';
 
 describe('files for crawlers and researchers', () => {
@@ -19,9 +20,13 @@ describe('files for crawlers and researchers', () => {
     );
   });
 
-  it('the sitemap lists the home page, the colophon and the Lab and nothing else', () => {
+  it('the sitemap lists the home page, the cases, the colophon and the Lab and nothing else', () => {
     const xml = readFileSync('dist/sitemap-0.xml', 'utf8');
     const addresses = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]).sort();
-    expect(addresses).toEqual([`${site.url}/`, `${site.url}/colophon`, `${site.url}/lab`]);
+    expect(addresses).toEqual(
+      ['/', '/cases', ...CASE_ORDER.map((bug) => `/cases/${bug}`), '/colophon', '/lab']
+        .map((path) => `${site.url}${path}`)
+        .sort(),
+    );
   });
 });
