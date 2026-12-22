@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { casePages } from '../../src/build/cases.ts';
 import { recordedRun } from '../../src/build/recorded-run.ts';
+import { numbers } from '../../src/build/runs.ts';
+import { campaign } from '../../src/content/campaign.ts';
+import { tests } from '../../src/content/tests.ts';
 import { CASE_ORDER } from '../../src/content/cases.ts';
 import { credits } from '../../src/content/credits.ts';
 import type { Credit, PictureName } from '../../src/content/credits.ts';
@@ -135,6 +138,28 @@ describe('every built page', () => {
       if (licence.url !== null) expect(foot).toContain(`href="${licence.url}"`);
     }
   });
+});
+
+describe('the home page', () => {
+  it(
+    'prints the numbers of this build, and of the two files the tools write',
+    { timeout: 120_000 },
+    () => {
+      const home = pages.find((page) => page.file === 'index.html')?.html ?? '';
+      const { events, answered, tests: all, caught, recovery } = numbers();
+      const printed = [...home.matchAll(/<p class="figure">\s*<span class="unseen">([^<]*)</g)];
+      expect(printed.map(([, figure]) => figure)).toEqual([
+        ...[events, answered, campaign.seeds, all, caught].map((value) =>
+          value.toLocaleString('en'),
+        ),
+        (recovery / 1_000_000).toFixed(2),
+      ]);
+      const { code, build, browser } = tests.sums;
+      expect(plain(home)).toContain(
+        `tests: ${code.toLocaleString('en')} of the code, ${String(build)} of the built pages and ${String(browser)} in real browsers`,
+      );
+    },
+  );
 });
 
 describe('the Lab page', () => {

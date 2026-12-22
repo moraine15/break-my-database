@@ -205,23 +205,48 @@ for (const width of WIDTHS) {
   });
 }
 
-for (const width of [390, 768, 1440]) {
-  test(`the figures stand on one decimal point at ${String(width)} pixels`, async ({ page }) => {
+for (const width of [...WIDTHS, 640, 959, 960]) {
+  test(`the figures stand on one decimal point at ${String(width)} pixels, and a longer one still fits`, async ({
+    page,
+  }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
-    const { wholes, parts } = await page.locator('.numbers').evaluate(async (section) => {
-      await document.fonts.ready;
-      const boxes = (selector: string) =>
-        [...section.querySelectorAll(selector)].map((element) => element.getBoundingClientRect());
-      return {
-        wholes: boxes('.figure-whole').map(({ right }) => right),
-        parts: boxes('.figure-part').map(({ left }) => left),
-      };
-    });
-    expect(wholes).toHaveLength(6);
-    expect(parts).toHaveLength(1);
-    for (const end of [...wholes, ...parts]) expect(end).toBeCloseTo(wholes[0] ?? 0, 0);
+    // The counts grow: the second time the first figure has a digit more than it has today.
+    for (const longer of [false, true]) {
+      const { wholes, parts, sheet, figures, words } = await page
+        .locator('.numbers')
+        .evaluate(async (section, grown) => {
+          await document.fonts.ready;
+          const first = section.querySelector('.figure-whole');
+          if (grown && first !== null) first.textContent = `8,${first.textContent.trim()}`;
+          const boxes = (selector: string) =>
+            [...section.querySelectorAll(selector)].map((element) => {
+              const { left, right } = element.getBoundingClientRect();
+              return { left, right, width: right - left };
+            });
+          const padding = Number.parseFloat(getComputedStyle(section).paddingLeft);
+          const { left, right } = section.getBoundingClientRect();
+          return {
+            wholes: boxes('.figure-whole'),
+            parts: boxes('.figure-part'),
+            sheet: { left: left + padding, right: right - padding },
+            figures: boxes('.figure-whole, .figure-part'),
+            words: boxes('.figure-caption'),
+          };
+        }, longer);
+      expect(wholes).toHaveLength(6);
+      expect(parts).toHaveLength(1);
+      const point = wholes[0]?.right ?? Number.NaN;
+      for (const end of [...wholes.map(({ right }) => right), parts[0]?.left]) {
+        expect(end).toBeCloseTo(point, 0);
+      }
+      for (const { left, right } of [...figures, ...words]) {
+        expect(left).toBeGreaterThanOrEqual(sheet.left - 1);
+        expect(right).toBeLessThanOrEqual(sheet.right + 1);
+      }
+      for (const { width: across } of words) expect(across).toBeGreaterThan(220);
+    }
   });
 }
 
@@ -328,6 +353,38 @@ test.describe('the deck', () => {
       expect(faint).toBe(0);
     });
   }
+});
+
+test('a picture of the whole page, taken without scrolling, shows every part where it belongs', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  // Within a paper everything stands as it does at rest: only whole papers and rows are moved.
+  const inside = () =>
+    page.evaluate(() =>
+      ['.itinerary-slip', '.itinerary-drawn', '.numbers li', '.slip', '.runs-words'].flatMap(
+        (piece) =>
+          [...document.querySelectorAll(piece)].map((paper) => {
+            const from = paper.getBoundingClientRect().top;
+            return [...paper.querySelectorAll('p, h2, h3, li, figcaption')].map((part) =>
+              Math.round(part.getBoundingClientRect().top - from),
+            );
+          }),
+      ),
+    );
+  const before = await inside();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await inside()).toEqual(before);
+  await page.emulateMedia({ reducedMotion: 'no-preference', media: 'print' });
+  const moved = await page.evaluate(
+    () =>
+      document
+        .getAnimations()
+        .filter(({ timeline }) => timeline !== null && !(timeline instanceof DocumentTimeline))
+        .length,
+  );
+  expect(moved).toBe(0);
 });
 
 test('nothing further down is animated where less motion is asked for', async ({ page }) => {
