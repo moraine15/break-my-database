@@ -18,12 +18,17 @@ const NO_MAJORITY =
 // Elections take 0.15 to 0.3 s of the run as a rule and two or three tries at times: 20 times
 // that at 1/20 speed.
 const AN_ELECTION = 40_000;
+/** How long the live picture has to come, where a test is not about that: a page load may stall. */
+const LIVE_WITHIN = 15_000;
+/** What the caption ends with once nothing more can happen in the run. */
+const OVER = 'Paused. Play starts a new run.';
 
 /**
  * Wraps `Worker` in the page, so that a test can read what passes between the page and its worker:
  * the run's time and whether it plays, and what the page asked for. With `__speed` every run plays
- * at that speed; with `__silence` the first worker is not heard any more; with `__refuse` no later
- * one starts, as one whose file will not load.
+ * at that speed. It keeps where each `pause` was asked for: the run's time in the state that made
+ * the page ask, and in the one before. With `__silence` the first worker is not heard any more; with `__refuse` no later
+ * one starts, as one whose file will not load. It counts the workers made, and those ended.
  */
 const WATCH_WORKER = `
 (() => {
@@ -31,8 +36,12 @@ const WATCH_WORKER = `
   let made = 0;
   window.__asked = [];
   window.__state = null;
+  window.__pauses = [];
+  window.__made = 0;
+  window.__ended = 0;
   window.Worker = function (url, options) {
     made += 1;
+    window.__made = made;
     if (made > 1 && window.__refuse) {
       const fake = new EventTarget();
       fake.postMessage = () => {};
@@ -42,6 +51,11 @@ const WATCH_WORKER = `
     }
     const first = made === 1;
     const worker = new Real(url, options);
+    const terminate = worker.terminate.bind(worker);
+    worker.terminate = () => {
+      window.__ended += 1;
+      terminate();
+    };
     const post = worker.postMessage.bind(worker);
     worker.postMessage = (message) => {
       if (message.kind !== 'ping') window.__asked.push(message.kind);
@@ -51,8 +65,13 @@ const WATCH_WORKER = `
     worker.addEventListener = (type, listener) =>
       add(type, type !== 'message' ? listener : (event) => {
         if (first && window.__silence) return;
+        const before = window.__state;
+        const asked = window.__asked.length;
         if (event.data.kind === 'state') window.__state = event.data;
         listener(event);
+        if (window.__asked.slice(asked).includes('pause')) {
+          window.__pauses.push({ before: before?.now ?? -1, now: window.__state.now });
+        }
       });
     return worker;
   };
@@ -62,6 +81,9 @@ const WATCH_WORKER = `
 interface Watched {
   __asked: string[];
   __state: { now: number; playing: boolean; events: number } | null;
+  __pauses: { before: number; now: number }[];
+  __made: number;
+  __ended: number;
   __speed?: string;
   __silence?: boolean;
   __refuse?: boolean;
@@ -108,11 +130,39 @@ function problemsOf(page: Page): string[] {
   return problems;
 }
 
-async function liveHome(page: Page): Promise<void> {
+async function liveHome(page: Page, within = LIVE_WITHIN): Promise<void> {
   await page.addInitScript(WATCH_WORKER);
   await page.goto('/');
-  await expect(canvas(page)).toBeVisible({ timeout: 5_000 });
+  await expect(canvas(page)).toBeVisible({ timeout: within });
 }
+
+/** Every run of the page plays at this speed, instead of 1/20. */
+const playAt = (page: Page, speed: string): Promise<void> =>
+  page.addInitScript((value) => {
+    (window as unknown as Watched).__speed = value;
+  }, speed);
+
+const silence = (page: Page): Promise<void> =>
+  page.evaluate(() => {
+    (window as unknown as Watched).__silence = true;
+  });
+
+/** Presses "Break it" until three servers are cut off, each press once the last cut is said. */
+async function cutThree(page: Page): Promise<void> {
+  const caption = page.locator('#trace-caption');
+  for (let cuts = 1; cuts <= 3; cuts += 1) {
+    const before = await said(page);
+    await breakIt(page).click();
+    await expect(caption).not.toHaveText(before);
+    await expect(caption).toHaveText(cuts < 3 ? / won term / : new RegExp(NO_MAJORITY), {
+      timeout: AN_ELECTION,
+    });
+  }
+}
+
+/** The page's foot, from the page's top. */
+const foot = (page: Page): Promise<number> =>
+  page.locator('footer').evaluate((element) => element.getBoundingClientRect().top + scrollY);
 
 /** The page as it was built: the still picture, its words and the link. */
 async function expectStill(page: Page): Promise<void> {
@@ -131,7 +181,7 @@ test('the still picture gives way to a fresh run that plays, within five seconds
   const problems = problemsOf(page);
   const workers: string[] = [];
   page.on('worker', (worker) => workers.push(new URL(worker.url()).pathname));
-  await liveHome(page);
+  await liveHome(page, 5_000);
 
   const id = page.locator('#run-id');
   await expect(id).toHaveText(ID);
@@ -344,7 +394,7 @@ test('the run rests while the folder is out of view, and goes on when it comes b
   await page.addInitScript(WATCH_WORKER);
   await page.goto('/');
   // The folder is under this small screen's foot: the live picture is there, and nothing plays.
-  await expect(page.locator('#trace')).toHaveClass(/\bis-live\b/, { timeout: 5_000 });
+  await expect(page.locator('#trace')).toHaveClass(/\bis-live\b/, { timeout: LIVE_WITHIN });
   const start = await now(page);
   await page.waitForTimeout(500);
   expect(await plays(page)).toBe(false);
@@ -391,29 +441,92 @@ test('the run rests while the tab is hidden', async ({ page }) => {
 test('the run stops by itself at 30 s with no cut and 10 s after one, says so, and Play goes on', async ({
   page,
 }) => {
-  await page.addInitScript(() => {
-    (window as unknown as Watched).__speed = 'full';
-  });
+  await playAt(page, 'full');
   await liveHome(page);
+  const pauses = () => page.evaluate(() => (window as unknown as Watched).__pauses);
   await expect(page.locator('#trace-caption')).toHaveText(/^n[1-5] leads term \d+\. Paused\.$/, {
     timeout: 15_000,
   });
-  // As fast as it goes, a slice of the run is a few seconds long: it stops in the first past it.
-  const stopped = await now(page);
-  expect(stopped).toBeGreaterThanOrEqual(30_000_000);
-  expect(stopped).toBeLessThan(40_000_000);
   await expect(play(page)).toBeVisible();
+  // A slice of the run is long at this speed, how long is the machine's affair: the page asks for
+  // the pause at the first state it hears past the stop, and not before.
+  const [first] = await pauses();
+  expect(first?.before).toBeLessThan(30_000_000);
+  expect(first?.now).toBeGreaterThanOrEqual(30_000_000);
 
   await breakIt(page).click();
   await expect(page.locator('#trace-caption')).toHaveText(/ won term .*\. Paused\.$/, {
     timeout: 15_000,
   });
-  const after = await now(page);
-  expect(after).toBeGreaterThanOrEqual(stopped + 10_000_000);
-  expect(after).toBeLessThan(stopped + 20_000_000);
+  const decoded = decodeRunLink(
+    ((await toLab(page).getAttribute('href')) ?? '').slice('/lab#r='.length),
+  );
+  const [cut] = decoded.ok ? decoded.link.description.interventions : [];
+  const cutAt = cut?.at ?? Number.NaN;
+  const asked = await pauses();
+  expect(asked).toHaveLength(2);
+  expect(asked[1]?.before).toBeLessThan(cutAt + 10_000_000);
+  expect(asked[1]?.now).toBeGreaterThanOrEqual(cutAt + 10_000_000);
 
+  await expect.poll(() => plays(page)).toBe(false);
+  const after = await now(page);
   await play(page).click();
   await expect.poll(() => now(page)).toBeGreaterThan(after);
+});
+
+test('stopped with three servers cut off, Play starts a new run, and there is a leader to cut off again', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await playAt(page, 'full');
+  await liveHome(page);
+  await cutThree(page);
+  const caption = page.locator('#trace-caption');
+  await expect(caption).toHaveText(new RegExp(`${NO_MAJORITY} ${OVER}$`), { timeout: 15_000 });
+  await expect(breakIt(page)).toHaveAttribute('aria-disabled', 'true');
+  const old = (await page.locator('#run-id').textContent()) ?? '';
+
+  await play(page).click();
+  await expect(page.locator('#run-id')).not.toHaveText(old);
+  await expect(caption).toHaveText(/^n[1-5] leads term \d+\./);
+  await expect(toLab(page)).toHaveCount(0);
+  await expect(breakIt(page)).not.toHaveAttribute('aria-disabled');
+  await expect(breakIt(page)).not.toHaveAttribute('aria-describedby');
+  await breakIt(page).click();
+  await expect(caption).toHaveText(CUT);
+  await expect(toLab(page)).toBeVisible();
+});
+
+for (const width of [320, 390, 700, 1000, 1440]) {
+  test(`the page's foot stays where it is under the longest caption, at ${String(width)} pixels`, async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize({ width, height: 900 });
+    await playAt(page, 'full');
+    await liveHome(page);
+    await page.evaluate(() => document.fonts.ready);
+    const before = await foot(page);
+    await cutThree(page);
+    await expect(page.locator('#trace-caption')).toContainText(OVER, { timeout: 15_000 });
+    expect(await foot(page)).toBe(before);
+  });
+}
+
+test('reduced motion switched on while the run plays pauses it, and Play still goes on', async ({
+  page,
+}) => {
+  await liveHome(page);
+  await expect.poll(() => plays(page)).toBe(true);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(play(page)).toBeVisible();
+  await expect.poll(() => plays(page)).toBe(false);
+  await expect(canvas(page)).toBeVisible();
+  const held = await now(page);
+  await page.waitForTimeout(400);
+  expect(await now(page)).toBe(held);
+  await play(page).click();
+  await expect.poll(() => now(page)).toBeGreaterThan(held);
 });
 
 test.describe('with reduced motion asked for', () => {
@@ -426,7 +539,7 @@ test.describe('with reduced motion asked for', () => {
     const problems = problemsOf(page);
     await page.addInitScript(WATCH_WORKER);
     await page.goto('/');
-    await expect(breakIt(page)).toBeVisible({ timeout: 5_000 });
+    await expect(breakIt(page)).toBeVisible({ timeout: LIVE_WITHIN });
     await expect(page.getByRole('link', { name: 'Break it', exact: true })).toHaveCount(0);
     await page.waitForTimeout(1_000);
     await expectStill(page);
@@ -443,19 +556,23 @@ test.describe('with reduced motion asked for', () => {
     expect(problems).toEqual([]);
   });
 
-  test('after a restart of the worker nothing moves until it is pressed again', async ({
+  test('after three cuts and a restart of the worker nothing moves, and "Break it" works again', async ({
     page,
   }) => {
-    test.setTimeout(60_000);
+    test.setTimeout(90_000);
+    // A fifth of real time: three elections take a few seconds.
+    await playAt(page, 'fifth');
     await page.addInitScript(WATCH_WORKER);
     await page.goto('/');
-    await breakIt(page).click({ timeout: 5_000 });
+    await expect(breakIt(page)).toBeVisible({ timeout: LIVE_WITHIN });
+    await cutThree(page);
     await expect(canvas(page)).toBeVisible();
-    await page.evaluate(() => {
-      (window as unknown as Watched).__silence = true;
-    });
+    await expect(breakIt(page)).toHaveAttribute('aria-disabled', 'true');
+    await silence(page);
     await expect(canvas(page)).toHaveCount(0, { timeout: 10_000 });
     await expectStill(page);
+    await expect(breakIt(page)).not.toHaveAttribute('aria-disabled');
+    await expect(breakIt(page)).not.toHaveAttribute('aria-describedby');
     await breakIt(page).click();
     await expect(canvas(page)).toBeVisible();
     await expect(page.locator('#trace-caption')).toHaveText(CUT);
@@ -531,10 +648,22 @@ test('when no worker will start again, the page is the still page, and "Break it
   expect(problems).toEqual([]);
 });
 
-test('a worker whose file will not load leaves the page as it was built', async ({ page }) => {
+test('when the worker’s file will not load the page gives up, and stays as it was built', async ({
+  page,
+}) => {
+  await page.addInitScript(WATCH_WORKER);
   await page.route(/\/_astro\/worker-[\w-]+\.js$/, (route) => route.abort());
   await page.goto('/');
-  await page.waitForTimeout(3_000);
+  // Three tries, each worker ended, the last one too: a page that still waited would have the
+  // last one running, and ask it every second whether it answers.
+  const tries = () =>
+    page.evaluate(() => {
+      const { __made: made, __ended: ended } = window as unknown as Watched;
+      return { made, ended };
+    });
+  await expect.poll(tries, { timeout: LIVE_WITHIN }).toEqual({ made: 3, ended: 3 });
+  await page.waitForTimeout(1_500);
+  expect(await tries()).toEqual({ made: 3, ended: 3 });
   await expectStill(page);
   await expect(page.getByRole('link', { name: 'Break it', exact: true })).toBeVisible();
   await expect(breakIt(page)).toHaveCount(0);
@@ -577,17 +706,7 @@ test.describe('accessibility', () => {
     test.setTimeout(150_000);
     await liveHome(page);
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-    for (let cuts = 1; cuts <= 3; cuts += 1) {
-      const before = await said(page);
-      await breakIt(page).click();
-      await expect(page.locator('#trace-caption')).not.toHaveText(before);
-      if (cuts < 3) {
-        await expect(page.locator('#trace-caption')).toHaveText(WON, { timeout: AN_ELECTION });
-      }
-    }
-    await expect(page.locator('#trace-caption')).toContainText(NO_MAJORITY, {
-      timeout: AN_ELECTION,
-    });
+    await cutThree(page);
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   });
 });
