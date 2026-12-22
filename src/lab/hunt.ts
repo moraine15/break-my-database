@@ -80,8 +80,8 @@ export function endSaid(done: HuntDone, { from, bug, messages }: Hunted): string
     return failure === null ? stopped : `${stopped} The last one, ${last}, fails.`;
   }
   if (failure !== null) {
-    const network = messages ? ', on a network that loses, repeats and delays messages,' : '';
-    return `Seed ${last} fails with ${faultsSaid(faults ?? 0)}${network} by ${hundredths(failure.at)} s: ${failureSaid(failure)}`;
+    const network = messages ? ', on a network that loses, repeats and delays messages' : '';
+    return `Seed ${last} fails with ${faultsSaid(faults ?? 0)} by ${hundredths(failure.at)} s${network}: ${failureSaid(failure)}`;
   }
   const said = [`No failure in ${seeds}.`];
   if (undecided > 0) {

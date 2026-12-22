@@ -664,6 +664,11 @@ button.lab-control:active:not(:disabled) {
   gap: var(--space-3);
 }
 
+/* Only one of the two is shown, always in the same place. */
+.lab-hunt p + p {
+  margin-top: 0;
+}
+
 .lab-real-bug {
   max-width: none;
   margin-top: var(--space-3);

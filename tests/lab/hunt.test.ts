@@ -104,7 +104,7 @@ describe('what the panel says at the end', () => {
 
   it('says so when the smallest run still loses and repeats messages', () => {
     expect(said({ outcome: 'found', faults: 1, failure: RULE }, { messages: true })).toBe(
-      `Seed 5E21-0A7C fails with 1 fault, on a network that loses, repeats and delays messages, by 0.94 s: ${RULE_SAID}`,
+      `Seed 5E21-0A7C fails with 1 fault by 0.94 s, on a network that loses, repeats and delays messages: ${RULE_SAID}`,
     );
   });
 
