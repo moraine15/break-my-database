@@ -12,6 +12,10 @@
   --paper-4: #cbba9d;
   --paper-5: #c2af90;
 
+  /* What an archive picture is multiplied onto before the ink is screened over it, so that its
+     white comes out as --paper: worked out from the two, and held to them by a test. */
+  --paper-plate: #e5d485;
+
   /* The cobalt as a full field behind the paper, and what is set on it. */
   --ground: var(--ink);
   --on-ground: var(--paper);

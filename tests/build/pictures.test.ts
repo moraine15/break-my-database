@@ -83,3 +83,21 @@ describe('the archive pictures', () => {
     expect(alt).toMatch(/^[A-Z][^.]{20,}\.$/);
   });
 });
+
+describe("the pictures' one ink", () => {
+  // The stylesheet multiplies a gray picture onto --paper-plate, then screens the ink over it.
+  // Black has to come out as the ink, and white as the paper.
+  it('turns white into the paper exactly', () => {
+    const tokens = readFileSync('src/styles/tokens.css', 'utf8');
+    const token = (name: string): number[] => {
+      const hex = new RegExp(`--${name}: #([0-9a-f]{6});`).exec(tokens)?.[1] ?? '';
+      return [0, 2, 4].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+    };
+    const [plate, ink] = [token('paper-plate'), token('ink')];
+    const white = plate.map((value, at) => {
+      const over = ink[at] ?? NaN;
+      return Math.round(value + over - (value * over) / 255);
+    });
+    expect(white).toEqual(token('paper'));
+  });
+});

@@ -258,6 +258,46 @@ a:hover {
   fill: var(--paper);
 }
 
+/* An archive picture. It takes the width it is given and its own shape, or the box a page gives. */
+.picture {
+  display: block;
+}
+
+.picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Its one ink: the gray picture multiplied onto a tone of paper, and the ink screened over both, so
+   that black is the ink and white is the paper. The box is isolated: nothing behind it takes part.
+   Until the file arrives the box is plain paper. In print, in forced colours and where blending is
+   missing, the picture is the gray it was made in. */
+@media screen and (forced-colors: none) {
+  @supports (mix-blend-mode: screen) and (isolation: isolate) {
+    .picture {
+      position: relative;
+      isolation: isolate;
+      background: var(--paper-plate);
+      color: var(--ink);
+    }
+
+    .picture img {
+      mix-blend-mode: multiply;
+    }
+
+    .picture::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: var(--ink);
+      mix-blend-mode: screen;
+      pointer-events: none;
+    }
+  }
+}
+
 /* A reading page: one paper sheet on the ground. */
 .sheet {
   max-width: 44rem;

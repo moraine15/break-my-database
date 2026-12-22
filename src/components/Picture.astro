@@ -1,0 +1,59 @@
+---
+import { credits } from '../content/credits.ts';
+import type { Credit, PictureName } from '../content/credits.ts';
+
+// A picture from an open archive, printed in the site's one ink by `.picture` in base.css. It fills
+// the width it is given, in its own shape. A page that gives it a height too gets it cut to fit, and
+// says which part stays with `object-position` on the img. It sits on --paper, never on another tone.
+
+interface Common {
+  /** The picture is an ornament here, and the words beside it say all it says: no text for it. */
+  ornament?: boolean;
+  /** `eager` for a picture on the first screen. */
+  loading?: 'lazy' | 'eager';
+  decoding?: 'async' | 'sync' | 'auto';
+  /** A class of the page's own, to place it. */
+  class?: string;
+}
+
+type Props = Common &
+  (
+    | {
+        name: PictureName;
+        /** How wide the page shows it, as in the `sizes` attribute. */
+        sizes: string;
+        stamp?: false;
+      }
+    // The small upright cut, which only the train schedule has.
+    | { name: 'trainSchedule'; stamp: true; sizes?: undefined }
+  );
+
+const {
+  name,
+  sizes,
+  stamp = false,
+  ornament = false,
+  loading = 'lazy',
+  decoding = 'async',
+  class: own,
+} = Astro.props;
+const picture: Credit = credits[name];
+const [narrowest] = picture.files;
+const file = (stamp ? picture.stamp : undefined) ?? narrowest;
+const srcset = stamp
+  ? undefined
+  : picture.files.map((each) => `/pictures/${each.file} ${String(each.width)}w`).join(', ');
+---
+
+<span class:list={['picture', own]}>
+  <img
+    src={`/pictures/${file.file}`}
+    srcset={srcset}
+    sizes={sizes}
+    width={file.width}
+    height={file.height}
+    alt={ornament ? '' : picture.alt}
+    loading={loading}
+    decoding={decoding}
+  />
+</span>
