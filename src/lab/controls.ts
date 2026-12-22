@@ -256,6 +256,12 @@ export function faultFromForm(kind: Fault['kind'], fields: FaultFields, servers 
 /** Whether a run's description has chaos on: either kind of it. */
 export const hasChaos = (chaos: Chaos): boolean => chaos.messages || chaos.schedule;
 
+/** 32 random bits for a fresh run's seed, so that its id reads XXXX-XXXX. */
+export function randomLow(): number {
+  const [low = 0] = crypto.getRandomValues(new Uint32Array(1));
+  return low;
+}
+
 /**
  * The run New run starts: a fresh seed, the chosen bug kept. A planted bug shows only under
  * faults, so with one chosen the run has chaos on; with none, chaos is as the switch shows.

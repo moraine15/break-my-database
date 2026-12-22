@@ -145,13 +145,84 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-3) var(--space-5);
 }
 
+.folder-head [hidden] {
+  display: none;
+}
+
 .run-seed {
+  margin: 0 0 0 auto;
   font-size: var(--step-small);
   font-variant-numeric: tabular-nums;
+}
+
+/* What stands beside the button and the run's id once the run is live: words, underlined as a link
+   is, each a 44px target. The target is let out over the space around the row, so that nothing on
+   the page moves when they come. */
+.quiet {
+  display: inline-flex;
+  align-items: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  margin-block: calc((1lh - 2.75rem) / 2);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--step-small);
+  font-weight: 600;
+  line-height: 1.25;
+  text-decoration: underline;
+  text-decoration-thickness: 0.07em;
+  text-underline-offset: 0.18em;
+}
+
+.quiet:hover {
+  text-decoration-thickness: 0.14em;
+}
+
+.quiet:active {
+  transform: translateY(1px);
+}
+
+/* Beside the run's id, which keeps its place at the right end of the row. */
+.run-pause {
+  justify-content: flex-end;
+  margin-left: auto;
+}
+
+.run-pause:not([hidden]) + .run-seed {
+  margin-left: calc(var(--space-3) - var(--space-5));
+}
+
+/* The live picture is a canvas laid over the still one, which keeps its place on the page and is
+   only made invisible: whatever the screen, the one is exactly where and as large as the other. */
+.trace-stage {
+  position: relative;
+}
+
+.trace-stage [data-ui].trace-live {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  visibility: hidden;
+  animation: none;
+}
+
+.trace.is-live [data-ui].trace-live {
+  visibility: visible;
+}
+
+.trace.is-live svg[data-ui].trace-picture {
+  visibility: hidden;
+}
+
+.trace-stage [data-ui].lab-sample {
+  display: none;
 }
 
 /* The picture keeps its own size and, where the folder is narrower, is cut by the folder's right
@@ -165,6 +236,8 @@
   max-width: var(--measure);
   text-wrap: pretty;
   margin-top: var(--space-5);
+  /* Room for the longest thing the live run says, so that the page's foot stays where it is. */
+  min-height: 2lh;
 }
 
 [data-ui].trace-picture--wide {
@@ -262,6 +335,32 @@
 
   .folder-head .button {
     flex: 1 1 100%;
+  }
+
+  /* Under the button, in one row: the run's id, the link into the Lab, and Pause at the thumb. */
+  .folder-head {
+    column-gap: var(--space-3);
+  }
+
+  .run-seed,
+  .run-pause:not([hidden]) + .run-seed {
+    order: 1;
+    margin-left: 0;
+  }
+
+  .to-lab {
+    order: 2;
+    flex: 1 1 0;
+    justify-content: flex-end;
+    text-align: right;
+  }
+
+  .run-pause {
+    order: 3;
+  }
+
+  .trace-summary {
+    min-height: 4lh;
   }
 
   [data-ui].trace-picture--wide {

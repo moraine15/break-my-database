@@ -115,6 +115,7 @@ a:hover {
   justify-content: center;
   min-height: var(--button-height);
   padding: 0 var(--space-5);
+  border: 0;
   background: var(--ink);
   color: var(--paper);
   font-family: var(--font-text);
@@ -157,6 +158,16 @@ a:hover {
 
 .button:active {
   transform: translateY(2px);
+}
+
+/* With nothing left to break it stays in reach, and says so: the block without its ink. */
+.button[aria-disabled='true'] {
+  background: var(--paper-3);
+  color: var(--ink);
+}
+
+.button[aria-disabled='true']:active {
+  transform: none;
 }
 
 /* The trace picture: a real fragment of the instrument, in the one ink on paper. */

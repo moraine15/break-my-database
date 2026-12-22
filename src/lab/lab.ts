@@ -24,6 +24,7 @@ import {
   messagesFor,
   newRun,
   pressFor,
+  randomLow,
   reportAddress,
   runAddress,
 } from './controls.ts';
@@ -90,12 +91,6 @@ const SVG = 'http://www.w3.org/2000/svg';
 const STRIP_EVERY = 250;
 /** The shortest stretch the strip shows, in microseconds: a run's first second. */
 const SECOND = 1_000_000;
-
-/** 32 random bits for a fresh run's seed, so that its id reads XXXX-XXXX. */
-function randomLow(): number {
-  const [low = 0] = crypto.getRandomValues(new Uint32Array(1));
-  return low;
-}
 
 /** A fresh run: calm, no bug, no fault, and a random seed. */
 const fresh = (): RunDescription => newRun(null, false, randomLow());

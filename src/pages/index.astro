@@ -5,6 +5,7 @@ import TracePicture from '../components/TracePicture.astro';
 import { micros } from '../engine/kernel/units.ts';
 import { seedText } from '../engine/record/print.ts';
 import { SERVERS } from '../engine/run.ts';
+import { STRETCH } from '../lab/first-screen.ts';
 import Base from '../layouts/Base.astro';
 import '../styles/home.css';
 import { site } from '../site.config';
@@ -12,10 +13,10 @@ import { site } from '../site.config';
 const run = recordedRun();
 
 // The window that holds the cut, the election and the first answers after it: from the tenth of a
-// second before the cut, for seven tenths.
+// second before the cut, for seven tenths. The live run that takes its place shows as much.
 const TENTH = 100_000;
 const from = micros(Math.floor((run.cutAt - TENTH) / TENTH) * TENTH);
-const to = micros(from + 7 * TENTH);
+const to = micros(from + STRETCH);
 const shown = picture(run.trace, SERVERS, { from, to, heartbeats: false });
 const said = caption(run, { from, to });
 
@@ -50,19 +51,35 @@ const closed = ['Numbers', 'Cases', 'Method', 'Runs'];
       <h2 class="folder-tab" id="lab">
         <a href="/lab">Lab</a>
       </h2>
+      {/* The page's script swaps the link for the button, and shows the other two, once the live
+           run is there: without it they stay hidden, and the page is a still page. */}
       <div class="folder-head">
-        <a class="button" href="/lab">
+        <a class="button" id="break-link" href="/lab">
           Break it
         </a>
-        <p class="run-seed">run {seed}</p>
+        <button class="button" id="break-it" type="button" hidden>
+          Break it
+        </button>
+        <a class="quiet to-lab" id="to-lab" hidden>
+          Open this run in the Lab
+        </a>
+        <button class="quiet run-pause" id="run-pause" type="button" hidden>
+          Pause
+        </button>
+        <p class="run-seed">
+          run <span id="run-id">{seed}</span>
+        </p>
       </div>
-      <figure class="trace">
-        <TracePicture picture={shown} title={title} describedBy="trace-caption" length={1040} />
-        <TracePicture picture={shown} title={title} describedBy="trace-caption" form="tall" />
+      <figure class="trace" id="trace">
+        <div class="trace-stage" id="trace-stage">
+          <TracePicture picture={shown} title={title} describedBy="trace-caption" length={1040} />
+          <TracePicture picture={shown} title={title} describedBy="trace-caption" form="tall" />
+        </div>
         <figcaption class="trace-summary" id="trace-caption">
           {said}
         </figcaption>
       </figure>
     </section>
   </div>
+  <script src="../lab/home.ts"></script>
 </Base>
