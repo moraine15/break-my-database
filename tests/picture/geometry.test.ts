@@ -412,12 +412,12 @@ describe('the geometry of a picture', () => {
     for (const label of drawing.labels) {
       expect(labelBox(label).x, label.text).toBeGreaterThanOrEqual(0);
     }
-    // "partition" is broken from what follows it, and runs on toward the first lane, which it does
+    // "5.000000" is broken from what is around it, and runs on toward the first lane, which it does
     // not reach; every other line ends where the ticks do.
     const firstLane = Math.min(...drawing.names.map((name) => name.x));
     const ends = (said: string): number =>
       drawing.labels.find((label) => label.text === said)?.x ?? 0;
-    expect(ends('partition')).toBeGreaterThan(ends('n1 n2 |'));
+    expect(ends('5.000000')).toBeGreaterThan(ends('n1 n2 |'));
     for (const label of drawing.labels) {
       expect(label.scale, label.text).toBe(1);
       expect(label.x, label.text).toBeLessThan(firstLane - 4);

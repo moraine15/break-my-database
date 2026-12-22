@@ -86,9 +86,9 @@ describe('the text of an event without its time', () => {
   });
 
   it("gives a fault's own words, which the line of the fault carries", () => {
-    expect(faultText({ kind: 'isolate', node: n(2) }, SERVERS)).toBe('isolate n3');
+    expect(faultText({ kind: 'isolate', node: n(2) }, SERVERS)).toBe('cut off n3');
     expect(faultText({ kind: 'partition', side: [n(4), n(2)] }, SERVERS)).toBe(
-      'partition n3 n5 | n1 n2 n4',
+      'split n3 n5 | n1 n2 n4',
     );
     expect(faultLine({ kind: 'heal-all' })).toBe(
       `  2.000001  fault: ${faultText({ kind: 'heal-all' }, SERVERS)}`,
@@ -236,7 +236,7 @@ describe('a line of the trace', () => {
   });
 
   it('shows a fault, applied or not', () => {
-    expect(faultLine({ kind: 'isolate', node: n(2) })).toBe('  2.000001  fault: isolate n3');
+    expect(faultLine({ kind: 'isolate', node: n(2) })).toBe('  2.000001  fault: cut off n3');
     expect(
       line({
         kind: 'fault',
@@ -386,14 +386,14 @@ describe('the text of a fault', () => {
     expect(faultLine({ kind: 'cut-link', a: n(0), b: n(1) })).toContain(
       'fault: cut the link n1-n2',
     );
-    expect(faultLine({ kind: 'isolate', node: n(2) })).toContain('fault: isolate n3');
+    expect(faultLine({ kind: 'isolate', node: n(2) })).toContain('fault: cut off n3');
     expect(faultLine({ kind: 'crash', node: n(1) })).toContain('fault: crash n2');
     expect(faultLine({ kind: 'restart', node: n(1) })).toContain('fault: restart n2');
     expect(faultLine({ kind: 'pause', node: n(1), forMicros: at(500_000) })).toContain(
       'fault: pause n2 for 0.500000 s',
     );
     expect(faultLine({ kind: 'clock-rate', node: n(1), partsPerMillion: 2_000_000 })).toContain(
-      'fault: clock of n2 at 2000000 ppm',
+      'fault: clock of n2 at 2 times true speed',
     );
     expect(faultLine({ kind: 'slow-link', a: n(0), b: n(1), extraMicros: at(200_000) })).toContain(
       'fault: slow the link n1-n2 by 0.200000 s',
@@ -401,12 +401,28 @@ describe('the text of a fault', () => {
     expect(faultLine({ kind: 'heal-all' })).toContain('fault: heal all');
   });
 
+  it('writes a clock as an exact factor of true speed, with no zeros at its end', () => {
+    for (const [partsPerMillion, factor] of [
+      [250_000, '0.25'],
+      [1_000_000, '1'],
+      [1_050_000, '1.05'],
+      [999_999, '0.999999'],
+      [1_000_001, '1.000001'],
+      [3_500_000, '3.5'],
+      [4_000_000, '4'],
+    ] as const) {
+      expect(faultText({ kind: 'clock-rate', node: n(2), partsPerMillion }, SERVERS)).toBe(
+        `clock of n3 at ${factor} times true speed`,
+      );
+    }
+  });
+
   it('writes a partition as the side and then the rest, each in ascending order', () => {
     expect(faultLine({ kind: 'partition', side: [n(1), n(0)] })).toContain(
-      'fault: partition n1 n2 | n3 n4 n5',
+      'fault: split n1 n2 | n3 n4 n5',
     );
     expect(faultLine({ kind: 'partition', side: [n(4), n(2)] })).toContain(
-      'fault: partition n3 n5 | n1 n2 n4',
+      'fault: split n3 n5 | n1 n2 n4',
     );
   });
 

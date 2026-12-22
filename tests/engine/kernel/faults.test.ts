@@ -50,11 +50,11 @@ describe('checking a fault that comes from outside', () => {
       'a link joins two different servers',
     ],
     [{ kind: 'partition', side: [n(0), n(7)] }, 'no such server'],
-    [{ kind: 'partition', side: [n(0), n(0)] }, 'a partition names each server once'],
-    [{ kind: 'partition', side: [] }, 'a partition leaves servers on both sides'],
+    [{ kind: 'partition', side: [n(0), n(0)] }, 'a split names each server once'],
+    [{ kind: 'partition', side: [] }, 'a split leaves servers on both sides'],
     [
       { kind: 'partition', side: [n(0), n(1), n(2), n(3), n(4)] },
-      'a partition leaves servers on both sides',
+      'a split leaves servers on both sides',
     ],
     [
       { kind: 'pause', node: n(0), forMicros: micros(0) },
@@ -100,7 +100,7 @@ describe('checking a fault that comes from outside', () => {
   it('looks at no more of a side than the servers there are', () => {
     const long = Array.from({ length: 1_000 }, () => n(1));
     expect(checkFault({ kind: 'partition', side: long }, 5)).toEqual(
-      no('a partition names each server once'),
+      no('a split names each server once'),
     );
   });
 });

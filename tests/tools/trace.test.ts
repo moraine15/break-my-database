@@ -88,7 +88,7 @@ describe('the trace command', { timeout: 60_000 }, () => {
     expect(status).toBe(0);
     const print = run.fingerprint().toString(16).padStart(8, '0');
     expect(endLine(stdout)).toMatch(new RegExp(`, fingerprint ${print}$`));
-    expect(stdout).toContain('  2.001653  fault: isolate n2\n');
+    expect(stdout).toContain('  2.001653  fault: cut off n2\n');
     expect(violation?.invariant).toBe('leader-completeness');
     expect(stdout).toContain(`  VIOLATION leader completeness: ${violation?.detail ?? ''}\n`);
   });

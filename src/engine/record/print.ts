@@ -9,6 +9,8 @@ import type { Message } from '../raft/messages.ts';
 import type { TraceEvent } from './trace.ts';
 
 const MICROS_PER_SECOND = 1_000_000;
+/** A clock that keeps true time runs at this many parts per million. */
+const PARTS = 1_000_000;
 
 /** A 32-bit word as eight upper-case hex digits in two groups of four: 2621507554 is "9C41-07E2". */
 function hexGroups(word: number): string {
@@ -101,13 +103,22 @@ function names(nodes: readonly NodeId[], servers: number): string {
     .join(' ');
 }
 
-/** A fault in words: "isolate n3", "heal all". */
+/** A clock's rate as a factor of true speed, written exactly: 250000 ppm is "0.25". */
+function timesTrueSpeed(partsPerMillion: number): string {
+  const fraction = partsPerMillion % PARTS;
+  const whole = String((partsPerMillion - fraction) / PARTS);
+  return fraction === 0
+    ? whole
+    : `${whole}.${String(fraction).padStart(6, '0').replace(/0+$/, '')}`;
+}
+
+/** A fault in words: "cut off n3", "split n1 n2 | n3 n4 n5", "heal all". */
 export function faultText(fault: Fault, servers: number): string {
   switch (fault.kind) {
     case 'cut-link':
       return `cut the link ${name(fault.a, servers)}-${name(fault.b, servers)}`;
     case 'isolate':
-      return `isolate ${name(fault.node, servers)}`;
+      return `cut off ${name(fault.node, servers)}`;
     case 'partition': {
       // The other side is whoever the given side leaves out.
       const rest: NodeId[] = [];
@@ -119,7 +130,7 @@ export function faultText(fault: Fault, servers: number): string {
           rest.push(id);
         }
       }
-      return `partition ${names(fault.side, servers)} | ${names(rest, servers)}`;
+      return `split ${names(fault.side, servers)} | ${names(rest, servers)}`;
     }
     case 'crash':
       return `crash ${name(fault.node, servers)}`;
@@ -128,7 +139,7 @@ export function faultText(fault: Fault, servers: number): string {
     case 'pause':
       return `pause ${name(fault.node, servers)} for ${seconds(fault.forMicros)} s`;
     case 'clock-rate':
-      return `clock of ${name(fault.node, servers)} at ${String(fault.partsPerMillion)} ppm`;
+      return `clock of ${name(fault.node, servers)} at ${timesTrueSpeed(fault.partsPerMillion)} times true speed`;
     case 'slow-link':
       return `slow the link ${name(fault.a, servers)}-${name(fault.b, servers)} by ${seconds(fault.extraMicros)} s`;
     case 'heal-all':

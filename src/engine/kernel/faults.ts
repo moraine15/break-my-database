@@ -39,8 +39,8 @@ export const MAX_PAUSE = 30_000_000;
 export type FaultProblem =
   | 'no such server'
   | 'a link joins two different servers'
-  | 'a partition names each server once'
-  | 'a partition leaves servers on both sides'
+  | 'a split names each server once'
+  | 'a split leaves servers on both sides'
   | 'a pause lasts between 1 microsecond and 30 seconds'
   | 'a clock runs between a quarter and four times true speed'
   | 'a slow link adds 5 seconds at most';
@@ -87,10 +87,10 @@ export function checkFault(fault: Fault, servers: number): FaultCheck {
         }
       }
       if (side.length > servers || new Set(side).size !== side.length) {
-        return refuse('a partition names each server once');
+        return refuse('a split names each server once');
       }
       if (side.length === 0 || side.length === servers) {
-        return refuse('a partition leaves servers on both sides');
+        return refuse('a split leaves servers on both sides');
       }
       return fine;
     }

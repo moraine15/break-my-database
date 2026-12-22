@@ -425,7 +425,7 @@ describe('a link that is not one', () => {
       refused('no such server'),
     );
     expect(decodeRunLink(textOf(raw({ faults: [[0, 2, 0]] })))).toEqual(
-      refused('a partition leaves servers on both sides'),
+      refused('a split leaves servers on both sides'),
     );
     expect(decodeRunLink(textOf(raw({ faults: [[0, 5, 1, 0]] })))).toEqual(
       refused('a pause lasts between 1 microsecond and 30 seconds'),
