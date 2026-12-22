@@ -459,14 +459,18 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
       <LabPanel id="hunt" title="Hunt" area="hunt" hidden>
         <div class="lab-hunt">
           <p id="lab-hunt-about">
-            Runs up to {HUNT_SEEDS.toLocaleString('en')} seeds with random faults until the check
-            catches a failure, then cuts that run down to the faults that matter. With no planted
-            bug chosen, it looks for a real bug in the database.
+            Each seed is another run with other random faults. The hunt runs up to{' '}
+            {HUNT_SEEDS.toLocaleString('en')} of them until the check catches a failure, then cuts
+            that run down to the faults that matter. With no planted bug chosen, it looks for a real
+            bug in the database.
           </p>
           <p class="num" id="lab-hunt-said" hidden></p>
           <div class="lab-buttons">
             <button type="button" class="lab-control" id="lab-hunt-to-failure" hidden>
               Run to the failure
+            </button>
+            <button type="button" class="lab-control" id="lab-hunt-aimed" hidden>
+              Load a run aimed at it
             </button>
             <button type="button" class="lab-control" id="lab-hunt-cancel" hidden>
               Cancel

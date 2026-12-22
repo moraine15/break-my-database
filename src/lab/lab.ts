@@ -294,6 +294,9 @@ if (
   let opened: Extract<FromWorker, { kind: 'started' }>['opened'] = 'fresh';
   // The run reopened after a lost stretch of trace was a known run, or one a hunt found: it still is.
   let keepAs: 'known' | 'hunt' | null = null;
+  // The run aimed at a bug was asked for from the hunt's answer: the focus goes on to the way to its
+  // failure once that is there.
+  let onToFailure = false;
   // Every trace entry of this timeline the page has been sent, by index.
   let trace: TraceEvent[] = [];
   // The faults up to the moment shown, and what they were worked out for.
@@ -457,14 +460,14 @@ if (
 
   /**
    * Shows Run to the failure in the panel that loaded a run known to fail, until it has failed:
-   * the planted bug's, or the hunt's that says what it found. Neither shows while no run is there.
+   * the planted bug's, or the hunt's when a hunt found it. Neither shows while no run is there.
    * Hidden under the keyboard's focus, it hands it to Play.
    */
   const showToFailure = (run = true): void => {
     const { failed } = verdictSaid(verdict);
     for (const [button, shown] of [
       [toFailure, run && opened === 'known' && !failed],
-      [hunt.toFailure, run && hunt.found() && !failed],
+      [hunt.toFailure, run && opened === 'hunt' && !failed && !hunt.working()],
     ] as const) {
       if (!shown && document.activeElement === button) play.focus();
       button.hidden = !shown;
@@ -819,8 +822,8 @@ if (
     const link = state?.link ?? null;
     reopening = true;
     // A known run, or one a hunt found, comes back from its link: it still fails as it was said to.
-    keepAs = link === null ? null : hunt.found() ? 'hunt' : opened === 'known' ? 'known' : null;
-    if (keepAs !== 'hunt') hunt.reset();
+    keepAs = link !== null && (opened === 'known' || opened === 'hunt') ? opened : null;
+    if (keepAs !== 'hunt' || hunt.working()) hunt.reset();
     const said = link === null ? REFRESHED : REOPENED;
     // A fresh run in its place has no replay to wait for: its first state is the run back whole.
     freshAfterGap = link === null;
@@ -858,6 +861,7 @@ if (
         started = message.description;
         opened = keepAs !== null && message.opened === 'link' ? keepAs : message.opened;
         keepAs = null;
+        if (opened !== 'known') onToFailure = false;
         // What the panel says of a hunt goes with its run. A hunt under way is not about this run:
         // it found it and ends next, or was asked for just after it. Whatever ends a hunt from the
         // page's side (a link in the address, a restart) has put the panel back already.
@@ -922,6 +926,14 @@ if (
         stripChanged = true;
         goLive();
         showControls();
+        if (onToFailure && opened === 'known') {
+          onToFailure = false;
+          // Unless the visitor has gone elsewhere since.
+          const focused = document.activeElement;
+          if (focused === null || focused === document.body || focused === hunt.aimed) {
+            toFailure.focus();
+          }
+        }
         break;
       }
       case 'cluster':
@@ -963,7 +975,12 @@ if (
         if (!hunt.working()) break;
         // The visitor asked for this and may be anywhere on the page when it comes: it is said in
         // the live region too, once.
-        announce.textContent = hunt.end(message, started?.chaos.messages === true);
+        announce.textContent = hunt.end(message, {
+          messages: started?.chaos.messages === true,
+          knownLoaded: opened === 'known' ? plantedBug : null,
+          foundLoaded: opened === 'hunt',
+        });
+        showToFailure();
         showControls();
         break;
       default:
@@ -980,6 +997,8 @@ if (
     notice = `${said} `;
     noticeEnds = null;
     run = '';
+    // The link's replay will hold the panel's buttons.
+    if (opens === 'link') hunt.holdFocus();
     hunt.reset();
     forget();
     say('');
@@ -1020,6 +1039,15 @@ if (
       `Chaos is ${hasChaos(switched.chaos) ? 'on' : 'off'}: the same seed starts again from the beginning${had ? ', without the faults it had' : ''}.`,
     );
   });
+  /** Loads the run known to fail with this bug, paused at its start. */
+  const loadKnown = (bug: PlantedBug): void => {
+    seekLater.drop();
+    carried = '';
+    say('');
+    speed.value = 'twentieth';
+    lab.send({ kind: 'known', plantedBug: bug });
+  };
+
   bugSelect.addEventListener('change', () => {
     if (replaying || hunt.working()) return;
     const bug = PLANTED_BUGS.find((name) => name === bugSelect.value);
@@ -1027,12 +1055,15 @@ if (
       startRun(newRun(null, started !== null && hasChaos(started.chaos), randomLow()), '');
       return;
     }
-    // The run known to fail with this bug, paused at its start.
-    seekLater.drop();
-    carried = '';
-    say('');
-    speed.value = 'twentieth';
-    lab.send({ kind: 'known', plantedBug: bug });
+    loadKnown(bug);
+  });
+  hunt.aimed.addEventListener('click', () => {
+    // The select shows the bug of the hunt that ended: another choice starts another run, and the
+    // answer with this button goes.
+    const bug = PLANTED_BUGS.find((name) => name === bugSelect.value);
+    if (bug === undefined || replaying || hunt.working() || onToFailure) return;
+    onToFailure = true;
+    loadKnown(bug);
   });
   for (const button of [toFailure, hunt.toFailure]) {
     button.addEventListener('click', () => {
@@ -1175,6 +1206,7 @@ if (
     seekLater.drop();
     restarts = 0;
     carried = '';
+    hunt.holdFocus();
     hunt.reset();
     forget();
     say('');

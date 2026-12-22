@@ -1304,6 +1304,19 @@ const FEW_SEEDS = `
 })();
 `;
 
+/** The second hunt is for no bug, whatever the page asked: it finds nothing until it is cancelled. */
+const SECOND_HUNT_IN_VAIN = `
+(() => {
+  const post = Worker.prototype.postMessage;
+  let hunts = 0;
+  Worker.prototype.postMessage = function (message, ...rest) {
+    if (message.kind === 'hunt') hunts += 1;
+    const sent = message.kind === 'hunt' && hunts > 1 ? { ...message, plantedBug: null } : message;
+    return post.call(this, sent, ...rest);
+  };
+})();
+`;
+
 const announcedIn = (page: Page): Promise<string[]> =>
   page.evaluate(() => (window as unknown as { __announced: string[] }).__announced);
 
@@ -1313,7 +1326,7 @@ const huntButton = (page: Page): Locator =>
 /** How many seeds the panel says were tried. */
 async function seedsTried(page: Page): Promise<number> {
   const said = (await page.locator('#lab-hunt-said').textContent()) ?? '';
-  const tried = /^([\d,]+) seeds? tried/.exec(said)?.[1];
+  const tried = /^([\d,]+) of 2,000 seeds tried/.exec(said)?.[1];
   return tried === undefined ? Number.NaN : Number(tried.replaceAll(',', ''));
 }
 
@@ -1338,7 +1351,7 @@ test.describe('the hunt', () => {
     await page.addInitScript(KEEP_ANNOUNCED);
     await liveLab(page);
     await expect(page.locator('.panel--hunt')).toContainText(
-      'Runs up to 2,000 seeds with random faults until the check catches a failure',
+      'Each seed is another run with other random faults. The hunt runs up to 2,000 of them until the check catches a failure',
     );
     // The run plays when the hunt is asked for: it pauses.
     await expect(page.locator('#lab-status')).toContainText('playing at 1/20 speed');
@@ -1350,7 +1363,7 @@ test.describe('the hunt', () => {
     const first = await seedsTried(page);
     await expect.poll(() => seedsTried(page), { timeout: 20_000 }).toBeGreaterThan(first);
     await expect(page.locator('#lab-hunt-said')).toHaveText(
-      /^[\d,]+ seeds? tried, \d+(\.\d)? a second$/,
+      /^[\d,]+ of 2,000 seeds tried, \d+(\.\d)? a second$/,
       { timeout: 20_000 },
     );
     // Everything else that acts on the run waits; its link can still be copied.
@@ -1429,7 +1442,7 @@ test.describe('the hunt', () => {
     await expect(page.locator('#lab-real-bug')).toBeHidden();
   });
 
-  test('a hunt that finds nothing says how many seeds it tried, and points to the run aimed at the bug', async ({
+  test('a hunt that finds nothing says so, and that the run loaded is aimed at the bug', async ({
     page,
   }) => {
     test.setTimeout(60_000);
@@ -1442,13 +1455,76 @@ test.describe('the hunt', () => {
     await expect(page.locator('#lab-bug-known')).toBeVisible();
     await startHunt(page);
     const words =
-      'No failure in 2 seeds. Random faults rarely reach this one. Choose it under "Planted bug" to load a run aimed at it.';
+      'No failure in 2 seeds. Random faults rarely reach this one, and the run loaded now is aimed at it.';
     await expect(page.locator('#lab-hunt-said')).toHaveText(words, { timeout: 40_000 });
     await expect(huntButton(page)).toBeFocused();
     expect(await announcedIn(page)).toEqual([words]);
     // The known run is still there, with its own way to its failure and none in the hunt's panel.
     await expect(page.getByRole('button', { name: 'Run to the failure' })).toHaveCount(1);
     await expect(page.locator('#lab-hunt-to-failure')).toBeHidden();
+    await expect(page.locator('#lab-hunt-aimed')).toBeHidden();
+  });
+
+  test('a hunt that finds nothing over another run loads the run aimed at the bug on request', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await page.addInitScript(FIX_THE_SEEDS);
+    await page.addInitScript(FEW_SEEDS);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await liveLab(page);
+    await chooseBug(page, 'count-old-terms');
+    await expect(page.locator('#lab-bug-known')).toBeVisible();
+    const known = await page.locator('#lab-seed').textContent();
+    await tabTo(page, page.getByRole('button', { name: 'New run' }));
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#lab-seed')).toHaveText('0000-0004');
+    await startHunt(page);
+    await expect(page.locator('#lab-hunt-said')).toHaveText(
+      'No failure in 2 seeds. Random faults rarely reach this one.',
+      { timeout: 40_000 },
+    );
+    const aimed = page.getByRole('button', { name: 'Load a run aimed at it' });
+    await expect(aimed).toBeVisible();
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    await tabTo(page, aimed);
+    await page.keyboard.press('Enter');
+    // The bug's known run, as choosing the bug loads it, and the way to its failure under the focus.
+    await expect(page.locator('#lab-seed')).toHaveText(known ?? 'no run');
+    await expect(page.locator('#lab-bug-known')).toBeVisible();
+    await expect(page.locator('#lab-status')).toContainText('paused at 0.00 s');
+    await expect(page.locator('#lab-to-failure')).toBeFocused();
+    await expect(aimed).toBeHidden();
+    await expect(page.locator('#lab-hunt-about')).toBeVisible();
+  });
+
+  test('a second hunt that is cancelled leaves the found run with its way to the failure', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await page.addInitScript(FIX_THE_SEEDS);
+    await page.addInitScript(SECOND_HUNT_IN_VAIN);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await liveLab(page);
+    await chooseBug(page, 'vote-for-anyone');
+    await startHunt(page);
+    const said = page.locator('#lab-hunt-said');
+    await expect(said).toHaveText(/^Seed 0000-0002 fails with /, { timeout: 60_000 });
+    await startHunt(page);
+    await expect(page.locator('#lab-hunt-to-failure')).toBeHidden();
+    await expect.poll(() => seedsTried(page), { timeout: 20_000 }).toBeGreaterThan(0);
+    await expect(page.locator('#lab-hunt-to-failure')).toBeHidden();
+    await page.keyboard.press('Enter');
+    await expect(said).toHaveText(
+      /^Cancelled after \d+ seeds?\. The failing run found before is still loaded\.$/,
+    );
+    await expect(huntButton(page)).toBeFocused();
+    await tabTo(page, page.getByRole('button', { name: 'Run to the failure' }));
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#lab-note')).toHaveText('Paused: the run has just failed.', {
+      timeout: 60_000,
+    });
+    await expect(page.locator('#lab-verdict')).toHaveText('Rule broken: leader completeness');
   });
 
   test('a restart of the worker ends a hunt and leaves the panel as it was at the start', async ({
@@ -1477,6 +1553,7 @@ test.describe('the hunt', () => {
     await startHunt(page);
     await expect.poll(() => seedsTried(page), { timeout: 20_000 }).toBeGreaterThan(0);
     const link = linkTo(CALM_RUN, 1_000);
+    await expect(page.locator('#lab-hunt-cancel')).toBeFocused();
     await page.evaluate((text) => {
       location.hash = `#r=${text}`;
     }, link);
@@ -1485,6 +1562,10 @@ test.describe('the hunt', () => {
     await expect(page.locator('#lab-hunt-about')).toBeVisible();
     await expect(page.locator('#lab-hunt-cancel')).toBeHidden();
     await expect(page.locator('#lab-step')).toBeEnabled();
+    // Its buttons wait while the link replays: the focus is on the panel's name, and goes on from there.
+    await expect(page.locator('#hunt')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(huntButton(page)).toBeFocused();
   });
 
   test('a hunt asked for right after another run, before it has started, goes on over that run', async ({

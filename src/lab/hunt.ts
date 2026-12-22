@@ -52,7 +52,7 @@ export function progressSaid(
     return `Shrinking: ${faultsSaid(faults ?? 0)} left`;
   }
   const rate = seedsPerSecond(tried, elapsed);
-  const said = `${counted(tried, 'seed')} tried`;
+  const said = `${tried.toLocaleString('en')} of ${counted(HUNT_SEEDS, 'seed')} tried`;
   return rate === null ? said : `${said}, ${rate.toFixed(rate < 10 ? 1 : 0)} a second`;
 }
 
@@ -68,72 +68,106 @@ export interface Hunted {
   /** The first seed's low half. */
   readonly from: number;
   readonly bug: PlantedBug | null;
-  /** Whether the smallest failing run still has message chaos on. */
+  /** Whether the run loaded has message chaos on: the smallest failing run, after a find. */
   readonly messages: boolean;
+  /** The bug whose known run is the one loaded, or null when another run is. */
+  readonly knownLoaded: PlantedBug | null;
+  /** The run loaded is one an earlier hunt found. */
+  readonly foundLoaded: boolean;
+}
+
+/** Whether random faults rarely reach this bug, so that its known run was aimed at it by hand. */
+const isAimedAt = (bug: PlantedBug | null): bug is PlantedBug =>
+  bug !== null && KNOWN_RUNS[bug].found.by === 'directed';
+
+/** Whether the panel offers the run aimed at the bug: the hunt found nothing, and it is not loaded. */
+export function aimedRunOffered(
+  { outcome }: HuntDone,
+  bug: PlantedBug | null,
+  knownLoaded: PlantedBug | null,
+): boolean {
+  return outcome === 'nothing' && isAimedAt(bug) && knownLoaded !== bug;
 }
 
 /** The hunt's end, in a sentence or two. */
-export function endSaid(done: HuntDone, { from, bug, messages }: Hunted): string {
+export function endSaid(done: HuntDone, hunted: Hunted): string {
   const { outcome, tried, undecided, faults, failure } = done;
+  const { from, bug, messages, knownLoaded, foundLoaded } = hunted;
   const seeds = counted(tried, 'seed');
-  // The seed that failed is the last one tried.
-  const last = seedText({ high: 0, low: from + tried - 1 });
-  if (outcome === 'cancelled') {
-    const stopped = `Cancelled after ${seeds}.`;
-    return failure === null ? stopped : `${stopped} The last one, ${last}, fails.`;
-  }
-  if (failure !== null) {
+  // The seed that failed is the last one tried: asked for only when one did.
+  const last = (): string => seedText({ high: 0, low: from + tried - 1 });
+  if (outcome === 'found' && failure !== null) {
     const network = messages ? ', on a network that loses, repeats and delays messages' : '';
-    return `Seed ${last} fails with ${faultsSaid(faults ?? 0)} by ${hundredths(failure.at)} s${network}: ${failureSaid(failure)}`;
+    return `Seed ${last()} fails with ${faultsSaid(faults ?? 0)} by ${hundredths(failure.at)} s${network}: ${failureSaid(failure)}`;
   }
-  const said = [`No failure in ${seeds}.`];
-  if (undecided > 0) {
-    said.push(
-      `The checker could not decide ${undecided.toLocaleString('en')} of their histories within its budget.`,
-    );
+  const said: string[] = [];
+  if (outcome === 'cancelled') {
+    said.push(`Cancelled after ${seeds}.`);
+    if (failure !== null) said.push(`The last one, ${last()}, fails.`);
+  } else {
+    said.push(`No failure in ${seeds}.`);
+    if (undecided > 0) {
+      said.push(
+        `The checker could not decide ${undecided.toLocaleString('en')} of their histories within its budget.`,
+      );
+    }
+    if (isAimedAt(bug)) {
+      said.push(
+        knownLoaded === bug
+          ? 'Random faults rarely reach this one, and the run loaded now is aimed at it.'
+          : 'Random faults rarely reach this one.',
+      );
+    }
   }
-  if (bug !== null && KNOWN_RUNS[bug].found.by === 'directed') {
-    said.push(
-      'Random faults rarely reach this one. Choose it under "Planted bug" to load a run aimed at it.',
-    );
-  }
+  if (foundLoaded) said.push('The failing run found before is still loaded.');
   return said.join(' ');
 }
 
 export interface HuntPanel {
   readonly panel: HTMLElement;
-  /** Hunt for a failing seed; Cancel; Run to the failure. The page's script listens to them. */
+  /**
+   * Hunt for a failing seed; Cancel; Run to the failure; Load a run aimed at it. The page's script
+   * listens to them, and shows and hides Run to the failure.
+   */
   readonly start: HTMLButtonElement;
   readonly cancel: HTMLButtonElement;
   readonly toFailure: HTMLButtonElement;
+  readonly aimed: HTMLButtonElement;
   /** A hunt was asked for and has not ended. */
   readonly working: () => boolean;
-  /** The last hunt found a failing run, and the panel still says so. */
-  readonly found: () => boolean;
   /** This hunt was sent: the panel is clean and counts its seeds. */
   begin(hunt: { readonly from: number; readonly bug: PlantedBug | null }): void;
   progress(message: HuntProgress): void;
-  /** The hunt's end, shown; gives back what it says. `messages`: the run loaded has message chaos on. */
-  end(message: HuntDone, messages: boolean): string;
+  /** The hunt's end, shown; gives back what it says. */
+  end(message: HuntDone, loaded: Omit<Hunted, 'from' | 'bug'>): string;
   /** The panel as it was at the start: no hunt, and nothing said of one. */
   reset(): void;
+  /**
+   * Moves the focus from the panel's buttons, if one has it, to the panel's name: its buttons are
+   * about to wait, and the keyboard goes on from here.
+   */
+  holdFocus(): void;
 }
 
 /** The panel in the page, or null on a page without it. */
 export function findHuntPanel(): HuntPanel | null {
-  const panel = document.getElementById('hunt')?.closest('section') ?? null;
+  const name = document.getElementById('hunt');
+  const panel = name?.closest('section') ?? null;
   const about = document.getElementById('lab-hunt-about');
   const said = document.getElementById('lab-hunt-said');
   const start = document.getElementById('lab-hunt-start') as HTMLButtonElement | null;
   const cancel = document.getElementById('lab-hunt-cancel') as HTMLButtonElement | null;
   const toFailure = document.getElementById('lab-hunt-to-failure') as HTMLButtonElement | null;
+  const aimed = document.getElementById('lab-hunt-aimed') as HTMLButtonElement | null;
   if (
+    name === null ||
     panel === null ||
     about === null ||
     said === null ||
     start === null ||
     cancel === null ||
-    toFailure === null
+    toFailure === null ||
+    aimed === null
   ) {
     return null;
   }
@@ -144,8 +178,6 @@ export function findHuntPanel(): HuntPanel | null {
     readonly bug: PlantedBug | null;
     readonly since: number;
   } | null = null;
-
-  let found = false;
 
   /** Shows `words`, or what a hunt is when there are none. */
   const say = (words: string | null): void => {
@@ -167,35 +199,42 @@ export function findHuntPanel(): HuntPanel | null {
     start,
     cancel,
     toFailure,
+    aimed,
     working: () => hunt !== null,
-    found: () => found,
     begin(asked) {
       hunt = { ...asked, since: performance.now() };
-      found = false;
       say(progressSaid({ phase: 'hunting', tried: 0, faults: null }, 0));
       swap(start, cancel);
       toFailure.hidden = true;
+      aimed.hidden = true;
     },
     progress(message) {
       if (hunt === null) return;
       say(progressSaid(message, performance.now() - hunt.since));
     },
-    end(message, messages) {
+    end(message, loaded) {
       if (hunt === null) return '';
-      const words = endSaid(message, { ...hunt, messages });
+      const { from, bug } = hunt;
+      const words = endSaid(message, { ...loaded, from, bug });
       hunt = null;
-      found = message.outcome === 'found';
       say(words);
+      aimed.hidden = !aimedRunOffered(message, bug, loaded.knownLoaded);
       start.hidden = false;
-      swap(cancel, found ? toFailure : start);
+      swap(cancel, message.outcome === 'found' ? toFailure : start);
       return words;
     },
     reset() {
       hunt = null;
-      found = false;
       say(null);
       swap(cancel, start);
       toFailure.hidden = true;
+      aimed.hidden = true;
+    },
+    holdFocus() {
+      const focused = document.activeElement;
+      if (focused === null || !panel.contains(focused)) return;
+      name.tabIndex = -1;
+      name.focus();
     },
   };
 }

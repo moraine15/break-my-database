@@ -3,6 +3,7 @@ import { micros } from '../../src/engine/kernel/units.ts';
 import { LAST_SEED } from '../../src/engine/search/hunt.ts';
 import type { Failure } from '../../src/engine/search/hunt.ts';
 import {
+  aimedRunOffered,
   endSaid,
   HUNT_SEEDS,
   huntMessage,
@@ -37,10 +38,15 @@ const done = (more: Partial<HuntDone>): HuntDone => ({
   ...more,
 });
 /** What a hunt from this seed says at its end. */
-const said = (
-  more: Partial<HuntDone>,
-  { from = 0x5e21_0a7c, bug = null, messages = false }: Partial<Parameters<typeof endSaid>[1]> = {},
-) => endSaid(done(more), { from, bug, messages });
+const said = (more: Partial<HuntDone>, context: Partial<Parameters<typeof endSaid>[1]> = {}) =>
+  endSaid(done(more), {
+    from: 0x5e21_0a7c,
+    bug: null,
+    messages: false,
+    knownLoaded: null,
+    foundLoaded: false,
+    ...context,
+  });
 
 describe('what the hunt panel sends', () => {
   it('asks for 2,000 seeds with the bug chosen, from a seed made of 31 random bits', () => {
@@ -75,10 +81,14 @@ describe('what the panel says while it works', () => {
   const at = { phase: 'hunting', tried: 0, faults: null } as const;
 
   it('counts the seeds, with the rate once it is known', () => {
-    expect(progressSaid(at, 200)).toBe('0 seeds tried');
-    expect(progressSaid({ ...at, tried: 1 }, 200)).toBe('1 seed tried');
-    expect(progressSaid({ ...at, tried: 1_204 }, 400_000)).toBe('1,204 seeds tried, 3.0 a second');
-    expect(progressSaid({ ...at, tried: 312 }, 10_000)).toBe('312 seeds tried, 31 a second');
+    expect(progressSaid(at, 200)).toBe('0 of 2,000 seeds tried');
+    expect(progressSaid({ ...at, tried: 1 }, 200)).toBe('1 of 2,000 seeds tried');
+    expect(progressSaid({ ...at, tried: 1_204 }, 400_000)).toBe(
+      '1,204 of 2,000 seeds tried, 3.0 a second',
+    );
+    expect(progressSaid({ ...at, tried: 312 }, 10_000)).toBe(
+      '312 of 2,000 seeds tried, 31 a second',
+    );
   });
 
   it('counts the faults left while it shrinks', () => {
@@ -118,22 +128,49 @@ describe('what the panel says at the end', () => {
     );
   });
 
-  it('points to the aimed run for a bug random faults rarely reach, and only for those', () => {
-    const aimed =
-      'Random faults rarely reach this one. Choose it under "Planted bug" to load a run aimed at it.';
+  it('offers the aimed run for a bug random faults rarely reach, or says it is the one loaded', () => {
+    const rarely = 'No failure in 2,000 seeds. Random faults rarely reach this one';
     for (const bug of ['count-old-terms', 'forget-the-vote', 'trust-the-clock'] as const) {
-      expect(said({ tried: 2_000 }, { bug })).toBe(`No failure in 2,000 seeds. ${aimed}`);
+      const nothing = done({ tried: 2_000 });
+      expect(said(nothing, { bug })).toBe(`${rarely}.`);
+      expect(aimedRunOffered(nothing, bug, null)).toBe(true);
+      // Another bug's known run is not aimed at this one.
+      expect(aimedRunOffered(nothing, bug, 'apply-twice')).toBe(true);
+      expect(said(nothing, { bug, knownLoaded: bug })).toBe(
+        `${rarely}, and the run loaded now is aimed at it.`,
+      );
+      expect(aimedRunOffered(nothing, bug, bug)).toBe(false);
+      for (const outcome of ['cancelled', 'found'] as const) {
+        expect(aimedRunOffered(done({ outcome }), bug, null)).toBe(false);
+      }
     }
-    expect(said({ tried: 2_000 }, { bug: 'read-from-memory' })).toBe('No failure in 2,000 seeds.');
-    expect(said({ outcome: 'cancelled', tried: 9 }, { bug: 'forget-the-vote' })).not.toContain(
-      aimed,
+    for (const bug of ['read-from-memory', null] as const) {
+      expect(said({ tried: 2_000 }, { bug })).toBe('No failure in 2,000 seeds.');
+      expect(aimedRunOffered(done({ tried: 2_000 }), bug, null)).toBe(false);
+    }
+    expect(said({ outcome: 'cancelled', tried: 9 }, { bug: 'forget-the-vote' })).toBe(
+      'Cancelled after 9 seeds.',
     );
+  });
+
+  it('says that the run an earlier hunt found is still the one loaded', () => {
+    const still = 'The failing run found before is still loaded.';
+    expect(said({ outcome: 'cancelled', tried: 9 }, { foundLoaded: true })).toBe(
+      `Cancelled after 9 seeds. ${still}`,
+    );
+    expect(said({ tried: 2_000 }, { foundLoaded: true })).toBe(
+      `No failure in 2,000 seeds. ${still}`,
+    );
+    // A new find takes its place.
+    expect(
+      said({ outcome: 'found', faults: 2, failure: RULE }, { foundLoaded: true }),
+    ).not.toContain(still);
   });
 
   it('says where a cancelled hunt stopped, and that its last seed fails when it was shrinking', () => {
     expect(said({ outcome: 'cancelled', tried: 1_204 })).toBe('Cancelled after 1,204 seeds.');
     expect(said({ outcome: 'cancelled', tried: 1 })).toBe('Cancelled after 1 seed.');
-    expect(said({ outcome: 'cancelled', tried: 0 })).toBe('Cancelled after 0 seeds.');
+    expect(said({ outcome: 'cancelled', tried: 0 }, { from: 0 })).toBe('Cancelled after 0 seeds.');
     expect(said({ outcome: 'cancelled', tried: 2, faults: 9, failure: RULE })).toBe(
       'Cancelled after 2 seeds. The last one, 5E21-0A7D, fails.',
     );
