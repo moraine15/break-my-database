@@ -19,16 +19,19 @@ jobs:
     if: github.event_name != 'deployment_status' || (github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Production')
     runs-on: ubuntu-24.04
     # Out of its own time a job is cancelled, which reports nothing; a step out of its time fails.
-    # So the steps that can hang have limits of their own, inside this one.
-    timeout-minutes: 10
+    # So every step has a limit of its own, all together less than this one.
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+        timeout-minutes: 1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
+        timeout-minutes: 1
       - run: corepack enable pnpm
+        timeout-minutes: 1
       - run: pnpm install --frozen-lockfile
         timeout-minutes: 2
       # Room for every test of a site that does not answer to try three times.
@@ -54,7 +57,7 @@ jobs:
           TITLE: The live check failed
         run: |
           address="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --app github-actions --state open --limit 1000 \
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 \
             --json number,title --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
           if [ -n "$number" ]; then
             gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "It failed again: $address"
