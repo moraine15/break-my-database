@@ -295,7 +295,8 @@
   clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 0.75rem 50%);
 }
 
-.code-word {
+/* Words for a screen reader alone. */
+.unseen {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -484,7 +485,8 @@
       transition: background-color 240ms ease;
     }
 
-    /* One picture is there at a time; the one that leaves stays until its fade is over. */
+    /* One picture is there at a time; the one that leaves stays until its fade is over. The one that
+       is shown keeps its row lit while the pointer is on it: it lies inside the row's own item. */
     .preview {
       display: none;
       position: absolute;
@@ -546,6 +548,7 @@
       .preview {
         display: block;
         opacity: 1;
+        pointer-events: auto;
 
         @starting-style {
           opacity: 0;

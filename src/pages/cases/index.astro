@@ -56,8 +56,12 @@ const groups: { title: string; about: string; cases: CasePage[] }[] = [
                     <a href={`/cases/${bug}`}>{told.title}</a>
                   </h3>
                   <p>{told.line}</p>
+                  {/* Heard once, with its row, whichever picture is seen: what the picture shows. */}
+                  <p class="unseen" id={`said-${bug}`}>
+                    {said}
+                  </p>
                 </div>
-                <figure class="preview">
+                <figure class="preview" aria-hidden="true">
                   <div class="preview-frame">
                     <TracePicture
                       picture={detail.picture}
@@ -75,7 +79,7 @@ const groups: { title: string; about: string; cases: CasePage[] }[] = [
                       faultNames={false}
                       class="preview-narrow"
                     />
-                    <figcaption id={`said-${bug}`}>{said}</figcaption>
+                    <figcaption>{said}</figcaption>
                   </div>
                 </figure>
               </li>

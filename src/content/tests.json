@@ -2,7 +2,7 @@
   "folders": {
     "build": 107,
     "config": 47,
-    "e2e": 179,
+    "e2e": 182,
     "engine": 530,
     "lab": 172,
     "lint": 10,
@@ -27,7 +27,7 @@
   "sums": {
     "code": 1112,
     "build": 107,
-    "browser": 179,
+    "browser": 182,
     "live": 6
   }
 }

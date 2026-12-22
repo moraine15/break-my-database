@@ -31,7 +31,7 @@ for (const { text, changed } of lines) {
     tabindex="0"
     role="region"
     aria-label={where}
-  ><code>{blocks.map((block) => block.changed ? <mark class="code-bug">{block.lines.map((line) => <><span class="code-word">Bug: </span>{`${line}\n`}</>)}</mark> : <span class="code-same">{block.lines.map((line) => `${line}\n`)}</span>)}</code></pre>
+  ><code>{blocks.map((block) => block.changed ? <mark class="code-bug">{block.lines.map((line) => <><span class="unseen">Bug: </span>{`${line}\n`}</>)}</mark> : <span class="code-same">{block.lines.map((line) => `${line}\n`)}</span>)}</code></pre>
   <figcaption class="code-note">
     <a href={href}>{where}</a>
     <span>

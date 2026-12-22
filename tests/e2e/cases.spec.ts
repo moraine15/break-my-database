@@ -38,7 +38,7 @@ async function seen(page: Page): Promise<string[]> {
 test.describe('without script', () => {
   test.use({ javaScriptEnabled: false });
 
-  test('/cases lists the eight in their two groups, each with its picture and its page', async ({
+  test('/cases lists the eight in their two groups, each with its page and its verdict', async ({
     page,
   }) => {
     test.setTimeout(90_000);
@@ -51,20 +51,46 @@ test.describe('without script', () => {
     await expect(lists.nth(0).getByRole('listitem')).toHaveCount(5);
     await expect(lists.nth(1).getByRole('listitem')).toHaveCount(3);
     for (const bug of CASE_ORDER) {
-      const { told, said, detail } = casePage(bug);
+      const { told } = casePage(bug);
       const row = page.getByRole('main').getByRole('listitem').filter({ hasText: told.line });
       await expect(row.getByRole('link', { name: told.title, exact: true })).toHaveAttribute(
         'href',
         `/cases/${bug}`,
       );
-      // Beside the list, a row's picture is there when the row is pointed at.
-      await row.hover();
-      const picture = row.getByRole('img');
-      await expect(picture).toHaveCount(1);
-      await expect(picture).toHaveAccessibleName(detail.title);
-      await expect(picture).toHaveAccessibleDescription(said);
     }
   });
+
+  // What a screen reader reads down the page is the same beside the list and under its rows.
+  for (const width of [390, 1440]) {
+    test(`/cases is heard with each verdict once at ${String(width)} pixels, whatever is pointed at`, async ({
+      page,
+    }) => {
+      test.setTimeout(90_000);
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto('/cases');
+      const rows = CASE_ORDER.map((bug) => {
+        const { told, said } = casePage(bug);
+        return { title: told.title, heard: [told.title, told.line, said] };
+      });
+      const heard = async (): Promise<string[]> =>
+        (await page.getByRole('main').ariaSnapshot())
+          .split('\n')
+          .map((line) => line.replace(/^\s*- (?:link|paragraph|heading|text)?:? ?/, ''));
+      for (const pointed of [null, 'Forget the vote', 'Apply twice']) {
+        if (pointed !== null) {
+          await page.getByRole('link', { name: pointed, exact: true }).hover();
+        }
+        const all = (await heard()).join('\n');
+        for (const { heard: words } of rows) {
+          for (const said of words) {
+            // A title stands in its heading and in the link inside it.
+            expect(all.split(said).length - 1, said).toBe(said === words[0] ? 2 : 1);
+          }
+        }
+        await expect(page.getByRole('main').getByRole('img')).toHaveCount(0);
+      }
+    });
+  }
 
   for (const [place, bug] of CASE_ORDER.entries()) {
     test(`/cases/${bug} tells its case from top to bottom`, async ({ page }) => {
@@ -152,7 +178,7 @@ test.describe('on a phone', () => {
       const row = page.getByRole('main').getByRole('listitem').filter({ hasText: cases[bug].line });
       const [words, picture] = await Promise.all([
         row.locator('.index-row').boundingBox(),
-        row.getByRole('img').boundingBox(),
+        row.locator('svg:visible').boundingBox(),
       ]);
       expect(picture?.y ?? 0).toBeGreaterThanOrEqual((words?.y ?? 0) + (words?.height ?? 0));
       expect(picture?.width ?? 0).toBeGreaterThan(300);
@@ -227,6 +253,8 @@ test.describe('the preview on /cases', () => {
 
     // The pointer says more than a focus left behind.
     const frame = page.locator('.preview-frame:visible');
+    // The one before it stays until its fade is over.
+    await expect(frame).toHaveCount(1);
     const before = await frame.boundingBox();
     await page.getByRole('link', { name: 'Keep the wrong tail', exact: true }).hover();
     await expect.poll(() => seen(page)).toEqual(['Keep the wrong tail']);
@@ -236,7 +264,41 @@ test.describe('the preview on /cases', () => {
     expect((await frame.boundingBox())?.x).toBe(before?.x);
     await page.getByRole('link', { name: 'Apply twice', exact: true }).hover();
     await expect.poll(() => seen(page)).toEqual(['Apply twice']);
-    await expect(frame.getByRole('img')).toBeInViewport({ ratio: 1 });
+    await expect(frame).toHaveCount(1);
+    await expect(frame.locator('svg:visible')).toBeInViewport({ ratio: 1 });
+  });
+
+  test('stays while the pointer goes from its row into the frame, over the picture, and back', async ({
+    page,
+  }) => {
+    await page.goto('/cases');
+    const link = page.getByRole('link', { name: 'Apply twice', exact: true });
+    await link.hover();
+    await expect.poll(() => seen(page)).toEqual(['Apply twice']);
+    const frame = page.locator('.preview-frame:visible');
+    await expect(frame).toHaveCount(1);
+    const [words, box] = await Promise.all([link.boundingBox(), frame.boundingBox()]);
+    if (words === null || box === null) throw new Error('nothing is shown');
+
+    // Straight across from the row, then up over the drawing, beside the rows of other cases, and
+    // down over the verdict.
+    const level = words.y + words.height / 2;
+    const middle = box.x + box.width / 2;
+    await page.mouse.move(middle, level, { steps: 20 });
+    for (const y of [level, box.y + 100, box.y + box.height - 60]) {
+      await page.mouse.move(middle, y, { steps: 10 });
+      // Longer than the fade: whatever would take its place has done so.
+      await page.waitForTimeout(400);
+      expect(await seen(page)).toEqual(['Apply twice']);
+    }
+    await page.mouse.move(middle, level, { steps: 10 });
+    await page.mouse.move(words.x + 5, level, { steps: 20 });
+    await page.waitForTimeout(400);
+    expect(await seen(page)).toEqual(['Apply twice']);
+
+    // Another row takes over at once, and the picture that fades does not take the pointer back.
+    await page.getByRole('link', { name: 'Trust the clock', exact: true }).hover();
+    await expect.poll(() => seen(page)).toEqual(['Trust the clock']);
   });
 
   test('crossfades in 240 ms, and at once where less motion is asked for', async ({ page }) => {
