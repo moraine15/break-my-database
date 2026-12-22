@@ -108,7 +108,9 @@ const canvas = (page: Page) => page.locator('canvas.trace-live');
 const breakIt = (page: Page) => page.getByRole('button', { name: 'Break it', exact: true });
 const pause = (page: Page) => page.getByRole('button', { name: 'Pause', exact: true });
 const play = (page: Page) => page.getByRole('button', { name: 'Play', exact: true });
-const toLab = (page: Page) => page.getByRole('link', { name: 'Open this run in the Lab' });
+/** The first screen's own: the itinerary further down has a link of the same words to its run. */
+const toLab = (page: Page) =>
+  page.locator('.folder-head').getByRole('link', { name: 'Open this run in the Lab' });
 
 /** The canvas's pixels, as one number for each eighth of its width: what is drawn, and where. */
 const ink = (page: Page): Promise<number[]> =>
@@ -258,7 +260,9 @@ for (const width of [390, 1000, 1440]) {
           await Promise.allSettled(
             document
               .getAnimations()
-              .filter(({ effect }) => {
+              .filter(({ effect, timeline }) => {
+                // What is further down moves with the scrolling, and so never ends by itself.
+                if (timeline !== document.timeline) return false;
                 const moved = effect instanceof KeyframeEffect ? effect.target : null;
                 return !(moved instanceof SVGElement);
               })

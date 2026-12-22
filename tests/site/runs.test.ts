@@ -1,7 +1,15 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { casePages } from '../../src/build/cases.ts';
 import { recordedRun } from '../../src/build/recorded-run.ts';
-import { atTheStart, inWords, itinerary, numbers, outcome, slipRuns, verdictWords } from '../../src/build/runs.ts';
+import {
+  atTheStart,
+  inWords,
+  itinerary,
+  numbers,
+  outcome,
+  slipRuns,
+  verdictWords,
+} from '../../src/build/runs.ts';
 import type { Itinerary, Numbers, SlipRun } from '../../src/build/runs.ts';
 import { campaign } from '../../src/content/campaign.ts';
 import { tests } from '../../src/content/tests.ts';

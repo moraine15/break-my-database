@@ -489,18 +489,18 @@
 
 .slip:nth-child(1) {
   --nth: 0;
-  --tall: 24rem;
+  --tall: 22.5rem;
 }
 
 .slip:nth-child(2) {
   --nth: 1;
-  --tall: 19rem;
+  --tall: 17.5rem;
   --tilt: -1.5deg;
 }
 
 .slip:nth-child(3) {
   --nth: 2;
-  --tall: 21.5rem;
+  --tall: 20.5rem;
 }
 
 .slip:nth-child(4) {
@@ -511,13 +511,13 @@
 
 .slip:nth-child(5) {
   --nth: 4;
-  --tall: 23rem;
+  --tall: 21.5rem;
   --tilt: -1deg;
 }
 
 .slip:nth-child(6) {
   --nth: 5;
-  --tall: 20rem;
+  --tall: 19rem;
 }
 
 .slip p + p {
@@ -724,6 +724,7 @@
 
 .stage-what {
   max-width: calc(100% - 5.5rem);
+  text-wrap: pretty;
 }
 
 /* The leader: a row of round dots from the words to the time. */
@@ -845,6 +846,7 @@
   width: calc(100% - 2 * var(--frame));
   margin: var(--space-8) auto 0;
   padding: var(--space-6) var(--pad);
+  scroll-margin-top: var(--space-5);
 }
 
 .numbers ul {
@@ -855,8 +857,7 @@
   list-style: none;
 }
 
-/* The three columns are the list's own, so that every row's point stands under the last. On a phone
-   there are two, and the words stand under their figure. */
+/* The columns are the list's own, so that every row's point stands under the last. */
 .numbers ul {
   grid-template-columns: auto minmax(0, 1fr);
 }
@@ -907,19 +908,6 @@
     margin-inline: 12%;
     width: auto;
     padding: var(--space-5) var(--pad);
-  }
-
-  .numbers ul {
-    grid-template-columns: auto auto minmax(0, 1fr);
-  }
-
-  .numbers li {
-    align-items: baseline;
-  }
-
-  .figure-caption {
-    grid-column: 3;
-    margin-left: var(--space-6);
   }
 }
 
@@ -1035,12 +1023,30 @@
   }
 }
 
-/* A phone: the widest figure and the only one with decimals both fit. */
-@media (max-width: 39.99rem) {
-  .numbers {
-    --step-display: 15vw;
+/* The words beside the figures, or under them; there the figures are as large as the sheet allows:
+   seven digits before the point and two after it are 6.7 times as wide as they are high. */
+@media (min-width: 60rem) {
+  .numbers ul {
+    grid-template-columns: auto auto minmax(0, 1fr);
   }
 
+  .numbers li {
+    align-items: baseline;
+  }
+
+  .figure-caption {
+    grid-column: 3;
+    margin-left: var(--space-6);
+  }
+}
+
+@media (max-width: 59.99rem) {
+  .numbers {
+    --step-display: calc((100vw - 2 * var(--frame) - 2 * var(--pad)) / 6.8);
+  }
+}
+
+@media (max-width: 39.99rem) {
   .itinerary-slip {
     padding-inline: var(--space-3);
   }
@@ -1058,29 +1064,27 @@
   }
 }
 
-/* Arrival further down the page: the parts of each section come in with the scrolling, each in its own
-   way, and are where they belong soon after they are in view. Every word is there from the start, and
-   where the browser does not tie an animation to the scrolling nothing moves. */
+/* Arrival further down the page: whole pieces come in with the scrolling, a slip of paper, a row, a
+   line of words, and are where they belong soon after they are in view. Every word is there from the
+   start, and what stands together moves together, by a little: a picture of the whole page, taken
+   without scrolling, shows a page that is finished. Where the browser does not tie an animation to
+   the scrolling nothing moves. */
 @supports (animation-timeline: view()) {
-  @media (prefers-reduced-motion: no-preference) {
+  @media screen and (prefers-reduced-motion: no-preference) {
     .runs-words,
     .runs-picture img,
     .slip,
     .itinerary-words > *,
-    .stage li,
-    .stage li::before,
-    .itinerary-verdict > *,
-    .cases-words > *,
+    .itinerary-slip,
     .numbers h2,
-    .figure > :not(.unseen),
-    .figure-caption {
+    .numbers li {
       /* In full: the build's minifier would fold the timeline into the short form, which no browser
          reads. */
       animation-name: come-in;
       animation-timing-function: var(--ease-out);
       animation-fill-mode: backwards;
       animation-timeline: view();
-      animation-range: entry 0% entry 100%;
+      animation-range: entry 0% cover 25%;
     }
 
     /* The picture settles as the page goes by it: the one slow move. */
@@ -1091,7 +1095,8 @@
       animation-range: cover 0% cover 60%;
     }
 
-    /* The slips are pushed up out of the section's foot, one after another. */
+    /* The slips are pushed up out of the section's foot, one after another: by less than the empty end
+       below their last line. */
     .slips {
       view-timeline-name: --slips;
       view-timeline-axis: block;
@@ -1102,35 +1107,12 @@
       animation-timeline: --slips;
       animation-range: entry calc(var(--nth) * 9%) entry calc(var(--nth) * 9% + 55%);
     }
-
-    /* A row of the itinerary is printed: its dots run out to its time. */
-    .stage li {
-      animation-range: entry 0% entry 200%;
-    }
-
-    .stage li::before {
-      transform-origin: left;
-      animation-name: run-out;
-      animation-timeline: --row;
-      animation-range: entry 0% cover 22%;
-    }
-
-    .stage li {
-      view-timeline-name: --row;
-      view-timeline-axis: block;
-    }
-
-    /* The figures come in from the left, to their point. */
-    .figure > :not(.unseen) {
-      animation-name: to-the-point;
-      animation-range: entry 0% cover 25%;
-    }
   }
 }
 
 @keyframes come-in {
   from {
-    transform: translateY(var(--space-5));
+    transform: translateY(1.25rem);
   }
 }
 
@@ -1142,19 +1124,7 @@
 
 @keyframes push-up {
   from {
-    transform: translateY(5rem);
-  }
-}
-
-@keyframes run-out {
-  from {
-    transform: scaleX(0);
-  }
-}
-
-@keyframes to-the-point {
-  from {
-    transform: translateX(-0.6em);
+    transform: translateY(1.5rem);
   }
 }
 
@@ -1195,7 +1165,7 @@
       grid-template-columns: var(--spine) minmax(0, 1fr);
       /* A pixel wider than its place, so that no line of the ground shows beside the next card. */
       width: calc(100% - 7 * var(--spine) + 1px);
-      min-height: max(22rem, 46svh);
+      min-height: max(22rem, 42svh);
       transform: translateX(var(--folded));
     }
 
