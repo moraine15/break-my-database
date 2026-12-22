@@ -4,8 +4,8 @@ import type { PlantedBug } from '../engine/raft/bugs.ts';
 // The eight cases: for each planted bug, the words of its page and where its code stands. {{name}} in
 // a sentence is a value of the bug's known run, which src/build/cases.ts replays and reads: none is
 // written here. The build stops if it finds no value for one, or if the run no longer does what the
-// sentence around it says. The code is named by the text of its lines,
-// so the page shows the real source however far the lines move.
+// sentence around it says. The code is named by the text of its lines, so the page shows the real
+// source however far the lines move.
 //
 // Sections and figures are those of the Raft paper (Ongaro and Ousterhout, "In Search of an
 // Understandable Consensus Algorithm (Extended Version)").
@@ -127,7 +127,7 @@ export const cases: Readonly<Record<PlantedBug, Case>> = {
       'An entry stored on three servers looks settled, but a server that never had it can still win the next election if its last entry is from a later term. The old leader has already applied the entry by then. The new one replaces it, and the two copies of the data no longer come from the same requests.',
     window: { from: 12.6, to: 13.35 },
     caption:
-      '{{old}}, cut off since {{cut}}\u00a0s, holds requests of term {{old.term}} that it never committed. Reconnected and elected again, it copies {{batch}} of them to {{r1}} and {{r2}} and commits them at {{commits}}\u00a0s. It is cut off again. {{new}}, whose last entry is from term {{new.last}}, wins term {{term}} at {{leads}}\u00a0s without them.',
+      '{{old}}, cut off since {{cut}}\u00a0s, holds entries of term {{old.term}} that it never committed. Reconnected and elected again, it copies {{batch}} of them to {{r1}} and {{r2}} and commits them at {{commits}}\u00a0s. It is cut off again. {{new}}, whose last entry is from term {{new.last}}, wins term {{term}} at {{leads}}\u00a0s without them.',
     code: [
       {
         file: 'src/engine/raft/step.ts',
@@ -304,9 +304,8 @@ export const cases: Readonly<Record<PlantedBug, Case>> = {
     code: [
       {
         file: 'src/engine/raft/step.ts',
-        first:
-          '// Planted bug "trust-the-clock" (section 8, leases): it answers while its lease runs, once an',
-        last: 'termAt(leader.log, leader.commitIndex) === leader.term\n);',
+        first: 'function readsFromMemory(leader: Server, clock: Micros): boolean {',
+        last: 'termAt(leader.log, leader.commitIndex) === leader.term\n);\n}',
         changed: [
           'clock < leader.leaseUntil &&',
           'termAt(leader.log, leader.commitIndex) === leader.term',

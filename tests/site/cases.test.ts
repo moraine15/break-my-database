@@ -28,7 +28,7 @@ const PINNED: Readonly<Record<PlantedBug, { fingerprint: number; caption: string
     'count-old-terms': {
       fingerprint: 0x9ee87a7a,
       caption:
-        'n2, cut off since 2.00 s, holds requests of term 1 that it never committed. Reconnected and elected again, it copies 64 of them to n1 and n3 and commits them at 13.07 s. It is cut off again. n5, whose last entry is from term 56, wins term 60 at 13.31 s without them.',
+        'n2, cut off since 2.00 s, holds entries of term 1 that it never committed. Reconnected and elected again, it copies 64 of them to n1 and n3 and commits them at 13.07 s. It is cut off again. n5, whose last entry is from term 56, wins term 60 at 13.31 s without them.',
       said: 'A rule was broken: leader completeness, at 13.31 s. n5 leads term 60 without the committed entry at position 90.',
     },
     'forget-the-vote': {
