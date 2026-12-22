@@ -27,7 +27,7 @@ corepack enable                          # once: puts pnpm on your path
 pnpm install
 pnpm exec playwright install             # once: the three browsers the tests drive
 pnpm dev                                 # the site at http://localhost:4321
-pnpm check                               # lint, types, tests, build, browser tests
+pnpm check                               # lint, types, tests, build, browser tests, and the count of the tests
 pnpm count-tests                         # after a build: writes how many tests there are for the pages to print
 pnpm bench                               # simulated events per second on this machine
 pnpm fuzz                                # 100 seeds with random faults; says which seed broke a rule

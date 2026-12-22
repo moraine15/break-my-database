@@ -1,17 +1,17 @@
 {
   "folders": {
     "build": 58,
-    "config": 42,
-    "e2e": 90,
-    "engine": 515,
-    "lab": 137,
+    "config": 47,
+    "e2e": 98,
+    "engine": 530,
+    "lab": 161,
     "lint": 10,
     "live": 6,
     "picture": 71,
     "repo": 12,
     "site": 13,
     "support": 14,
-    "tools": 134
+    "tools": 140
   },
   "engine": {
     "bugs": 56,
@@ -21,13 +21,13 @@
     "kv": 10,
     "raft": 77,
     "record": 89,
-    "search": 11,
+    "search": 26,
     "top": 48
   },
   "sums": {
-    "code": 948,
+    "code": 998,
     "build": 58,
-    "browser": 90,
+    "browser": 98,
     "live": 6
   }
 }

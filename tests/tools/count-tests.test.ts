@@ -1,4 +1,7 @@
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { tests } from '../../src/content/tests.ts';
 import { countBrowser, countTests, outOfDate } from '../../tools/count-tests.ts';
@@ -74,6 +77,27 @@ describe('counting tests', () => {
       'the sum "code" is 21, not 22.',
     );
   });
+});
+
+describe('the count command', () => {
+  it.each([{ args: [] }, { args: ['--check'] }])(
+    'asks for the build first, given $args',
+    ({ args }) => {
+      const folder = mkdtempSync(join(tmpdir(), 'no-build-'));
+      try {
+        const { status, stdout, stderr } = spawnSync(
+          process.execPath,
+          [resolve('tools/count-tests.ts'), ...args],
+          { cwd: folder, encoding: 'utf8' },
+        );
+        expect(stderr).toBe('Build the site first: pnpm build\n');
+        expect(stdout).toBe('');
+        expect(status).toBe(1);
+      } finally {
+        rmSync(folder, { recursive: true });
+      }
+    },
+  );
 });
 
 describe('the committed counts', () => {

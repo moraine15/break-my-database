@@ -4,7 +4,7 @@
 // each built page, so the site must have been built. With `--check` it writes nothing, and fails
 // with one line if a count in the file is out of date.
 import { execFile } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { relative } from 'node:path';
 import { promisify } from 'node:util';
 import type { TestCounts } from '../src/content/tests.ts';
@@ -138,6 +138,11 @@ async function main(args: string[]): Promise<void> {
   if (args.length > (check ? 1 : 0)) {
     console.error(USAGE);
     process.exitCode = 2;
+    return;
+  }
+  if (!existsSync('dist')) {
+    console.error('Build the site first: pnpm build');
+    process.exitCode = 1;
     return;
   }
   const now = await countNow();
