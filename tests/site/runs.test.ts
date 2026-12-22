@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { casePages } from '../../src/build/cases.ts';
 import { recordedRun } from '../../src/build/recorded-run.ts';
-import { itinerary, numbers, outcome, slipRuns, verdictWords } from '../../src/build/runs.ts';
+import { atTheStart, inWords, itinerary, numbers, outcome, slipRuns, verdictWords } from '../../src/build/runs.ts';
 import type { Itinerary, Numbers, SlipRun } from '../../src/build/runs.ts';
 import { campaign } from '../../src/content/campaign.ts';
 import { tests } from '../../src/content/tests.ts';
@@ -51,7 +51,7 @@ describe('the runs of the home page', { timeout: 120_000 }, () => {
         slips.map(({ seed, faults, answered, href }) => ({
           seed,
           fingerprint: linked(href).fingerprint,
-          faults,
+          faults: faults.length,
           answered,
         })),
       ).toEqual(PINNED);
@@ -77,7 +77,12 @@ describe('the runs of the home page', { timeout: 120_000 }, () => {
       expect(replay.events()).toBe(link.events);
       expect(replay.fingerprint()).toBe(link.fingerprint);
       expect(first.endedAt).toBe(replay.now());
-      expect(first.faults).toBe(replay.trace().filter(({ kind }) => kind === 'fault').length);
+      expect(first.faults).toEqual(
+        replay
+          .trace()
+          .filter(({ kind }) => kind === 'fault')
+          .map(({ at }) => at),
+      );
       const answered = replay.operations().filter(({ result }) => result !== null).length;
       expect(first.answered).toBe(answered);
       expect(first.verdict).toBe(verdictWords(replay.verdict()));
@@ -157,15 +162,15 @@ describe('the runs of the home page', { timeout: 120_000 }, () => {
         slip.stages.flatMap(({ rows }) => rows.map(({ what, value }) => [what, value])),
       ).toEqual([
         ['Five servers start as followers', '0.000'],
-        ['n4 asks for votes in term 1', '0.152'],
+        ['n4 asks for votes in term\u00a01', '0.152'],
         ['n4 wins and leads', '0.158'],
         ['c2 hears the first answer', '0.184'],
         ['n4 is cut off from the other four', '2.000'],
-        ['n5 asks for votes in term 2', '2.185'],
+        ['n5 asks for votes in term\u00a02', '2.185'],
         ['n5 wins and leads', '2.194'],
         ['c4 hears the first answer since the cut', '2.216'],
         ['The cut is healed', '4.000'],
-        ['n4 learns of term 2 and follows', '4.014'],
+        ['n4 learns of term\u00a02 and follows', '4.014'],
         ['The recording stops', '6.000'],
         ['Operations answered', '272'],
         ['Rules broken', 'none'],
@@ -220,6 +225,12 @@ describe('the runs of the home page', { timeout: 120_000 }, () => {
       const { code, build, browser } = tests.sums;
       expect(counted.tests).toBe(code + build + browser);
     });
+  });
+
+  it('writes small counts as words, and stops where it has none', () => {
+    expect(inWords(6)).toBe('six');
+    expect(atTheStart(8)).toBe('Eight');
+    expect(() => inWords(11)).toThrow('no word for 11');
   });
 
   describe('the outcome of the campaign', () => {

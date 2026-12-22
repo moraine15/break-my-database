@@ -18,7 +18,7 @@ type Props = PageFacts & {
   pictures?: readonly PictureName[];
 };
 
-const { layout = 'sheet', pictures, ...facts } = Astro.props;
+const { layout = 'sheet', pictures = [], ...facts } = Astro.props;
 const { title, description, path } = facts;
 const data = structuredData(facts);
 ---

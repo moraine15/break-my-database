@@ -1,0 +1,86 @@
+---
+import { itinerary, inWords, numbers, outcome, slipRuns } from '../../build/runs.ts';
+import { campaign } from '../../content/campaign.ts';
+import { tests } from '../../content/tests.ts';
+
+// The figures in one column, aligned on the decimal point: a figure's whole part ends where the
+// others' do, and what comes after the point stands in a column of its own.
+
+const { events, answered, tests: all, caught, bugs, hunted, recovery } = numbers();
+const { code, build, browser } = tests.sums;
+const count = (value: number) => value.toLocaleString('en');
+
+const date = new Date(`${campaign.day}T00:00:00Z`)
+  .toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  })
+  .replace(' ', '\u00a0');
+
+const figures: readonly { figure: string; caption: string; seed?: string }[] = [
+  {
+    figure: count(events),
+    caption: `events simulated to build this site: the recorded run, the ${inWords(slipRuns().length)} on the slips and the ${inWords(bugs)} that fail`,
+  },
+  {
+    figure: count(answered),
+    caption: 'operations answered in those runs, all of them read by the checker',
+  },
+  {
+    figure: count(campaign.seeds),
+    caption: `seeds in the last recorded campaign of random faults, on ${date}. ${outcome()}`,
+  },
+  {
+    figure: count(all),
+    caption: `tests: ${count(code)} of the code, ${count(build)} of the built pages and ${count(browser)} in real browsers`,
+  },
+  {
+    figure: count(caught),
+    caption: `planted bugs caught, of\u00a0${count(bugs)}. Random faults found\u00a0${count(hunted)}; the others needed a run aimed at them`,
+  },
+  {
+    figure: (recovery / 1_000_000).toFixed(2),
+    caption: 'seconds of simulated time from the cut to a new leader, in run',
+    seed: itinerary().seed,
+  },
+];
+
+// Besley draws the 0 of its tabular figures in a light weight. Its other 0 is as wide as they are,
+// so each 0 is set in that one.
+---
+
+<section class="numbers paper" id="numbers" aria-labelledby="numbers-title">
+  <h2 id="numbers-title">How much it is tested</h2>
+  <ul>
+    {figures.map(({ figure, caption, seed }) => {
+      const [whole = '', part] = figure.split('.');
+      return (
+        <li>
+          <p class="figure">
+            <span class="unseen">{figure}</span>
+            <span class="figure-whole" aria-hidden="true">
+              {[...whole].map((digit) => (digit === '0' ? <span class="zero">0</span> : digit))}
+            </span>
+            {part !== undefined && (
+              <span class="figure-part" aria-hidden="true">
+                {[...`.${part}`].map((digit) =>
+                  digit === '0' ? <span class="zero">0</span> : digit,
+                )}
+              </span>
+            )}
+          </p>
+          <p class="figure-caption">
+            {caption}
+            {seed !== undefined && (
+              <>
+                <span class="seed">{seed}</span> above
+              </>
+            )}
+          </p>
+        </li>
+      );
+    })}
+  </ul>
+</section>
