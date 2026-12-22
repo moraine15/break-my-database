@@ -742,9 +742,12 @@ describe('the picture of the recorded run', { timeout: 60_000 }, () => {
     return { term: won.term, node: won.node, at: won.at };
   }
   const called = (node: number): string => `n${String(node + 1)}`;
-  /** To hundredths of a second, with a non-breaking space before the unit. */
+  /** A length of time, to the nearest hundredth, with a non-breaking space before the unit. */
   const time = (micros: number): string =>
     `${(Math.round(micros / 10_000) / 100).toFixed(2)}\u00a0s`;
+  /** A moment, cut to the hundredth that has passed. */
+  const clock = (micros: number): string =>
+    `${(Math.floor(micros / 10_000) / 100).toFixed(2)}\u00a0s`;
 
   it('finds in one sentence who took over, how soon, how many operations were answered, that one order explains them and that no rule was broken', () => {
     const won = election();
@@ -798,7 +801,7 @@ describe('the picture of the recorded run', { timeout: 60_000 }, () => {
     expect(waited).toBeGreaterThan(0);
     const window = { from: at(run.cutAt - 100_000), to: at(won.at + 100_000) };
     expect(caption(run, window)).toBe(
-      `${called(run.oldLeader)} was cut off at ${time(run.cutAt)}. ${time(won.at - run.cutAt)} later ${called(won.node)} won term ${String(won.term)}; ${String(waited)} ${waited === 1 ? 'operation' : 'operations'} waited for a leader in between.`,
+      `${called(run.oldLeader)} was cut off at ${clock(run.cutAt)}. ${time(won.at - run.cutAt)} later ${called(won.node)} won term ${String(won.term)}; ${String(waited)} ${waited === 1 ? 'operation' : 'operations'} waited for a leader in between.`,
     );
   });
 
@@ -806,7 +809,7 @@ describe('the picture of the recorded run', { timeout: 60_000 }, () => {
     const won = election();
     const window = { from: at(0), to: run.until };
     expect(caption({ ...run, operations: [] }, window)).toBe(
-      `${called(run.oldLeader)} was cut off at ${time(run.cutAt)}. ${time(won.at - run.cutAt)} later ${called(won.node)} won term ${String(won.term)}.`,
+      `${called(run.oldLeader)} was cut off at ${clock(run.cutAt)}. ${time(won.at - run.cutAt)} later ${called(won.node)} won term ${String(won.term)}.`,
     );
   });
 

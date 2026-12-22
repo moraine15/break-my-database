@@ -25,8 +25,10 @@ const calm = (low: number): Run =>
   });
 
 const called = (node: NodeId): string => `n${String(node + 1)}`;
-/** To hundredths of a second, with a non-breaking space before the unit. */
+/** A length of time, to the nearest hundredth, with a non-breaking space before the unit. */
 const seconds = (time: number): string => `${(Math.round(time / 10_000) / 100).toFixed(2)}\u00a0s`;
+/** A moment, cut to the hundredth that has passed, as the Lab writes it. */
+const clock = (time: number): string => `${(Math.floor(time / 10_000) / 100).toFixed(2)}\u00a0s`;
 
 /** Who leads by the engine's own account: of the servers not in `cut`, the leader of the highest term. */
 function leading(run: Run, cut: readonly NodeId[]): { node: NodeId; term: number } | null {
@@ -118,7 +120,7 @@ describe('the live caption', { timeout: 120_000 }, () => {
         throw new Error('nothing was cut');
       }
       expect(at.live.cuts()).toEqual([{ node: old, at: cutAt }]);
-      const alone = `${called(old)} was cut off at ${seconds(cutAt)}.`;
+      const alone = `${called(old)} was cut off at ${clock(cutAt)}.`;
       expect(at.live.said()).toBe(alone);
       // Until another server leads, by the engine's account, the caption says no more than that.
       until(
@@ -165,7 +167,7 @@ describe('the live caption', { timeout: 120_000 }, () => {
     until(at, () => at.run.events() === 1_000);
     cutTheLeader(at, cut);
     const second = cutTheLeader(at, cut);
-    const alone = `${called(cut[1] ?? nodeId(0))} was cut off at ${seconds(second)}.`;
+    const alone = `${called(cut[1] ?? nodeId(0))} was cut off at ${clock(second)}.`;
     expect(at.live.said()).toBe(alone);
     until(at, () => leading(at.run, cut) !== null);
     const won = leading(at.run, cut);
@@ -184,7 +186,11 @@ describe('the live caption', { timeout: 120_000 }, () => {
       cutTheLeader(at, cut);
       const third = cutTheLeader(at, cut);
       expect(new Set(cut).size).toBe(3);
-      const said = `${called(cut[2] ?? nodeId(0))} was cut off at ${seconds(third)}. Three of the five servers are cut off now: the two left cannot elect a leader, so no more operations can be carried out.`;
+      // Once the run has stopped by itself the page says how to go on, in fewer words.
+      expect(at.live.said(true)).toBe(
+        `${called(cut[2] ?? nodeId(0))} was cut off at ${clock(third)}. Three of the five servers are cut off now: the two left cannot elect a leader.`,
+      );
+      const said = `${called(cut[2] ?? nodeId(0))} was cut off at ${clock(third)}. Three of the five servers are cut off now: the two left cannot elect a leader, so no more operations can be carried out.`;
       expect(at.live.said()).toBe(said);
       // The two left never lead, whatever terms they try; checked at every event for two seconds,
       // and then every hundredth event to the end of the run.

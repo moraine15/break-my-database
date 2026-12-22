@@ -10,12 +10,16 @@ import type { Failure } from '../engine/search/hunt.ts';
 // The page keeps every trace event it is sent, by index, and draws from them:
 // - `started`: forget the trace you hold, a new run begins. Its description is the one this
 //   engine runs: a description is always run by this engine, so it carries this engine's version
-//   whatever was asked (`reason` says so when the version asked was another).
+//   whatever was asked. What cannot be run as asked gives a run that can: seed 0-1, or the run asked
+//   for from its start.
 // - `trace-batch`: the trace entries from index `first` on. A batch whose `first` is below what the
 //   page holds repeats entries it has (the run went back and is playing on through the same
 //   events): the page keeps what it has and adds only what is past its end. A batch never starts
 //   past the page's end, and never holds more than one slice's worth of the run.
 // - `kept`: the run's past changed: forget the trace entries from this index on.
+//
+// While a run plays, `state` and `cluster` come only when an event was stepped or the run ended: a
+// tick too short for an event posts nothing, since the run stands where the page knows it to.
 //
 // The order of what comes, for what takes more than one call:
 // - Opening a link: `started` (opened 'link'), with the run's first entries as a batch; then, for
@@ -82,7 +86,7 @@ export type FromWorker =
       readonly kind: 'started';
       readonly description: RunDescription;
       readonly opened: 'fresh' | 'known' | 'link' | 'link-damaged' | 'hunt';
-      /** Why a link or a description was not used as asked, in words. */
+      /** Why a link could not be read ('link-damaged'), in words; null for every other run. */
       readonly reason: string | null;
     }
   /** A link's replay reached its moment: whether it gave the link's fingerprint there. */
@@ -101,6 +105,7 @@ export type FromWorker =
       readonly ending: 'time' | 'events' | null;
       /** The run as it stands now, as the text after "#r=". */
       readonly link: string;
+      /** Of the servers not cut off, the leader of the highest term. */
       readonly leader: NodeId | null;
       /**
        * The session paused itself: the run failed at this moment. It stays set while the run
@@ -114,17 +119,15 @@ export type FromWorker =
   | {
       readonly kind: 'hunt-progress';
       readonly phase: 'hunting' | 'shrinking';
-      /** Seeds run to their end, and those of them whose history the checker could not decide. */
+      /** Seeds run to their end. */
       readonly tried: number;
-      readonly undecided: number;
-      /** Runs the shrinking has taken so far. */
-      readonly runs: number;
       /** The faults of the smallest failing run so far; null while hunting. */
       readonly faults: number | null;
     }
   | {
       readonly kind: 'hunt-done';
       readonly outcome: 'found' | 'nothing' | 'cancelled';
+      /** Seeds run to their end, and those of them whose history the checker could not decide. */
       readonly tried: number;
       readonly undecided: number;
       /**

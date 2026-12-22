@@ -6,6 +6,7 @@ import type { Micros, NodeId } from '../engine/kernel/units.ts';
 import type { Message } from '../engine/raft/messages.ts';
 import { faultText, invariantWords, opText, resultText } from '../engine/record/print.ts';
 import type { TraceEvent } from '../engine/record/trace.ts';
+import { called, hundredths, lasting } from './words.ts';
 
 // A trace as what a drawing needs: lanes, lines, bars and marks, all in virtual time and nothing
 // about pixels. The words are the trace's own, from print.ts.
@@ -126,7 +127,6 @@ type Invoked = Extract<TraceEvent, { kind: 'invoked' }>;
 type Completed = Extract<TraceEvent, { kind: 'completed' }>;
 type Role = Extract<TraceEvent, { kind: 'role' }>;
 
-const HUNDREDTH = 10_000;
 /**
  * A copy on its way for longer than this (held at a paused server, or on a slow link) is also
  * filed under each second it spans, so a window finds it without looking back further than this.
@@ -632,12 +632,6 @@ export function picture(trace: readonly TraceEvent[], servers: number, window: W
   return model.window(window.from, window.to, window.heartbeats);
 }
 
-/** A time to hundredths of a second, with a non-breaking space before its unit: 194771 is "0.19 s". */
-function hundredths(time: number): string {
-  const rounded = Math.round(time / HUNDREDTH);
-  return `${String(Math.floor(rounded / 100))}.${String(rounded % 100).padStart(2, '0')}\u00a0s`;
-}
-
 /**
  * What the finding and the caption read of a run in which a leader was cut off: its trace, who
  * was cut off and when, the operations its clients asked, and the checker's answer for them. The
@@ -651,12 +645,9 @@ export interface CutRun {
   readonly linearizable: Linearizability;
 }
 
-/** A server's name: the leaders these sentences name are servers, n1, n2, .... */
-export const called = (node: NodeId): string => `n${String(node + 1)}`;
-
 /** The caption's sentence on a cut, for the still picture and the live one. */
 export const cutOffWords = (node: NodeId, at: Micros): string =>
-  `${called(node)} was cut off at ${hundredths(at)}.`;
+  `${called(node)} was cut off at ${hundredths(at)}\u00a0s.`;
 
 /** The caption's sentence on who won the next term after a cut, and how many operations waited. */
 export function electedWords(
@@ -668,7 +659,7 @@ export function electedWords(
     waited === 0
       ? ''
       : `; ${String(waited)} ${waited === 1 ? 'operation' : 'operations'} waited for a leader in between`;
-  return `${hundredths(won.at - cutAt)} later ${called(won.node)} won term ${String(won.term)}${waiting}.`;
+  return `${lasting(won.at - cutAt)}\u00a0s later ${called(won.node)} won term ${String(won.term)}${waiting}.`;
 }
 
 /** The election the cut caused: the old leader's last term as leader, and who first led a later one. */
@@ -723,7 +714,7 @@ export function finding(run: CutRun): string {
     broken.length === 0
       ? 'no rule was broken'
       : `${broken.length === 1 ? 'a rule was' : `${String(broken.length)} rules were`} broken: ${broken.join(', ')}`;
-  return `${called(won.node)} took over ${hundredths(won.at - run.cutAt)} after ${called(run.oldLeader)} was cut off; ${String(answered)} ${answered === 1 ? 'operation was' : 'operations were'} answered, ${explained(run.linearizable)}, and ${verdict}.`;
+  return `${called(won.node)} took over ${lasting(won.at - run.cutAt)}\u00a0s after ${called(run.oldLeader)} was cut off; ${String(answered)} ${answered === 1 ? 'operation was' : 'operations were'} answered, ${explained(run.linearizable)}, and ${verdict}.`;
 }
 
 /**

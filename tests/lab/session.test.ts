@@ -4,6 +4,8 @@ import { chaosSchedule } from '../../src/engine/kernel/chaos.ts';
 import type { Fault } from '../../src/engine/kernel/faults.ts';
 import { MAX_EVENTS, MAX_RUN_MICROS } from '../../src/engine/kernel/sim.ts';
 import { micros, nodeId } from '../../src/engine/kernel/units.ts';
+import type { NodeId } from '../../src/engine/kernel/units.ts';
+import { PLANTED_BUGS } from '../../src/engine/raft/bugs.ts';
 import { decodeRunLink, encodeRunLink } from '../../src/engine/record/link.ts';
 import type { RunLink } from '../../src/engine/record/link.ts';
 import type { TraceEvent } from '../../src/engine/record/trace.ts';
@@ -230,6 +232,29 @@ describe('the session that drives a run', { timeout: 60_000 }, () => {
     expect(lastState(page).events).toBe(2 * SLICE_EVENTS);
   });
 
+  it('says where the run stands only when it stepped: a tick with no event posts nothing', () => {
+    const page = started(calm(1));
+    take(page, { kind: 'play', speed: 'fiftieth' });
+    work(page);
+    let quiet = 0;
+    let before = lastState(page).events;
+    for (let call = 0; call < 300; call += 1) {
+      const out = work(page, 12);
+      const states = ofKind(out, 'state');
+      const clusters = ofKind(out, 'cluster');
+      expect(clusters).toHaveLength(states.length);
+      if (states.length === 0) {
+        quiet += 1;
+        expect(ofKind(out, 'trace-batch')).toEqual([]);
+      } else {
+        expect(last(states).events).toBeGreaterThan(before);
+        before = last(states).events;
+      }
+    }
+    expect(quiet).toBeGreaterThan(50);
+    expect(before).toBeGreaterThan(0);
+  });
+
   it('answers a ping while busy', () => {
     const page = started(calm(1));
     take(page, { kind: 'play', speed: 'full' }, { kind: 'ping', id: 7 });
@@ -356,6 +381,59 @@ describe('the session that drives a run', { timeout: 60_000 }, () => {
     const after = lastState(page).leader;
     expect(after).not.toBeNull();
     expect(after).not.toBe(leader);
+  });
+
+  it('never cuts off a server that is cut off already: the next leader, or a refusal that says so', () => {
+    const page = started(calm(1));
+    const isolated = (): (NodeId | null)[] =>
+      decoded(lastState(page).link).description.interventions.map(({ fault }) =>
+        fault.kind === 'isolate' ? fault.node : null,
+      );
+    take(page, { kind: 'play', speed: 'real' });
+    for (let call = 0; call < 20; call += 1) work(page, 100);
+    take(page, { kind: 'pause' });
+    settle(page);
+    const { leader } = lastState(page);
+    expect(leader).not.toBeNull();
+    const refusal = {
+      kind: 'refused',
+      what: 'fault',
+      reason: `n${String((leader ?? 0) + 1)} is cut off already, and no other server leads yet`,
+    };
+    // Pressed twice while the run rests: the first cut comes a microsecond on, and counts already.
+    take(page, { kind: 'cut-off-the-leader' }, { kind: 'cut-off-the-leader' });
+    expect(ofKind(work(page), 'refused')).toEqual([refusal]);
+    expect(isolated()).toEqual([leader]);
+    // And again once it has come, before the next election: the old leader still believes it leads.
+    take(page, { kind: 'step' });
+    settle(page);
+    expect(lastState(page).leader).toBeNull();
+    const { cluster } = last(ofKind(page.all, 'cluster'));
+    expect(cluster[leader ?? 0]?.state).toBe('leader');
+    take(page, { kind: 'cut-off-the-leader' });
+    expect(ofKind(work(page), 'refused')).toEqual([refusal]);
+    expect(isolated()).toEqual([leader]);
+
+    take(page, { kind: 'play', speed: 'real' });
+    for (let call = 0; call < 40 && lastState(page).leader === null; call += 1) work(page, 50);
+    const next = lastState(page).leader;
+    expect(next).not.toBeNull();
+    expect(next).not.toBe(leader);
+    take(page, { kind: 'cut-off-the-leader' });
+    work(page);
+    expect(isolated()).toEqual([leader, next]);
+
+    // Back to before the first cut: nobody is cut off there, and the old leader can be cut again.
+    const cutAt = decoded(lastState(page).link).description.interventions[0]?.at ?? 0;
+    const events = ofKind(page.all, 'state').findLast(
+      (state) => state.now < cutAt - 100_000,
+    )?.events;
+    take(page, { kind: 'seek', events: events ?? 0 });
+    settle(page);
+    expect(lastState(page).leader).toBe(leader);
+    take(page, { kind: 'cut-off-the-leader' });
+    work(page);
+    expect(isolated()).toEqual([leader]);
   });
 
   it('refuses what cannot be done, in words', () => {
@@ -629,7 +707,7 @@ describe('the session that drives a run', { timeout: 60_000 }, () => {
       expect(ofKind(ended.all, 'replayed')).toEqual([]);
     });
 
-    it('starts the run at its start, and says why, for a number that is no moment', () => {
+    it('starts the run at its start for a number that is no moment', () => {
       for (const events of [-1, 1.5, Number.NaN, '7', null, MAX_EVENTS + 1]) {
         const page = open();
         take(page, { kind: 'start', description: calm(2), events } as unknown as ToWorker);
@@ -638,7 +716,7 @@ describe('the session that drives a run', { timeout: 60_000 }, () => {
           kind: 'started',
           description: calm(2),
           opened: 'fresh',
-          reason: 'a run begins at a whole number of events, from 0 to 60,000',
+          reason: null,
         });
         expect(lastState(page).events).toBe(0);
       }
@@ -707,6 +785,50 @@ describe('the session that drives a run', { timeout: 60_000 }, () => {
       expect(lastState(page).ending).not.toBeNull();
     });
 
+    it.each(PLANTED_BUGS)(
+      'stops at the failure of %s every time the visitor goes back before it and plays',
+      { timeout: 120_000 },
+      (plantedBug) => {
+        const page = open();
+        take(page, { kind: 'known', plantedBug }, { kind: 'play', speed: 'full' });
+        settle(page);
+        const first = lastState(page);
+        expect(first.pausedBy).toBe('failure');
+        for (const events of [0, Math.floor(first.events / 2)]) {
+          take(page, { kind: 'seek', events });
+          settle(page);
+          expect(lastState(page).pausedBy).toBeNull();
+          take(page, { kind: 'play', speed: 'full' });
+          settle(page);
+          expect(lastState(page)).toEqual(first);
+        }
+        // From the failure itself the run plays on, as before.
+        take(page, { kind: 'play', speed: 'full' });
+        settle(page);
+        expect(lastState(page).ending).not.toBeNull();
+      },
+    );
+
+    // How often the checker runs while a run plays depends on the machine: with a call every
+    // millisecond it notices the failure thousands of events after its moment.
+    it.each(['apply-twice', 'read-from-memory'] as const)(
+      'stops %s at the same event however late the checker notices its failure',
+      { timeout: 120_000 },
+      (plantedBug) => {
+        const stops = [1, 16, 250].map((frame) => {
+          const page = open();
+          take(page, { kind: 'known', plantedBug }, { kind: 'play', speed: 'full' });
+          for (let call = 0; call < 1_000 && (call === 0 || page.session.busy()); call += 1) {
+            work(page, frame);
+          }
+          expect(page.session.busy()).toBe(false);
+          expect(lastState(page).pausedBy).toBe('failure');
+          return lastState(page).events;
+        });
+        expect(new Set(stops).size).toBe(1);
+      },
+    );
+
     it('pauses at the same moment at a slow speed', () => {
       const page = open();
       take(
@@ -733,7 +855,7 @@ describe('the session that drives a run', { timeout: 60_000 }, () => {
       expect(lastState(page).pausedBy).toBeNull();
     });
 
-    // A long run: the failure shows at 80.9 s, tens of thousands of events in.
+    // A long run: the failure shows at 76.4 s, tens of thousands of events in.
     it('pauses for a failure only the checker sees at its own moment', { timeout: 120_000 }, () => {
       const page = open();
       take(page, { kind: 'known', plantedBug: 'read-from-memory' });
@@ -747,13 +869,13 @@ describe('the session that drives a run', { timeout: 60_000 }, () => {
       const verdict = lastVerdict(page);
       expect(verdict.violations).toEqual([]);
       expect(verdict.linearizable.kind).toBe('violation');
-      const at = verdict.explanation?.at ?? 0;
-      expect(at).toBeGreaterThan(80_000_000);
-      // The explanation's time, or the first event past it.
-      const firstPast = createRun(KNOWN_RUNS['read-from-memory'].description);
-      firstPast.runUntil(micros(at + 1));
-      expect(paused.now).toBeGreaterThanOrEqual(at);
-      expect(paused.now).toBeLessThanOrEqual(firstPast.now());
+      expect(paused.now).toBe(verdict.explanation?.at);
+      // The first event the verdict fails after: one event before, every answer is explained.
+      const reference = createRun(KNOWN_RUNS['read-from-memory'].description);
+      while (reference.events() < paused.events - 1) reference.step();
+      expect(reference.verdict().linearizable.kind).toBe('linearizable');
+      reference.step();
+      expect(reference.verdict().linearizable.kind).toBe('violation');
       // Going back kept the page's trace; playing on repeats what it has, entry for entry.
       expect(ofKind(page.all, 'kept')).toEqual([]);
       const held = page.trace.length;
@@ -946,8 +1068,6 @@ describe('the session that drives a run', { timeout: 60_000 }, () => {
         kind: 'hunt-progress',
         phase: 'hunting',
         tried: 0,
-        undecided: 0,
-        runs: 0,
         faults: null,
       });
       const from = page.all.length;
@@ -964,15 +1084,12 @@ describe('the session that drives a run', { timeout: 60_000 }, () => {
         kind: 'hunt-progress',
         phase: 'shrinking',
         tried: 1,
-        undecided: 0,
-        runs: 0,
         faults: schedule.length,
       });
       expect(shrinking.length).toBeGreaterThan(2);
       for (const [place, progress] of shrinking.entries()) {
         const before = shrinking[place - 1];
         expect(progress.faults).toBeLessThanOrEqual(before?.faults ?? Infinity);
-        expect(progress.runs).toBeGreaterThanOrEqual(before?.runs ?? 0);
       }
 
       // In one call: the smallest run started and told as any new run is, then the hunt's end;
@@ -1315,7 +1432,7 @@ describe('the session that drives a run', { timeout: 60_000 }, () => {
       work(fresh);
       const said = last(ofKind(fresh.all, 'started'));
       expect(said.description).toEqual(calm(1));
-      expect(said.reason).not.toBeNull();
+      expect(said.reason === null).toBe(said.opened !== 'link-damaged');
       expect(lastState(fresh).link).toBe(before);
     }
 

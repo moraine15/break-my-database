@@ -1,6 +1,9 @@
 import type { Micros, NodeId } from '../engine/kernel/units.ts';
 import type { TraceEvent } from '../engine/record/trace.ts';
-import { called, cutOffWords, electedWords } from './model.ts';
+import { SERVERS } from '../engine/run.ts';
+import { createCutOff, whoLeads } from './leads.ts';
+import { cutOffWords, electedWords } from './model.ts';
+import { called } from './words.ts';
 
 // What the home page says beside its live run, in the still caption's own words (model.ts): who
 // leads, who was cut off and who won the next term. It files the trace as it comes, so what it says
@@ -20,13 +23,13 @@ export interface LiveCaption {
   add(events: readonly TraceEvent[]): void;
   /** Every server cut off so far, in order, each once. */
   cuts(): readonly Cut[];
-  /**
-   * Who leads now: of the servers not cut off, the leader of the highest term. A leader that was
-   * cut off goes on believing it leads its own, older term, and does not count.
-   */
+  /** Who leads now, by the rule of leads.ts. */
   leader(): NodeId | null;
-  /** The caption at the newest event. */
-  said(): string;
+  /**
+   * The caption at the newest event. `stopped`: the run has stopped by itself, and with no majority
+   * left the caption leaves out what can no longer happen in it.
+   */
+  said(stopped?: boolean): string;
 }
 
 /**
@@ -38,7 +41,8 @@ export interface LiveCaption {
  */
 export const NO_MAJORITY = 3;
 const NO_MAJORITY_WORDS =
-  'Three of the five servers are cut off now: the two left cannot elect a leader, so no more operations can be carried out.';
+  'Three of the five servers are cut off now: the two left cannot elect a leader';
+const NOTHING_MORE = ', so no more operations can be carried out';
 
 interface Asked {
   readonly at: Micros;
@@ -50,6 +54,7 @@ export function createLiveCaption(): LiveCaption {
   const leads = new Map<NodeId, number>();
   let led = false;
   const cuts: Cut[] = [];
+  const cutOff = createCutOff(SERVERS);
   // The last cut: the term its server led, who first led a later one, and the operations open at
   // the cut or asked after it, until someone did.
   let term = 0;
@@ -60,17 +65,11 @@ export function createLiveCaption(): LiveCaption {
 
   const isCut = (node: NodeId): boolean => cuts.some((cut) => cut.node === node);
 
-  function leader(): NodeId | null {
-    let found: NodeId | null = null;
-    let highest = -1;
-    for (const [node, inTerm] of leads) {
-      if (inTerm > highest && !isCut(node)) {
-        found = node;
-        highest = inTerm;
-      }
-    }
-    return found;
-  }
+  const leader = (): NodeId | null =>
+    whoLeads(
+      [...leads].map(([node, inTerm]) => ({ node, term: inTerm })),
+      cutOff,
+    );
 
   function file(event: TraceEvent): void {
     switch (event.kind) {
@@ -86,6 +85,7 @@ export function createLiveCaption(): LiveCaption {
         }
         break;
       case 'fault':
+        if (event.applied) cutOff.add(event.fault);
         if (event.fault.kind === 'isolate' && !isCut(event.fault.node)) {
           const { node } = event.fault;
           cuts.push({ node, at: event.at });
@@ -122,7 +122,7 @@ export function createLiveCaption(): LiveCaption {
     },
     cuts: () => cuts,
     leader,
-    said() {
+    said(stopped = false) {
       const last = cuts.at(-1);
       if (last === undefined) {
         const node = leader();
@@ -133,7 +133,7 @@ export function createLiveCaption(): LiveCaption {
       }
       const cut = cutOffWords(last.node, last.at);
       if (cuts.length >= NO_MAJORITY) {
-        return `${cut} ${NO_MAJORITY_WORDS}`;
+        return `${cut} ${NO_MAJORITY_WORDS}${stopped ? '' : NOTHING_MORE}.`;
       }
       if (won === null) {
         return cut;
