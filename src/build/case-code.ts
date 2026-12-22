@@ -1,6 +1,6 @@
 import type { Excerpt } from '../content/cases.ts';
 import type { PlantedBug } from '../engine/raft/bugs.ts';
-import { site } from '../site.config.ts';
+import { onGitHub } from './repository.ts';
 import { stop } from './stop.ts';
 
 // The engine's source as a case page shows it: a piece found by the text of its first and its last
@@ -21,9 +21,6 @@ export interface CodeCut {
     readonly changed: boolean;
   }[];
 }
-
-/** A file of the repository on GitHub. */
-export const onGitHub = (file: string): string => `${site.repository}/blob/main/${file}`;
 
 /** One excerpt of a source file, its lines as they stand there, those the bug changes marked. */
 export function cutCode(bug: PlantedBug, source: string, excerpt: Excerpt): CodeCut {

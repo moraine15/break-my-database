@@ -18,10 +18,11 @@ import type { Case } from '../content/cases.ts';
 import { verdictSaid } from '../lab/tables.ts';
 import { createPictureModel } from '../picture/model.ts';
 import type { Picture } from '../picture/model.ts';
-import { cutCode, onGitHub } from './case-code.ts';
+import { cutCode } from './case-code.ts';
 import type { CodeCut } from './case-code.ts';
 import { moment, questions, VALUES } from './case-values.ts';
 import type { Values } from './case-values.ts';
+import { onGitHub } from './repository.ts';
 import { stop } from './stop.ts';
 
 // What the build works out for the eight case pages: each bug's known run is replayed to its end,
