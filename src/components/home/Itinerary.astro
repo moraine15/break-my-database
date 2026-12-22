@@ -1,0 +1,76 @@
+---
+import { itinerary } from '../../build/runs.ts';
+import { recordedRun } from '../../build/recorded-run.ts';
+import { micros } from '../../engine/kernel/units.ts';
+import { SERVERS } from '../../engine/run.ts';
+import { picture } from '../../picture/model.ts';
+import { credits } from '../../content/credits.ts';
+import Picture from '../Picture.astro';
+import TracePicture from '../TracePicture.astro';
+
+// The recorded run as an itinerary: what happened at the left, when at the right, and its verdict
+// as the last line. Beside it the same run drawn from end to end, its lanes and its two faults, over
+// a graph of trains from the archive that is drawn the same way: its caption is what it shows.
+
+const slip = itinerary();
+const run = recordedRun();
+const whole = picture(run.trace, SERVERS, {
+  from: micros(0),
+  to: run.stoppedAt,
+  heartbeats: false,
+});
+const title = `The whole of run ${slip.seed}, from 0\u00a0s to ${slip.length}`;
+---
+
+<section class="itinerary" aria-labelledby="itinerary-title">
+  <div class="itinerary-words">
+    <h2 id="itinerary-title">Every run can be replayed</h2>
+    <p id="itinerary-about">
+      Run <span class="seed">{slip.seed}</span> was recorded while this page was built. Its leader
+      is cut off, the others elect a new one, and the check reads every answer. The link replays it
+      event for event.
+    </p>
+    <p>
+      <a class="itinerary-link" href={slip.href}>
+        Open this run in the Lab
+      </a>
+    </p>
+    <figure class="itinerary-drawn paper">
+      <TracePicture
+        picture={whole}
+        title={title}
+        describedBy="itinerary-about"
+        form="strip"
+        length={420}
+        class="itinerary-whole"
+      />
+      <Picture
+        name="trainSchedule"
+        sizes="(min-width: 75rem) 38vw, (min-width: 40rem) 80vw, 92vw"
+        ornament
+      />
+      <figcaption>{credits.trainSchedule.alt}</figcaption>
+    </figure>
+  </div>
+  <div class="itinerary-slip paper">
+    <p class="itinerary-title">Run {slip.seed}</p>
+    <p class="itinerary-note">Times in seconds, by the simulator’s clock</p>
+    {slip.stages.map(({ title: stage, rows }) => (
+      <div class="stage">
+        <h3>{stage}</h3>
+        <ul>
+          {rows.map(({ what, value }) => (
+            <li>
+              <span class="stage-what">{what}</span>
+              <span class="stage-when">{value}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    ))}
+    <p class="itinerary-verdict">
+      <span>{slip.verdict}</span>
+      <span class="stage-when">{slip.length}</span>
+    </p>
+  </div>
+</section>

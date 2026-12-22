@@ -1,0 +1,72 @@
+---
+import { inWords, slipRuns } from '../../build/runs.ts';
+import Picture from '../Picture.astro';
+
+// Six runs as printed slips, standing at the foot of the picture of a room full of cards. The dark
+// bars of a slip are its run's faults and repairs, each at its moment between the run's start, at
+// the left, and its end.
+
+const slips = slipRuns();
+const [first, last] = [slips[0], slips.at(-1)];
+if (first === undefined || last === undefined) throw new Error('there are no slips');
+
+const count = (value: number) => value.toLocaleString('en');
+/** The slip's width in units of the drawing, and how wide one bar is. */
+const WIDTH = 200;
+const BAR = 1.4;
+const bars = (faults: readonly number[], end: number) =>
+  faults
+    .map((at) => `M${((at / end) * (WIDTH - BAR)).toFixed(1)} 0h${String(BAR)}v1h-${String(BAR)}z`)
+    .join('');
+---
+
+<section class="runs" id="runs" aria-labelledby="runs-title">
+  <div class="runs-stage">
+    <Picture
+      name="cardDivision"
+      sizes="(min-width: 75rem) max(100vw, 126vh), 230vh"
+      class="runs-picture"
+    />
+    <div class="runs-words paper">
+      <h2 id="runs-title">Five servers must agree</h2>
+      <p>
+        Servers n1 to n5 each keep a log of requests and their own copy of three keys: x, y and z.
+        With Raft, one server leads, and no request takes effect until three of the five hold it in
+        their logs.
+      </p>
+      <p>
+        The slips below are the runs of {inWords(slips.length)} seeds in a row,{' '}
+        <span class="seed">{first.seed}</span> to <span class="seed">{last.seed}</span>, each played
+        to its end with random faults while this page was built. A slip opens its run in the Lab.
+      </p>
+    </div>
+    <ul class="slips">
+      {slips.map((slip) => (
+        <li class="slip paper">
+          <p class="slip-title">
+            <a href={slip.href} aria-label={`Open run ${slip.seed} in the Lab`}>
+              Run {slip.seed}
+            </a>
+          </p>
+          <p>{count(slip.faults.length)} faults and repairs</p>
+          <svg
+            class="slip-faults"
+            viewBox={`0 0 ${String(WIDTH)} 1`}
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <path d={bars(slip.faults, slip.endedAt)} />
+          </svg>
+          <p>
+            {count(slip.events)} events in {slip.length}
+          </p>
+          <p>{count(slip.answered)} operations answered</p>
+          <p class="slip-verdict">{slip.verdict}</p>
+        </li>
+      ))}
+    </ul>
+  </div>
+  <p class="runs-caption">
+    The Card Division of the Library of Congress, Washington, D.C., between 1900 and 1920.
+  </p>
+</section>

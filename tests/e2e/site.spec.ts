@@ -205,13 +205,13 @@ test.describe('the first screen', () => {
     await expect(action).toHaveCount(1);
     await expect(action).toHaveAttribute('href', '/lab');
 
-    const trace = page.locator('svg[role="img"]').and(page.getByRole('img'));
+    const trace = page.locator('#trace svg[role="img"]').and(page.getByRole('img'));
     await expect(trace).toHaveCount(1);
     // The picture is described by the words beside it, which whoever cannot see it hears once.
-    await expect(page.locator('figure figcaption')).toHaveText(said);
+    await expect(page.locator('#trace-caption')).toHaveText(said);
     await expect(trace).toHaveAccessibleDescription(said);
     await expect(trace.locator('desc')).toHaveCount(0);
-    await expect(page.locator('figure figcaption')).toBeVisible();
+    await expect(page.locator('#trace-caption')).toBeVisible();
     await context.close();
   });
 
@@ -229,9 +229,7 @@ test.describe('the first screen', () => {
     }
   });
 
-  test('has a tab for each of the five sections, and links only to the one that exists', async ({
-    page,
-  }) => {
+  test('has a tab for each of the five sections, the open folder last', async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('.folder-tab')).toHaveText([
       'Numbers',
@@ -240,11 +238,7 @@ test.describe('the first screen', () => {
       'Runs',
       'Lab',
     ]);
-    await expect(page.locator('.folder-tab').getByRole('link')).toHaveCount(1);
-    await expect(page.locator('.folder-tab').getByRole('link')).toHaveAttribute('href', '/lab');
-    for (const name of ['Numbers', 'Cases', 'Method', 'Runs']) {
-      await expect(page.getByRole('main').getByRole('link', { name, exact: true })).toHaveCount(0);
-    }
+    await expect(page.locator('.folder-tab').getByRole('link')).toHaveCount(5);
   });
 
   for (const width of [320, 768, 1440]) {
@@ -397,8 +391,8 @@ for (const path of ['/', '/lab']) {
   }) => {
     await page.goto(path);
     const seen: number[] = [];
-    // Tab until the focus comes round again; a page has far fewer than sixty stops.
-    for (let stop = 0; stop < 60; stop += 1) {
+    // Tab until the focus comes round again; a page has far fewer than eighty stops.
+    for (let stop = 0; stop < 80; stop += 1) {
       await page.keyboard.press('Tab');
       const ring = await page.evaluate(() => {
         const focused = document.activeElement;

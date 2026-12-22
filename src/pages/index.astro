@@ -1,6 +1,10 @@
 ---
 import { caption, picture } from '../picture/model.ts';
 import { recordedRun } from '../build/recorded-run.ts';
+import CaseDeck from '../components/home/CaseDeck.astro';
+import Itinerary from '../components/home/Itinerary.astro';
+import Numbers from '../components/home/Numbers.astro';
+import Runs from '../components/home/Runs.astro';
 import TracePicture from '../components/TracePicture.astro';
 import { micros } from '../engine/kernel/units.ts';
 import { seedText } from '../engine/record/print.ts';
@@ -8,7 +12,6 @@ import { SERVERS } from '../engine/run.ts';
 import { STRETCH } from '../lab/first-screen.ts';
 import Base from '../layouts/Base.astro';
 import '../styles/home.css';
-import { site } from '../site.config';
 
 const run = recordedRun();
 
@@ -24,11 +27,22 @@ const seed = seedText(run.description.seed);
 const tenths = (time: number) => (time / (10 * TENTH)).toFixed(1);
 const title = `The trace of run ${seed}, from ${tenths(from)} s to ${tenths(to)} s`;
 
-// Back to front. Only the Lab exists yet; the others are tabs with no link until they do.
-const closed = ['Numbers', 'Cases', 'Method', 'Runs'];
+// Back to front: a tab leads to its page, or to its place further down this one.
+const closed = [
+  { name: 'Numbers', href: '#numbers' },
+  { name: 'Cases', href: '/cases' },
+  { name: 'Method', href: '/method' },
+  { name: 'Runs', href: '#runs' },
+];
 ---
 
-<Base title="Break My Database" description={site.description} path="/" layout="own">
+<Base
+  title="Break My Database: Raft in your browser, built to be broken"
+  description="Five servers keep one database in agreement with Raft, in your browser. Cut the network, crash servers, and a checker says whether any answer was wrong."
+  path="/"
+  layout="own"
+  pictures={['cardDivision', 'trainSchedule']}
+>
   <section class="hero" aria-labelledby="title">
     <h1 id="title">
       <span class="hero-title">Break my database</span>
@@ -41,9 +55,11 @@ const closed = ['Numbers', 'Cases', 'Method', 'Runs'];
 
   <div class="stack">
     <ul class="closed-folders" aria-label="Sections">
-      {closed.map((name) => (
+      {closed.map(({ name, href }) => (
         <li class={`folder folder--${name.toLowerCase()}`}>
-          <span class="folder-tab">{name}</span>
+          <span class="folder-tab">
+            <a href={href}>{name}</a>
+          </span>
         </li>
       ))}
     </ul>
@@ -81,5 +97,10 @@ const closed = ['Numbers', 'Cases', 'Method', 'Runs'];
       </figure>
     </section>
   </div>
+
+  <Runs />
+  <Itinerary />
+  <CaseDeck />
+  <Numbers />
   <script src="../lab/home.ts"></script>
 </Base>

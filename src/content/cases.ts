@@ -30,6 +30,8 @@ export interface Case {
   readonly title: string;
   /** What goes wrong, in one line, for the list of all eight. */
   readonly line: string;
+  /** The mistake alone, in as few words, for its card on the home page. */
+  readonly card: string;
   readonly meta: { readonly title: string; readonly description: string };
   /** The rule its known run breaks first, or the checker where every rule holds to the end. */
   readonly caughtBy: InvariantName | 'checker';
@@ -83,6 +85,7 @@ export const cases: Readonly<Record<PlantedBug, Case>> = {
   'vote-for-anyone': {
     title: 'Vote for anyone',
     line: 'A server votes without comparing logs, and a leader is elected that lacks committed writes.',
+    card: 'A server votes for a candidate without comparing logs.',
     meta: {
       title: 'Vote for anyone: a planted Raft bug · Break My Database',
       description:
@@ -116,6 +119,7 @@ export const cases: Readonly<Record<PlantedBug, Case>> = {
   'count-old-terms': {
     title: 'Count old terms',
     line: 'A leader counts copies of an old entry, calls it committed, and the next leader erases it.',
+    card: 'A leader commits an entry of an earlier term by counting its copies.',
     meta: {
       title: 'Count old terms: a planted Raft bug · Break My Database',
       description:
@@ -149,6 +153,7 @@ export const cases: Readonly<Record<PlantedBug, Case>> = {
   'forget-the-vote': {
     title: 'Forget the vote',
     line: 'A server crashes, forgets its vote and votes again, so one term has two leaders.',
+    card: 'A vote is not saved, so a crash erases it and the server can vote again.',
     meta: {
       title: 'Forget the vote: a planted Raft bug · Break My Database',
       description:
@@ -182,6 +187,7 @@ export const cases: Readonly<Record<PlantedBug, Case>> = {
   'answer-before-saving': {
     title: 'Answer before saving',
     line: 'Followers confirm writes that are not on disk yet, and three crashes erase them.',
+    card: 'A follower confirms new entries before they are safe on its disk.',
     meta: {
       title: 'Answer before saving: a Raft bug · Break My Database',
       description:
@@ -222,6 +228,7 @@ export const cases: Readonly<Record<PlantedBug, Case>> = {
   'keep-the-wrong-tail': {
     title: 'Keep the wrong tail',
     line: 'A follower keeps its own entries where the leader’s log has others, and applies them.',
+    card: 'A follower keeps its own entry where the leader’s log has another.',
     meta: {
       title: 'Keep the wrong tail: a planted Raft bug · Break My Database',
       description:
@@ -255,6 +262,7 @@ export const cases: Readonly<Record<PlantedBug, Case>> = {
   'read-from-memory': {
     title: 'Read from memory',
     line: 'A leader that was replaced without knowing it goes on answering reads with old values.',
+    card: 'A leader answers a read without confirming that it still leads.',
     meta: {
       title: 'Read from memory: a planted Raft bug · Break My Database',
       description:
@@ -289,6 +297,7 @@ export const cases: Readonly<Record<PlantedBug, Case>> = {
   'trust-the-clock': {
     title: 'Trust the clock',
     line: 'A read lease outlives its promise because the leader’s clock runs slow.',
+    card: 'A leader answers reads under a time lease that fails when clocks disagree.',
     meta: {
       title: 'Trust the clock: a planted Raft bug · Break My Database',
       description:
@@ -327,6 +336,7 @@ export const cases: Readonly<Record<PlantedBug, Case>> = {
   'apply-twice': {
     title: 'Apply twice',
     line: 'A change succeeds, its answer is lost, and the retry is told that it failed.',
+    card: 'A retried request is not recognised, so it can be applied twice.',
     meta: {
       title: 'Apply twice: a planted Raft bug · Break My Database',
       description:

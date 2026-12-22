@@ -31,11 +31,24 @@ const answeredOf = (operations: readonly Operation[]): number =>
 /** The Lab's address with this run in it, at this event. */
 const inTheLab = (link: RunLink): string => `/lab#r=${encodeRunLink(link)}`;
 
+const WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+/** A small count in words, for a sentence: 8 is "eight". */
+export function inWords(count: number): string {
+  const words = WORDS[count];
+  if (words === undefined) throw new Error(`no word for ${String(count)}`);
+  return words;
+}
+/** The same at the start of a sentence: "Eight". */
+export function atTheStart(count: number): string {
+  const words = inWords(count);
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+}
+
 /** One run of random faults, played to its end, as its slip prints it. */
 export interface SlipRun {
   readonly seed: string;
-  /** The faults its schedule put in, and the repairs among them. */
-  readonly faults: number;
+  /** When its schedule put in a fault, or a repair, in order. */
+  readonly faults: readonly Micros[];
   readonly events: number;
   readonly endedAt: Micros;
   /** `endedAt` in seconds, as the Lab's clock shows it. */
@@ -76,7 +89,7 @@ function slipRun(low: number): SlipRun {
   const events = run.events();
   return {
     seed: seedText(description.seed),
-    faults: run.trace().filter(({ kind }) => kind === 'fault').length,
+    faults: run.trace().flatMap((event) => (event.kind === 'fault' ? [event.at] : [])),
     events,
     endedAt: run.now(),
     length: at(run.now()),
@@ -174,7 +187,7 @@ function itineraryOf(run: ReturnType<typeof recordedRun>): Itinerary {
         title: 'Start',
         rows: [
           timed('Five servers start as followers', 0 as Micros),
-          timed(`${old} asks for votes in term ${String(oldStood.term)}`, oldStood.at),
+          timed(`${old} asks for votes in term\u00a0${String(oldStood.term)}`, oldStood.at),
           timed(`${old} wins and leads`, oldWon.at),
           timed(`${name(heard.client)} hears the first answer`, heard.at),
         ],
@@ -183,7 +196,7 @@ function itineraryOf(run: ReturnType<typeof recordedRun>): Itinerary {
         title: 'The cut',
         rows: [
           timed(`${old} is cut off from the other four`, cutAt),
-          timed(`${next} asks for votes in term ${String(newStood.term)}`, newStood.at),
+          timed(`${next} asks for votes in term\u00a0${String(newStood.term)}`, newStood.at),
         ],
       },
       {
@@ -192,7 +205,7 @@ function itineraryOf(run: ReturnType<typeof recordedRun>): Itinerary {
           timed(`${next} wins and leads`, newWon.at),
           timed(`${name(heardAfter.client)} hears the first answer since the cut`, heardAfter.at),
           timed('The cut is healed', healedAt),
-          timed(`${old} learns of term ${String(follows.term)} and follows`, follows.at),
+          timed(`${old} learns of term\u00a0${String(follows.term)} and follows`, follows.at),
         ],
       },
       {

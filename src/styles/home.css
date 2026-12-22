@@ -123,16 +123,16 @@
   outline-offset: calc(var(--ring-width) * -1);
 }
 
-/* The open folder's tab: pointing at it pulls the folder up a little, pressing pushes it back. */
-.folder--lab .folder-tab::before {
+/* Pointing at a tab pulls its folder up a little, pressing pushes it back. */
+.folder-tab::before {
   transition: inset var(--duration-hover) var(--ease-out);
 }
 
-.folder--lab .folder-tab:hover::before {
+.folder-tab:hover::before {
   inset: calc(var(--space-1) * -1) 0 0;
 }
 
-.folder--lab .folder-tab:active::before {
+.folder-tab:active::before {
   inset: 0;
 }
 
@@ -391,5 +391,673 @@
 @media (max-width: 21.99rem) {
   .trace-summary {
     min-height: 6lh;
+  }
+}
+
+/* Under the first screen. Words on the cobalt stand in line with those on the paper. */
+.runs-words h2,
+.itinerary h2,
+.cases h2,
+.numbers h2 {
+  font-size: var(--step-head);
+  text-wrap: balance;
+}
+
+/* A seed is one word: it is never broken at its hyphen. */
+.seed {
+  white-space: nowrap;
+}
+
+/* Words for a screen reader alone. */
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Runs: a room full of cards across the whole screen, the words on a slip of paper on its wall, and
+   six printed runs standing along its foot. */
+.runs {
+  margin-top: var(--space-8);
+}
+
+.runs-stage {
+  position: relative;
+  display: grid;
+  /* The middle is for the people at their tables. */
+  grid-template-rows: auto minmax(22rem, 1fr) auto;
+  min-height: 100svh;
+  padding-top: var(--margin);
+  overflow: clip;
+}
+
+.runs-picture {
+  position: absolute;
+  inset: 0;
+}
+
+.picture.runs-picture {
+  position: absolute;
+}
+
+/* The people stand in the picture's upper half: what is cut off is cut from below. */
+.runs-picture img {
+  object-position: 42% 0;
+}
+
+.runs-words {
+  position: relative;
+  width: min(100% - 2 * var(--margin), 60rem);
+  margin-inline: var(--margin);
+  padding: var(--space-5) var(--margin);
+}
+
+.runs-words h2 + p {
+  margin-top: var(--space-4);
+}
+
+/* The slips lie on the picture in rows; where six fit beside each other they stand along its foot, of
+   different heights, and its lower edge cuts them off. */
+.slips {
+  position: relative;
+  grid-row: 3;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0 var(--margin);
+  list-style: none;
+}
+
+.slip {
+  position: relative;
+  padding: var(--space-4) 0.75rem;
+  font-size: var(--step-small);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  rotate: var(--tilt, 0deg);
+  transform-origin: bottom;
+  transition: translate var(--duration-hover) var(--ease-out);
+}
+
+.slip:nth-child(1) {
+  --nth: 0;
+  --tall: 24rem;
+}
+
+.slip:nth-child(2) {
+  --nth: 1;
+  --tall: 19rem;
+  --tilt: -1.5deg;
+}
+
+.slip:nth-child(3) {
+  --nth: 2;
+  --tall: 21.5rem;
+}
+
+.slip:nth-child(4) {
+  --nth: 3;
+  --tall: 18rem;
+  --tilt: 1deg;
+}
+
+.slip:nth-child(5) {
+  --nth: 4;
+  --tall: 23rem;
+  --tilt: -1deg;
+}
+
+.slip:nth-child(6) {
+  --nth: 5;
+  --tall: 20rem;
+}
+
+.slip p + p {
+  margin-top: var(--space-1);
+}
+
+.slip-title {
+  font-size: var(--step-body);
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.slip .slip-title + p {
+  margin-top: var(--space-3);
+}
+
+/* The whole slip leads to its run. */
+.slip a {
+  text-decoration: none;
+}
+
+.slip a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.slip:hover a {
+  text-decoration: underline;
+}
+
+.slip:hover,
+.slip:focus-within {
+  translate: 0 -0.75rem;
+}
+
+.slip:active {
+  translate: 0 -0.25rem;
+}
+
+/* Every fault of the run at its moment, one bar each. */
+.slip-faults {
+  display: block;
+  width: 100%;
+  height: 2.5rem;
+  margin-block: var(--space-2) var(--space-3);
+  fill: currentColor;
+}
+
+.slip .slip-verdict {
+  margin-top: var(--space-3);
+  font-weight: 600;
+}
+
+.runs-caption {
+  max-width: none;
+  margin-top: var(--space-3);
+  padding-inline: var(--margin);
+  font-size: var(--step-small);
+}
+
+/* One run as an itinerary: the words and the whole run drawn at the left, the slip at the right. */
+.itinerary {
+  display: grid;
+  gap: var(--space-6);
+  margin-top: var(--space-8);
+  padding-inline: calc(var(--frame) + var(--pad));
+}
+
+.itinerary-words h2 + p {
+  margin-top: var(--space-5);
+}
+
+.itinerary-link {
+  display: inline-block;
+  padding-block: var(--space-2);
+  font-weight: 600;
+}
+
+/* The whole run, its servers down the side and its time across, over a graph of trains drawn the
+   same way long before. */
+.itinerary-drawn {
+  margin: var(--space-5) 0 0;
+  padding: var(--space-3);
+}
+
+.itinerary-drawn .picture {
+  margin-top: var(--space-3);
+}
+
+.itinerary-drawn figcaption {
+  margin-top: var(--space-2);
+  font-size: var(--step-small);
+  text-wrap: pretty;
+}
+
+[data-ui].itinerary-whole {
+  display: block;
+  width: 100%;
+}
+
+.itinerary-slip {
+  --tooth: 0.75rem;
+  padding: var(--space-5) var(--space-4) calc(var(--space-4) + var(--tooth));
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
+
+/* Its lower edge is torn off in a zigzag. */
+.itinerary-slip {
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - var(--tooth)),
+    97.917% 100%,
+    95.833% calc(100% - var(--tooth)),
+    93.75% 100%,
+    91.667% calc(100% - var(--tooth)),
+    89.583% 100%,
+    87.5% calc(100% - var(--tooth)),
+    85.417% 100%,
+    83.333% calc(100% - var(--tooth)),
+    81.25% 100%,
+    79.167% calc(100% - var(--tooth)),
+    77.083% 100%,
+    75% calc(100% - var(--tooth)),
+    72.917% 100%,
+    70.833% calc(100% - var(--tooth)),
+    68.75% 100%,
+    66.667% calc(100% - var(--tooth)),
+    64.583% 100%,
+    62.5% calc(100% - var(--tooth)),
+    60.417% 100%,
+    58.333% calc(100% - var(--tooth)),
+    56.25% 100%,
+    54.167% calc(100% - var(--tooth)),
+    52.083% 100%,
+    50% calc(100% - var(--tooth)),
+    47.917% 100%,
+    45.833% calc(100% - var(--tooth)),
+    43.75% 100%,
+    41.667% calc(100% - var(--tooth)),
+    39.583% 100%,
+    37.5% calc(100% - var(--tooth)),
+    35.417% 100%,
+    33.333% calc(100% - var(--tooth)),
+    31.25% 100%,
+    29.167% calc(100% - var(--tooth)),
+    27.083% 100%,
+    25% calc(100% - var(--tooth)),
+    22.917% 100%,
+    20.833% calc(100% - var(--tooth)),
+    18.75% 100%,
+    16.667% calc(100% - var(--tooth)),
+    14.583% 100%,
+    12.5% calc(100% - var(--tooth)),
+    10.417% 100%,
+    8.333% calc(100% - var(--tooth)),
+    6.25% 100%,
+    4.167% calc(100% - var(--tooth)),
+    2.083% 100%,
+    0 calc(100% - var(--tooth))
+  );
+}
+
+.itinerary-title {
+  font-family: var(--font-display);
+  font-size: var(--step-lead);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: normal;
+}
+
+.itinerary-slip .itinerary-note {
+  margin-top: var(--space-2);
+  font-size: var(--step-small);
+}
+
+.stage {
+  margin-top: 1.75rem;
+}
+
+.stage h3 {
+  margin: 0;
+  font-size: var(--step-body);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.stage ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stage li {
+  display: flex;
+  align-items: last baseline;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.stage-what {
+  max-width: calc(100% - 5.5rem);
+}
+
+/* The leader: a row of round dots from the words to the time. */
+.stage li::before {
+  content: '';
+  order: 1;
+  flex: 1;
+  align-self: end;
+  height: 4px;
+  min-width: var(--space-4);
+  margin-bottom: 0.35em;
+  background: radial-gradient(circle, currentColor 1.75px, #0000 2.25px) right / 10px 4px round;
+}
+
+.stage-when {
+  order: 2;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+/* The last line: paper on ink, across the slip, with the torn edge under it. */
+.itinerary-verdict {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  max-width: none;
+  /* A pixel past the slip's edges, which cut it: no line of paper shows beside it. */
+  margin: var(--space-5) calc(var(--space-4) * -1 - 1px) 0;
+  padding: var(--space-3) calc(var(--space-4) + 1px);
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 600;
+}
+
+/* Cases. */
+.cases {
+  position: relative;
+  margin-top: var(--space-8);
+}
+
+.cases-stage {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.cases-words {
+  display: grid;
+  gap: var(--space-4) var(--space-6);
+  padding-inline: calc(var(--frame) + var(--pad));
+}
+
+.deck {
+  display: grid;
+  gap: 0.75rem;
+  width: calc(100% - 2 * var(--frame));
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+}
+
+.case-card {
+  --ring: var(--ring-on-paper);
+  background: var(--tone);
+  color: var(--ink);
+}
+
+.case-card:nth-child(3n + 1) {
+  --tone: var(--paper);
+}
+
+.case-card:nth-child(3n + 2) {
+  --tone: var(--paper-3);
+}
+
+.case-card:nth-child(3n) {
+  --tone: var(--paper-2);
+}
+
+.spine,
+.deck-stops {
+  display: none;
+}
+
+.case-face {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--pad);
+}
+
+.case-face h3 {
+  font-family: var(--font-display);
+  font-size: var(--step-lead);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+.case-face > * {
+  margin: 0;
+}
+
+.case-caught {
+  font-weight: 600;
+}
+
+.case-link a,
+.cases-all a {
+  display: inline-block;
+  padding-block: var(--space-2);
+}
+
+.cases-all {
+  padding-inline: calc(var(--frame) + var(--pad));
+  font-weight: 600;
+}
+
+/* Numbers: one sheet of paper, one column of figures. */
+.numbers {
+  width: calc(100% - 2 * var(--frame));
+  margin: var(--space-8) auto 0;
+  padding: var(--space-6) var(--pad);
+}
+
+.numbers ul {
+  display: grid;
+  row-gap: 1.75rem;
+  margin: var(--space-6) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The three columns are the list's own, so that every row's point stands under the last. On a phone
+   there are two, and the words stand under their figure. */
+.numbers ul {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.numbers li,
+.figure {
+  display: grid;
+  grid-template-columns: subgrid;
+}
+
+.numbers li {
+  grid-column: 1 / -1;
+  row-gap: var(--space-2);
+}
+
+.figure {
+  position: relative;
+  grid-column: 1 / 3;
+  max-width: none;
+  font-family: var(--font-display);
+  font-size: var(--step-display);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.zero {
+  font-variant-numeric: normal;
+}
+
+.figure-whole {
+  grid-column: 1;
+  justify-self: end;
+}
+
+.figure-part {
+  grid-column: 2;
+}
+
+.figure-caption {
+  grid-column: 1 / -1;
+  max-width: 30rem;
+}
+
+@media (min-width: 40rem) {
+  .runs-words {
+    margin-inline: 12%;
+    width: auto;
+    padding: var(--space-5) var(--pad);
+  }
+
+  .numbers ul {
+    grid-template-columns: auto auto minmax(0, 1fr);
+  }
+
+  .numbers li {
+    align-items: baseline;
+  }
+
+  .figure-caption {
+    grid-column: 3;
+    margin-left: var(--space-6);
+  }
+}
+
+/* Room for the words in two columns. */
+@media (min-width: 64rem) {
+  .runs-words {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: var(--space-5);
+    width: min(64%, 64rem);
+    margin-inline: 18% auto;
+  }
+
+  .runs-words h2 {
+    grid-column: 1 / -1;
+  }
+
+  .runs-words p {
+    margin-top: var(--space-4);
+  }
+
+  .cases-words {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    align-items: end;
+  }
+}
+
+@media (min-width: 48rem) {
+  .case-face {
+    grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
+    column-gap: var(--space-6);
+  }
+
+  .case-face h3 {
+    grid-row: 1 / 4;
+  }
+
+  .case-face p {
+    grid-column: 2;
+  }
+}
+
+/* In rows, every other one hangs a little lower. */
+@media (max-width: 74.99rem) {
+  .slips {
+    padding-bottom: var(--space-4);
+  }
+
+  .slip:nth-child(even) {
+    margin-top: var(--space-4);
+  }
+
+  .slip:nth-child(odd) {
+    margin-bottom: var(--space-4);
+  }
+}
+
+@media (min-width: 48rem) {
+  .slips {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Wide enough for a card in one row: its name, its mistake, and what catches it. */
+@media (min-width: 64rem) {
+  .case-face {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 4fr) minmax(0, 3fr);
+    grid-template-rows: auto 1fr;
+    row-gap: 0;
+  }
+
+  .case-face h3,
+  .case-face h3 + p {
+    grid-row: 1 / 3;
+  }
+
+  .case-face .case-caught,
+  .case-face .case-link {
+    grid-column: 3;
+  }
+}
+
+@media (min-width: 75rem) {
+  .runs-stage {
+    grid-template-rows: auto minmax(13rem, 1fr) auto;
+    padding-top: var(--space-6);
+  }
+
+  .runs-picture img {
+    object-position: 50% 0;
+  }
+
+  .slips {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    align-items: end;
+  }
+
+  .itinerary {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .itinerary-slip {
+    justify-self: end;
+    width: 100%;
+    max-width: 34rem;
+  }
+
+  .slip {
+    min-height: var(--tall);
+    margin-bottom: -1rem;
+    padding: var(--space-4) var(--space-3) var(--space-6);
+  }
+}
+
+/* A phone: the widest figure and the only one with decimals both fit. */
+@media (max-width: 39.99rem) {
+  .numbers {
+    --step-display: 15vw;
+  }
+
+  .itinerary-slip {
+    padding-inline: var(--space-3);
+  }
+
+  /* The slips are taller together than the picture can be with its people still in sight between the
+     words and the first of them: the last ones lie half off it, on the ground. */
+  .runs-picture {
+    bottom: auto;
+    height: 88rem;
+  }
+
+  .itinerary-verdict {
+    margin-inline: calc(var(--space-3) * -1 - 1px);
+    padding-inline: calc(var(--space-3) + 1px);
+  }
+}
+
+/* The narrowest phones: a slip's seed still stands on one line. */
+@media (max-width: 23.99rem) {
+  .slip-title {
+    font-size: var(--step-small);
   }
 }

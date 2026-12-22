@@ -168,7 +168,7 @@ const foot = (page: Page): Promise<number> =>
 /** The page as it was built: the still picture, its words and the link. */
 async function expectStill(page: Page): Promise<void> {
   await expect(page.locator('#run-id')).toHaveText(STILL_ID);
-  await expect(page.locator('svg.trace-picture:visible')).toHaveCount(1);
+  await expect(page.locator('#trace svg.trace-picture:visible')).toHaveCount(1);
   await expect(page.locator('#trace-caption')).toHaveText(/ later n[1-5] won term 2; /);
   await expect(page.locator('#trace-caption')).not.toHaveAttribute('aria-live');
   await expect(page.locator('canvas')).toHaveCount(0);
@@ -187,7 +187,7 @@ test('the still picture gives way to a fresh run that plays, within five seconds
   const id = page.locator('#run-id');
   await expect(id).toHaveText(ID);
   await expect(id).not.toHaveText(STILL_ID);
-  await expect(page.locator('svg.trace-picture:visible')).toHaveCount(0);
+  await expect(page.locator('#trace svg.trace-picture:visible')).toHaveCount(0);
   await expect(page.getByRole('img', { name: /^The trace of run/ })).toHaveCount(1);
   await expect(canvas(page)).toHaveAccessibleName(
     `The trace of run ${(await id.textContent()) ?? ''} as it runs`,
