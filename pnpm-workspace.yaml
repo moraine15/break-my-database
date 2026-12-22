@@ -1,6 +1,9 @@
 minimumReleaseAge: 10080
 
-# css-what below 8.1.0 has three moderate advisories. svgo (through Astro)
-# still asks for 7.x, so this lifts it until that chain catches up.
+# svgo (through Astro) still asks for older parts of this chain. css-what below 8.1.0 has
+# three moderate advisories, and domutils below 4.1.0 has five, one of them high; css-select 7
+# is the first that takes domutils 4. This lifts them until that chain catches up.
 overrides:
+  css-select: ^7.0.0
   css-what: ^8.1.0
+  domutils: ^4.1.0
