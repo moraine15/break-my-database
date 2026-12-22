@@ -1,110 +1,17 @@
+@import './stationery.css';
+
 /* The eight cases: /cases, and a page for each. More of the same stationery on the cobalt: a folder
    with its tab, slips of paper with a cut lower edge, and at the foot the next folder of the stack.
    A failure is told in words and ink: the red is the Lab's. */
 
-/* A slip's lower edge is cut in teeth, twelve pixels wide: a shape, so nothing is drawn on it. The
-   mask keeps everything above the teeth, and one tooth repeated below. */
-:root {
-  --tooth: 12px;
-  --slip-edge:
-    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / var(--tooth)
-      calc(var(--tooth) / 2) repeat-x,
-    linear-gradient(#000 0 0) top / 100% calc(100% - var(--tooth) / 2) no-repeat;
-}
-
-/* The name on the ground, across the page, and what it means under it. */
-.case-head {
-  display: grid;
-  gap: var(--space-5) var(--space-6);
-  padding: var(--space-6) calc(var(--frame) + var(--pad)) 0;
-}
-
-.case-head h1 {
-  font-size: var(--step-display);
-  line-height: 1;
-  letter-spacing: -0.03em;
-  text-wrap: balance;
-}
-
 /* Its two lines stand a little further apart: the g of the first would touch the i of the second. */
-.case-head--all h1 {
+.page-head--all h1 {
   line-height: 1.08;
-}
-
-.case-lead {
-  max-width: 60ch;
-  font-size: var(--step-lead);
-  line-height: 1.35;
-  text-wrap: balance;
-}
-
-/* Every heading under the name. */
-.case-folder h2,
-.case-code h2,
-.case-sheet h2 {
-  font-size: var(--step-head);
-  text-wrap: balance;
-}
-
-/* Paper on the ground: the folder, and the sheet lower down. */
-.case-folder,
-.case-sheet,
-.case-ways {
-  position: relative;
-  width: calc(100% - 2 * var(--frame));
-  margin: calc(var(--space-6) + var(--tab-height)) auto 0;
 }
 
 .case-folder {
   display: grid;
   gap: var(--space-7);
-  padding: var(--space-6) var(--pad);
-}
-
-/* The tab: the folder's own shape, rising from its top edge at the left. */
-.case-tab {
-  --tone: var(--paper);
-  position: absolute;
-  bottom: 100%;
-  left: 0;
-  isolation: isolate;
-  max-width: none;
-  height: var(--tab-height);
-  margin: 0;
-  color: var(--ink);
-  font-weight: 600;
-  line-height: 1;
-}
-
-.case-tab::before {
-  content: '';
-  position: absolute;
-  /* A pixel into the folder, so that no seam shows where the two meet. */
-  inset: 0 0 -1px;
-  z-index: -1;
-  background: var(--tone);
-  clip-path: polygon(var(--tab-slope) 0, calc(100% - var(--tab-slope)) 0, 100% 100%, 0 100%);
-}
-
-.case-tab > * {
-  display: flex;
-  align-items: center;
-  height: 100%;
-  padding-inline: var(--pad);
-}
-
-/* Its ring is drawn inside it, on paper, never out on the cobalt. */
-.case-tab a {
-  --ring: var(--ring-on-paper);
-  text-decoration: none;
-}
-
-.case-tab a:hover {
-  text-decoration: underline;
-}
-
-.case-tab a:focus-visible {
-  outline-offset: calc(var(--ring-width) * -1);
 }
 
 /* /cases: the list. On a phone, on a touch screen, and wherever the browser cannot tell which row is
@@ -218,23 +125,6 @@
   justify-items: start;
 }
 
-/* What the run's own verdict says, as the last line of a slip: paper on a block of ink. */
-.verdict {
-  width: 100%;
-  padding: var(--space-4) var(--space-4) calc(var(--space-4) + var(--tooth) / 2);
-  -webkit-mask: var(--slip-edge);
-  mask: var(--slip-edge);
-  background: var(--ink);
-  color: var(--paper);
-  font-weight: 600;
-  overflow-wrap: break-word;
-}
-
-.verdict::selection {
-  background: var(--paper);
-  color: var(--ink);
-}
-
 /* A note to the button: small, as every note is. */
 .run-earlier {
   font-size: var(--step-small);
@@ -244,8 +134,6 @@
 .case-code {
   display: grid;
   gap: var(--space-5);
-  margin-top: var(--space-7);
-  padding-inline: calc(var(--frame) + var(--pad));
 }
 
 .code {
@@ -319,8 +207,6 @@
 .case-sheet {
   display: grid;
   gap: var(--space-6);
-  margin-top: var(--space-7);
-  padding: var(--space-6) var(--pad);
 }
 
 .case-sheet h2 + p {
@@ -330,13 +216,15 @@
 /* The foot: two more folders of the stack. The one behind leads back to all eight, the one in front
    is the next case. */
 .case-ways {
+  position: relative;
+  width: calc(100% - 2 * var(--frame));
   --ring: var(--ring-on-paper);
-  margin-top: calc(var(--space-7) + var(--tab-height));
+  margin: calc(var(--space-7) + var(--tab-height)) auto 0;
   padding-top: var(--fold);
   background: var(--paper-4);
 }
 
-.case-ways .case-tab {
+.case-ways .page-tab {
   --tone: var(--paper-4);
 }
 
@@ -442,11 +330,11 @@
 
 /* A phone: each name as large as two lines of it allow. */
 @media (max-width: 39.99rem) {
-  .case-head {
+  .page-head {
     --step-display: 11.8vw;
   }
 
-  .case-head--all {
+  .page-head--all {
     --step-display: 10.2vw;
   }
 }
@@ -567,24 +455,13 @@
 /* Arrival: what is on the first screen settles once, as the home page's folders do; the pieces below
    rise a little as they come into view. Nothing waits for it: every word is there from the start. */
 @media (prefers-reduced-motion: no-preference) {
-  .case-head h1,
-  .case-lead,
-  .case-folder,
   .index-row {
-    animation: case-settle var(--duration-enter) var(--ease-out) backwards;
-  }
-
-  .case-lead {
-    animation-delay: var(--stagger);
-  }
-
-  .case-folder {
-    animation-delay: calc(var(--stagger) * 2);
+    animation: page-settle var(--duration-enter) var(--ease-out) backwards;
   }
 
   /* The first words in the folder after it, and the picture drawn the way its time runs. */
   .case-consequence > * {
-    animation: case-settle var(--duration-enter) var(--ease-out) calc(var(--stagger) * 3) backwards;
+    animation: page-settle var(--duration-enter) var(--ease-out) calc(var(--stagger) * 3) backwards;
   }
 
   .run-pictures > svg {
@@ -622,18 +499,12 @@
     .index-group:not(:first-child) .index-row {
       /* In full: the build's minifier would fold the timeline into the short form, which no
          browser reads. */
-      animation-name: case-settle;
+      animation-name: page-settle;
       animation-timing-function: linear;
       animation-fill-mode: backwards;
       animation-timeline: view();
       animation-range: entry 0% entry 60%;
     }
-  }
-}
-
-@keyframes case-settle {
-  from {
-    transform: translateY(var(--space-5));
   }
 }
 

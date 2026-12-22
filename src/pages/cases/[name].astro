@@ -25,13 +25,13 @@ const marked = { from: detail.from, to: detail.to };
   path={`/cases/${bug}`}
   layout="own"
 >
-  <header class="case-head">
+  <header class="page-head">
     <h1>{told.title}</h1>
-    <p class="case-lead">{told.lead}</p>
+    <p class="page-lead">{told.lead}</p>
   </header>
 
-  <div class="case-folder paper">
-    <p class="case-tab">
+  <div class="page-folder case-folder paper">
+    <p class="page-tab">
       <a href="/cases">All eight cases</a>
     </p>
 
@@ -95,7 +95,7 @@ const marked = { from: detail.from, to: detail.to };
     </section>
   </div>
 
-  <section class="case-code">
+  <section class="page-ground case-code">
     <h2>The difference in the code</h2>
     <div class="case-difference">
       <p>{told.difference}</p>
@@ -110,7 +110,7 @@ const marked = { from: detail.from, to: detail.to };
     ))}
   </section>
 
-  <div class="case-sheet paper">
+  <div class="page-sheet case-sheet paper">
     <section>
       <h2>What the paper says</h2>
       <p>{told.paper}</p>
@@ -123,7 +123,7 @@ const marked = { from: detail.from, to: detail.to };
   </div>
 
   <nav class="case-ways" aria-label="Cases">
-    <p class="case-tab">
+    <p class="page-tab">
       <a href="/cases">All eight cases</a>
     </p>
     <p class="case-next paper">

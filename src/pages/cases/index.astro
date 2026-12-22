@@ -28,17 +28,17 @@ const groups: { title: string; about: string; cases: CasePage[] }[] = [
   path="/cases"
   layout="own"
 >
-  <header class="case-head case-head--all">
+  <header class="page-head page-head--all">
     <h1>Eight deliberate mistakes</h1>
-    <p class="case-lead">
+    <p class="page-lead">
       Each case is one mistake in the database’s code, off until you switch it on in the Lab. Each
       comes with a run that fails. The same run without the mistake passes every rule and the
       checker.
     </p>
   </header>
 
-  <div class="case-folder paper">
-    <p class="case-tab">
+  <div class="page-folder case-folder paper">
+    <p class="page-tab">
       <span>Cases</span>
     </p>
     {/* Pointing at a row, or moving the focus to its link, shows its picture in the one frame at
