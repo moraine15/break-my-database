@@ -121,8 +121,35 @@ const words = (x: number, y: number, said: string, anchor: Words['anchor']): Wor
   anchor,
 });
 
-/** About how wide a run of the text face is at 14px. */
-const textWidth = (said: string): number => said.length * 7.2;
+// How wide the text face draws each letter in its bold cut at 14px, measured and rounded up: a
+// name's room is never thought smaller than what is drawn, in the lighter cut either.
+const LETTERS: readonly (readonly [letters: string, width: number])[] = [
+  ['ijl|.,:; \u00a0', 3.7],
+  ['()', 4.3],
+  ['-', 5.4],
+  ['frt', 5.9],
+  ['1', 7],
+  ['csyz', 7.7],
+  ['avx', 7.9],
+  ['bdehknopqu', 8.5],
+  ['g2', 8.8],
+  ['03456789', 9.9],
+  ['w', 11.3],
+];
+/** For any other letter: as wide as the widest, an m. */
+const WIDEST = 12.9;
+const WIDTHS: ReadonlyMap<string, number> = new Map(
+  LETTERS.flatMap(([letters, width]) => letters.split('').map((letter) => [letter, width])),
+);
+
+/** About how wide a run of the text face is at 14px, and never less. */
+function textWidth(said: string): number {
+  let width = 0;
+  for (const letter of said) {
+    width += WIDTHS.get(letter) ?? WIDEST;
+  }
+  return width;
+}
 /** About how wide an operation's label is, with room on either side, to write it only where it fits. */
 const labelWidth = (said: string): number => said.length * 7.8 + 16;
 
@@ -314,36 +341,68 @@ export function geometry(picture: Picture, layout: Layout): Drawing {
   const width = tall ? lastClient + size.opWidth / 2 + 16 : end + (strip ? 8 : roleRoom);
   const gutter = tall ? size.firstLane - 20 : size.start;
 
-  // A fault's name: over the drawing above the lanes, beside its mark; or, running downward, in the
-  // tick gutter on its own lines under the fault's time, where it costs no width.
+  // A fault's name: over the drawing above the lanes, to the right of its mark; or, running
+  // downward, in the tick gutter on its own lines under the fault's time, where it costs no width.
+  // Where it would pass the picture's far edge it stands on the mark's other side: a fault just put
+  // into a live run is at that edge.
   const labels: Label[] = [];
-  // Faults whose names would print over each other are named together, in time order, from the
-  // first one's place: "crash n4, restart n4". One line beside the marks reads as one event in the
-  // wide and strip forms, and wraps in the tall form's gutter like any long name; stacked lines
-  // would run into the lanes above or below them. Each fault keeps its own mark.
   const room = gutter - 8;
-  const named: { at: number; text: string }[] = [];
-  for (const mark of faultNames ? marks : []) {
-    const last = named.at(-1);
-    const meets =
-      last !== undefined &&
-      (tall
-        ? along(mark.at) + 24 <
-          along(last.at) + 24 + (wrap(last.text, room).length - 1) * LINE + LINE
-        : along(mark.at) + 4 < along(last.at) + 8 + textWidth(last.text) + 4);
-    if (last !== undefined && meets) {
-      last.text = `${last.text}, ${mark.text}`;
-    } else {
-      named.push({ at: mark.at, text: mark.text });
-    }
+  const far = tall ? end + 16 : width;
+  /** A name with its place along the time axis: from its start (tall: its first line) to its end. */
+  interface Named {
+    readonly at: number;
+    readonly text: string;
+    readonly lines: readonly string[];
+    readonly before: boolean;
+    readonly from: number;
+    readonly to: number;
+    readonly scale: number;
   }
-  for (const mark of named) {
-    const [x, y] = at(mark.at, 0);
+  const place = (time: number, said: string): Named => {
+    const mark = along(time);
+    if (tall) {
+      const lines = wrap(said, room);
+      const down = lines.length * LINE;
+      // The first line's baseline is 24 below the mark; the last one's, above it, 8.
+      const before = mark + 24 + down - LINE + 6 > far && mark - 8 - down >= 0;
+      const from = before ? mark - 8 - down + LINE : mark + 24;
+      return { at: time, text: said, lines, before, from, to: from + down, scale: 1 };
+    }
+    const across = textWidth(said);
+    const named = { at: time, text: said, lines: [said] };
+    if (mark + 8 + across <= far) {
+      return { ...named, before: false, from: mark + 8, to: mark + 8 + across, scale: 1 };
+    }
+    if (mark - 8 - across >= 0) {
+      return { ...named, before: true, from: mark - 8 - across, to: mark - 8, scale: 1 };
+    }
+    // Too long for either side (many faults at once on a narrow picture): it ends at the edge, and
+    // one longer than the whole picture is drawn smaller.
+    const scale = Math.min(1, Math.floor((far / across) * 100) / 100);
+    return { ...named, before: true, from: far - across * scale, to: far, scale };
+  };
+  // Faults whose names would print over each other, or over another's mark, are named together, in
+  // time order, from the first one's place: "crash n4, restart n4". One line beside the marks reads
+  // as one event in the wide and strip forms, and wraps in the tall form's gutter like any long
+  // name; stacked lines would run into the lanes above or below them. Each fault keeps its own mark.
+  const meets = (last: Named, next: Named): boolean =>
+    next.from < (tall ? last.to : Math.max(last.to, along(last.at)) + 8);
+  const named: Named[] = [];
+  for (const mark of faultNames ? marks : []) {
+    let next = place(mark.at, mark.text);
+    // One turn per name before it at most: joined, it may stand elsewhere and meet the one before.
+    for (let last = named.at(-1); last !== undefined && meets(last, next); last = named.at(-1)) {
+      named.pop();
+      next = place(last.at, `${last.text}, ${next.text}`);
+    }
+    named.push(next);
+  }
+  for (const { text: said, lines, before, from: start, to: finish, scale } of named) {
     if (tall) {
       // A single word longer than the gutter is drawn smaller to fit it.
-      wrap(mark.text, room).forEach((line, place) => {
+      lines.forEach((line, row) => {
         labels.push({
-          ...words(room, y + 24 + place * LINE, line, 'end'),
+          ...words(room, start + row * LINE, line, 'end'),
           strong: true,
           ground: null,
           scale: Math.min(1, Math.floor((room / textWidth(line)) * 100) / 100),
@@ -352,10 +411,10 @@ export function geometry(picture: Picture, layout: Layout): Drawing {
     } else {
       const baseline = strip ? 38 : 42;
       labels.push({
-        ...words(x + 8, baseline, mark.text, 'start'),
+        ...words(before ? finish : start, baseline, said, before ? 'end' : 'start'),
         strong: true,
-        ground: box(x + 4, baseline - 14, textWidth(mark.text) + 8, 18),
-        scale: 1,
+        ground: box(start - 4, baseline - 14, finish - start + 8, 18),
+        scale,
       });
     }
   }
@@ -369,7 +428,7 @@ export function geometry(picture: Picture, layout: Layout): Drawing {
   }
 
   const height = tall
-    ? Math.max(size.start + size.length + 16, ...labels.map((label) => label.y + 6))
+    ? Math.max(far, ...labels.map((label) => label.y + 6))
     : strip
       ? lastLane + 10
       : lastClient + size.opWidth / 2 + 14;

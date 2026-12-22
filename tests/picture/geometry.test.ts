@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { geometry, labelBox } from '../../src/picture/geometry.ts';
-import type { Drawing, Form, Label } from '../../src/picture/geometry.ts';
+import type { Drawing, Form } from '../../src/picture/geometry.ts';
 import { recordedRun } from '../../src/build/recorded-run.ts';
 import { picture } from '../../src/picture/model.ts';
 import type { Fault } from '../../src/engine/kernel/faults.ts';
@@ -409,16 +409,8 @@ describe('the geometry of a picture', () => {
       { form: 'tall' },
     );
     expect(drawing.width).toBe(360);
-    const left = (label: Label): number => {
-      const width = label.text.length * 7.2 * label.scale;
-      return label.anchor === 'end'
-        ? label.x - width
-        : label.anchor === 'middle'
-          ? label.x - width / 2
-          : label.x;
-    };
     for (const label of drawing.labels) {
-      expect(left(label), label.text).toBeGreaterThanOrEqual(0);
+      expect(labelBox(label).x, label.text).toBeGreaterThanOrEqual(0);
     }
     // "partition" is broken from what follows it, and drawn smaller rather than cut.
     const partition = drawing.labels.find((label) => label.text === 'partition');
@@ -538,6 +530,108 @@ describe('the names of faults close together', () => {
       }
     },
   );
+
+  // As Chromium draws them in the site's own face, bold, at 14px.
+  it.each<[string, number]>([
+    ['1.882439', 66.1],
+    ['250000', 57.4],
+    ['pause n5 for 1.882439 s', 162.1],
+    ['clock of n3 at 250000 ppm, isolate n3', 253],
+    ['partition n1 n2 | n3 n4 n5', 163.7],
+    ['slow the link n1-n5 by 5.000000 s', 226.7],
+    ['mmwwmmww', 95.9],
+  ])('are never thought narrower than they are drawn: "%s"', (said, drawnWide) => {
+    const { width } = labelBox({
+      x: 0,
+      y: 0,
+      text: said,
+      anchor: 'start',
+      strong: true,
+      ground: null,
+      scale: 1,
+    });
+    expect(width).toBeGreaterThanOrEqual(drawnWide);
+    expect(width).toBeLessThan(drawnWide * 1.1);
+  });
+
+  /** Where each name stands, and the picture it has to stand in. */
+  const placed = (faults: TraceEvent[], form: Form, length: number) => {
+    const drawing = geometry(drawn([...booted, ...faults], 0, 1_000_000), { form, length });
+    const named = drawing.labels.filter((label) => label.strong);
+    for (const one of named.map(labelBox)) {
+      expect(one.x).toBeGreaterThanOrEqual(0);
+      expect(one.x + one.width).toBeLessThanOrEqual(drawing.width);
+      expect(one.y).toBeGreaterThanOrEqual(0);
+      expect(one.y + one.height).toBeLessThanOrEqual(drawing.height);
+    }
+    const [x = 0, y = 0] = points(path(drawing, 'mark'))[0]?.[0] ?? [];
+    return { drawing, named, x, y };
+  };
+
+  // The Lab follows the run: a fault just put in is at the picture's far edge.
+  it.each(forms.filter(([form]) => form !== 'tall'))(
+    'are written to the left of a mark at the right edge, one or joined, %s',
+    (form, length) => {
+      const one = placed([fault(999_000, { kind: 'isolate', node: n(4) })], form, length);
+      expect(one.named.map((label) => label.text)).toEqual(['isolate n5']);
+      expect(one.named[0]).toMatchObject({ anchor: 'end', scale: 1 });
+      expect(one.named[0]?.x).toBeCloseTo(one.x - 8, 1);
+      expect(one.named[0]?.ground?.x).toBeGreaterThanOrEqual(0);
+
+      const two = placed(
+        [
+          fault(990_000, { kind: 'crash', node: n(3) }),
+          fault(999_000, { kind: 'isolate', node: n(4) }),
+        ],
+        form,
+        length,
+      );
+      expect(two.named.map((label) => label.text)).toEqual(['crash n4, isolate n5']);
+      expect(two.named[0]?.x).toBeCloseTo(two.x - 8, 1);
+    },
+  );
+
+  it('are written above a mark at the lower edge of the tall picture, which keeps its height', () => {
+    const { drawing, named, y } = placed(
+      [
+        fault(990_000, { kind: 'crash', node: n(3) }),
+        fault(999_000, { kind: 'isolate', node: n(4) }),
+      ],
+      'tall',
+      640,
+    );
+    expect(named.map((label) => label.text).join(' ')).toBe('crash n4, isolate n5');
+    for (const label of named) expect(label.y).toBeLessThan(y);
+    expect(drawing.height).toBe(40 + 640 + 16);
+  });
+
+  it.each(forms)(
+    'join the name before them when they would be written over it or over its mark, %s',
+    (form, length) => {
+      // The first is named beside its mark; the second, at the edge, would come back over it.
+      const { named } = placed(
+        [
+          fault(930_000, { kind: 'crash', node: n(3) }),
+          fault(999_000, { kind: 'isolate', node: n(4) }),
+        ],
+        form,
+        length,
+      );
+      expect(named.map((label) => label.text).join(' ')).toBe('crash n4, isolate n5');
+    },
+  );
+
+  it('are drawn smaller where they are longer than the whole picture, and never cut', () => {
+    const { named } = placed(
+      [0, 1, 2, 3, 4].map((node, place) =>
+        fault(600_000 + place, { kind: 'pause', node: n(node), forMicros: at(1_882_439) }),
+      ),
+      'strip',
+      300,
+    );
+    expect(named).toHaveLength(1);
+    expect(named[0]?.scale).toBeLessThan(1);
+  });
 
   it.each(forms)(
     'are drawn one to a fault when they are far apart, as the recorded run, %s',
