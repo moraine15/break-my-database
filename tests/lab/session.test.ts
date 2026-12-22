@@ -1087,6 +1087,42 @@ describe('the session that drives a run', { timeout: 60_000 }, () => {
       expect(ofKind(stopped.all, 'replayed')).toEqual([]);
       expect(ofKind(stopped.all, 'hunt-progress')).toEqual([]);
       expect(ofKind(stopped.all, 'hunt-done')).toEqual([done('cancelled')]);
+
+      // Another run in place of the link's: the hunt that waited for it is answered too.
+      for (const [message, opened] of [
+        [{ kind: 'start', description: calm(7) }, 'fresh'],
+        [{ kind: 'known', plantedBug: 'forget-the-vote' }, 'known'],
+        [{ kind: 'open', link: '!!!' }, 'link-damaged'],
+      ] as const satisfies readonly (readonly [ToWorker, string])[]) {
+        const replaced = open();
+        take(replaced, { kind: 'open', link }, hunt);
+        work(replaced);
+        take(replaced, message);
+        settle(replaced);
+        expect(ofKind(replaced.all, 'hunt-progress')).toEqual([]);
+        expect(ofKind(replaced.all, 'hunt-done')).toEqual([done('cancelled')]);
+        expect(last(ofKind(replaced.all, 'started')).opened).toBe(opened);
+      }
+    });
+
+    it('is answered when a full inbox drops it', () => {
+      const hunt = { kind: 'hunt', plantedBug: null, from: 1, seeds: 1 } as const;
+      const page = started(calm(1));
+      // The oldest that acts on the run makes room for the last step.
+      take(page, hunt);
+      take(page, ...Array.from({ length: MOST_WAITING }, (): ToWorker => ({ kind: 'step' })));
+      settle(page);
+      expect(ofKind(page.all, 'hunt-done')).toEqual([done('cancelled')]);
+      expect(lastState(page).events).toBe(MOST_WAITING);
+
+      // Only pings wait: there is nothing to drop for it.
+      const flooded = started(calm(1));
+      for (let id = 0; id < MOST_WAITING; id += 1) {
+        take(flooded, { kind: 'ping', id });
+      }
+      take(flooded, hunt);
+      settle(flooded);
+      expect(ofKind(flooded.all, 'hunt-done')).toEqual([done('cancelled')]);
     });
   });
 

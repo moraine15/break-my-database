@@ -563,17 +563,26 @@ export function createSession(): Session {
     verdictDue = true;
   }
 
+  /**
+   * A message that will not be done after all. A hunt is always answered, since whoever asked for
+   * it waits for its end; nothing waits for the others.
+   */
+  function answerDropped(message: ToWorker): void {
+    if (message.kind === 'hunt') {
+      post(nothingTried('cancelled'));
+    }
+  }
+
   /** Stops the hunt, or the replay of a link and any hunt that waits for it. */
   function cancel(): void {
     if (search !== null) {
       endHunt(search, 'cancelled');
       return;
     }
-    const waiting = inbox.some((message) => message.kind === 'hunt');
-    if (waiting) {
-      inbox = inbox.filter((message) => message.kind !== 'hunt');
-      post(nothingTried('cancelled'));
+    for (const message of inbox) {
+      answerDropped(message);
     }
+    inbox = inbox.filter((message) => message.kind !== 'hunt');
     if (opening === null) {
       return;
     }
@@ -901,6 +910,9 @@ export function createSession(): Session {
       }
       if (REPLACES_RUN.has(message.kind)) {
         // What waited was for the run this one replaces.
+        for (const dropped of inbox) {
+          answerDropped(dropped);
+        }
         inbox = [];
         waiting = false;
       }
@@ -925,8 +937,11 @@ export function createSession(): Session {
       if (inbox.length >= MOST_WAITING) {
         const oldest = inbox.findIndex(({ kind }) => !NEVER_DROPPED.has(kind));
         if (oldest !== -1) {
-          inbox.splice(oldest, 1);
+          for (const dropped of inbox.splice(oldest, 1)) {
+            answerDropped(dropped);
+          }
         } else if (!NEVER_DROPPED.has(message.kind)) {
+          answerDropped(message);
           return;
         }
       }
@@ -945,9 +960,9 @@ export function createSession(): Session {
         sinceVerdict += gap;
       }
       sinceProgress += gap;
-      // One of these at most: a step of coming to rest, the checker, or a slice (of a
-      // link's replay, a hunt or play). The checker and
-      // the rest's steps each have a call of their own; a single step leaves room for the checker.
+      // One of these at most: a step of coming to rest, the checker, or a slice (of a link's replay,
+      // a hunt or play). The checker and the rest's steps each have a call of their own; a single
+      // step leaves room for the checker.
       if (rest !== null) {
         if (stepped === 0) {
           restStep(rest);

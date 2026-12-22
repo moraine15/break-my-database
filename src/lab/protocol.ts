@@ -39,7 +39,8 @@ import type { Failure } from '../engine/search/hunt.ts';
 //   `hunt-done` ('cancelled') and nothing else: the run is where it was, paused. `start`, `known`
 //   and `open` end it the same way, and then `started` comes, in the same call. Until a hunt ends,
 //   `seek`, `inject` and `cut-off-the-leader` are `refused`, and `play`, `pause`, `step` and another
-//   `hunt` do nothing.
+//   `hunt` do nothing. A hunt that waits (for a link's replay) and is not begun after all is
+//   answered too: `hunt-done` ('cancelled'), with nothing tried.
 
 /** How fast a run plays: 1/50, 1/20 or 1/5 of real time, real time, or as fast as it goes. */
 export type Speed = 'fiftieth' | 'twentieth' | 'fifth' | 'real' | 'full';
