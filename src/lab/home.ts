@@ -131,7 +131,8 @@ if (
   };
 
   const say = (): void => {
-    if (!shown) return;
+    // Until a fresh run has spoken, what was said last stands.
+    if (!shown || state === null) return;
     const said = live.said();
     if (restarted !== null) {
       restarted.said ??= said;
@@ -148,6 +149,12 @@ if (
     if (caption.textContent !== words) caption.textContent = words;
   };
 
+  /** "Break it" has a leader to cut off, now or as soon as one is elected. */
+  const freeBreakIt = (): void => {
+    breakIt.removeAttribute('aria-disabled');
+    breakIt.removeAttribute('aria-describedby');
+  };
+
   /** Pause or Play, the link into the Lab, and whether there is still a leader to cut off. */
   const showControls = (): void => {
     pause.textContent = held === null ? 'Pause' : 'Play';
@@ -160,8 +167,7 @@ if (
       breakIt.setAttribute('aria-disabled', 'true');
       breakIt.setAttribute('aria-describedby', 'trace-caption');
     } else {
-      breakIt.removeAttribute('aria-disabled');
-      breakIt.removeAttribute('aria-describedby');
+      freeBreakIt();
     }
     if (toLab.hidden || state === null) return;
     const now = performance.now();
@@ -261,6 +267,7 @@ if (
     }
     pause.hidden = true;
     toLab.hidden = true;
+    freeBreakIt();
   };
 
   /** No worker answers: the page is the one it was. */
@@ -277,6 +284,8 @@ if (
   const begin = (): void => {
     between = true;
     state = null;
+    // Nobody is cut off in the run to come, so "Break it" can be pressed before it speaks.
+    live = createLiveCaption();
     playing = false;
     sent = false;
     asked = false;
@@ -459,7 +468,6 @@ if (
         return;
       }
       if (!shown) return;
-      live = createLiveCaption();
       restarted = { said: null };
       caption.textContent = RESTARTED;
       showControls();
