@@ -11,6 +11,7 @@ import { SERVERS } from '../engine/run.ts';
 import type { ClusterView, Verdict } from '../engine/run.ts';
 import type { Failure } from '../engine/search/hunt.ts';
 import type { KnownRun } from '../engine/search/known.ts';
+import { lasting, moment } from '../picture/words.ts';
 import { stop } from './stop.ts';
 
 // The questions the eight cases ask of their runs, and the values their sentences take from the
@@ -34,24 +35,12 @@ interface Replayed {
   readonly atFailure: ClusterView | null;
 }
 
-const SECOND = 1_000_000;
 const MILLISECOND = 1_000;
 
 /** A server is n1, n2, ...; a client, whose id comes after the servers', is c1, c2, .... */
 const name = (node: NodeId): string =>
   node < SERVERS ? `n${String(node + 1)}` : `c${String(node - SERVERS + 1)}`;
 
-/**
- * A moment of the run, to the last hundredth of a second that has passed (or a finer part): cut
- * and not rounded, because the verdict's own sentence and the Lab's clock are, and all three stand
- * beside each other. 13176778 is "13.17".
- */
-export function moment(time: number, digits = 2): string {
-  const part = SECOND / 10 ** digits;
-  return (Math.floor(time / part) / 10 ** digits).toFixed(digits);
-}
-/** A length of time in seconds, rounded. */
-const lasting = (time: number, digits = 2): string => (time / SECOND).toFixed(digits);
 const inMilliseconds = (time: number, digits = 0): string => (time / MILLISECOND).toFixed(digits);
 
 /** The questions the cases ask of a run. Each stops the build where the run has no answer. */

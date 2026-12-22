@@ -283,7 +283,7 @@ export const cases: Readonly<Record<PlantedBug, Case>> = {
     catches:
       'Only the checker sees it. The five rules compare terms, logs, commit positions and acknowledged writes, and a read answered from memory leaves no mark on any of them.',
     found:
-      'The hunt runs seed after seed with random faults. It found this one at seed {{found.seeds}}, then cut the run down to {{faults}}, the partition, on a network that still loses, doubles and delays messages.',
+      'The hunt runs seed after seed with random faults. It found this one at seed {{found.seeds}}, then cut the run down to {{faults}}, the split, on a network that still loses, doubles and delays messages.',
   },
 
   'trust-the-clock': {

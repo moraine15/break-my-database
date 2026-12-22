@@ -9,6 +9,7 @@ import type { RunDescription } from '../engine/run.ts';
 import { KNOWN_RUNS } from '../engine/search/known.ts';
 import { caption, picture } from '../picture/model.ts';
 import type { Picture } from '../picture/model.ts';
+import { curly } from '../picture/words.ts';
 import { recordedRun } from './recorded-run.ts';
 
 // What the build works out for the method page: the recorded run beside the railway's timetable,
@@ -73,7 +74,7 @@ export interface WorkedHistory {
   /** Who wrote the new value. */
   readonly writer: string;
   readonly old: string;
-  /** The checker's explanation. */
+  /** The checker's explanation, with the page's apostrophes. */
   readonly sentence: string;
 }
 
@@ -152,7 +153,7 @@ export function workedHistory(
     key: must(key, 'key'),
     writer: must(writer, 'writer'),
     old: must(old, 'old value'),
-    sentence,
+    sentence: curly(sentence),
   };
 }
 

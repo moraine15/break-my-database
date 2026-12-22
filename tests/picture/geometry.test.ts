@@ -382,7 +382,11 @@ describe('the geometry of a picture', () => {
     );
     const long = geometry(
       drawn(
-        [...elected, ...clients, fault(500, { kind: 'partition', side: [n(0), n(1)] })],
+        [
+          ...elected,
+          ...clients,
+          fault(500, { kind: 'pause', node: n(4), forMicros: at(1_882_439) }),
+        ],
         0,
         1_000,
       ),
@@ -548,10 +552,10 @@ describe('the names of faults close together', () => {
   // As Chromium draws them in the site's own face, bold, at 14px.
   it.each<[string, number]>([
     ['1.882439', 66.1],
-    ['250000', 57.4],
+    ['0.333333', 68.4],
     ['pause n5 for 1.882439 s', 162.1],
-    ['clock of n3 at 250000 ppm, isolate n3', 253],
-    ['partition n1 n2 | n3 n4 n5', 163.7],
+    ['clock of n3 at 0.25 times true speed, cut off n3', 309.4],
+    ['split n1 n2 | n3 n4 n5', 135.1],
     ['slow the link n1-n5 by 5.000000 s', 226.7],
     ['mmwwmmww', 95.9],
   ])('are never thought narrower than they are drawn: "%s"', (said, drawnWide) => {
@@ -587,7 +591,7 @@ describe('the names of faults close together', () => {
     'are written to the left of a mark at the right edge, one or joined, %s',
     (form, length) => {
       const one = placed([fault(999_000, { kind: 'isolate', node: n(4) })], form, length);
-      expect(one.named.map((label) => label.text)).toEqual(['isolate n5']);
+      expect(one.named.map((label) => label.text)).toEqual(['cut off n5']);
       expect(one.named[0]).toMatchObject({ anchor: 'end', scale: 1 });
       expect(one.named[0]?.x).toBeCloseTo(one.x - 8, 1);
       expect(one.named[0]?.ground?.x).toBeGreaterThanOrEqual(0);
@@ -600,7 +604,7 @@ describe('the names of faults close together', () => {
         form,
         length,
       );
-      expect(two.named.map((label) => label.text)).toEqual(['crash n4, isolate n5']);
+      expect(two.named.map((label) => label.text)).toEqual(['crash n4, cut off n5']);
       expect(two.named[0]?.x).toBeCloseTo(two.x - 8, 1);
     },
   );
@@ -614,7 +618,7 @@ describe('the names of faults close together', () => {
       'tall',
       640,
     );
-    expect(named.map((label) => label.text).join(' ')).toBe('crash n4, isolate n5');
+    expect(named.map((label) => label.text).join(' ')).toBe('crash n4, cut off n5');
     for (const label of named) expect(label.y).toBeLessThan(y);
     expect(drawing.height).toBe(40 + 640 + 16);
   });
@@ -631,7 +635,7 @@ describe('the names of faults close together', () => {
         form,
         length,
       );
-      expect(named.map((label) => label.text).join(' ')).toBe('crash n4, isolate n5');
+      expect(named.map((label) => label.text).join(' ')).toBe('crash n4, cut off n5');
     },
   );
 
@@ -672,15 +676,15 @@ describe('the names of faults close together', () => {
   it('do not cover the last mark of the names before them', () => {
     // The first two are named together, to the left of the first mark. The third is named to the
     // left of its own, and would lie over the second mark, which no name stands beside.
-    const split = (time: number): TraceEvent =>
-      fault(time, { kind: 'partition', side: [n(0), n(1)] });
-    const two = placed([split(590_000), split(718_000)], 'wide', 780);
+    const pause = (time: number): TraceEvent =>
+      fault(time, { kind: 'pause', node: n(4), forMicros: at(1_882_439) });
+    const two = placed([pause(590_000), pause(718_000)], 'wide', 780);
     expect(two.named).toHaveLength(1);
     expect(two.named[0]?.anchor).toBe('end');
-    const three = placed([split(590_000), split(718_000), split(897_000)], 'wide', 780);
+    const three = placed([pause(590_000), pause(718_000), pause(897_000)], 'wide', 780);
     expect(three.named).toHaveLength(1);
     expect(three.named[0]?.text).toBe(
-      'partition n1 n2 | n3 n4 n5, partition n1 n2 | n3 n4 n5 and 1 more',
+      'pause n5 for 1.882439 s, pause n5 for 1.882439 s and 1 more',
     );
   });
 

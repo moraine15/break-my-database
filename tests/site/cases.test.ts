@@ -42,7 +42,7 @@ const PINNED: Readonly<Record<PlantedBug, { fingerprint: number; caption: string
       fingerprint: 0xa4f5ad6d,
       caption:
         'n4 leads from 0.16 s to the end. n1 crashes at 8.08 s, n5 at 11.17 s and n3 at 13.17 s, and each loses its whole log. c2’s write of y = 22, acknowledged at 0.21 s, is then held by n2 and n4 only.',
-      said: 'A rule was broken: acknowledged write kept, at 13.17 s. the write acknowledged at position 5 is on 2 of 5 disks.',
+      said: 'A rule was broken: acknowledged write kept, at 13.17 s. The write acknowledged at position 5 is on 2 of 5 disks.',
     },
     'keep-the-wrong-tail': {
       fingerprint: 0xdc47e934,
@@ -54,13 +54,13 @@ const PINNED: Readonly<Record<PlantedBug, { fingerprint: number; caption: string
       fingerprint: 0xfa494ed3,
       caption:
         'n2 and n1 have been cut off since 75.13 s, and n5 has led since 75.36 s. c3 writes x = 14199 through n5 and is told so at 80.83 s. c1 then asks n2, which still takes itself for the leader and answers with 12374.',
-      said: "c1 read x = 12374 at 80.925672 s, after c3's write of x = 14199 had been acknowledged at 80.833209 s.",
+      said: 'c1 read x = 12374 at 80.925672 s, after c3’s write of x = 14199 had been acknowledged at 80.833209 s.',
     },
     'trust-the-clock': {
       fingerprint: 0x365bef32,
       caption:
         'At 2.00 s n3’s clock drops to a quarter of true speed and it is cut off, so its lease of 100 ms lasts 400 ms. n2 wins at 2.18 s and acknowledges c3’s write of z = 391 at 2.27 s. At 2.29 s c4 hears the old value, 293, from n3.',
-      said: "c4 read z = 293 at 2.297680 s, after c3's write of z = 391 had been acknowledged at 2.276191 s.",
+      said: 'c4 read z = 293 at 2.297680 s, after c3’s write of z = 391 had been acknowledged at 2.276191 s.',
     },
     'apply-twice': {
       fingerprint: 0x68ee3443,

@@ -20,6 +20,7 @@ import { LEASE, MAX_BATCH } from '../engine/raft/step.ts';
 import { invariantWords } from '../engine/record/print.ts';
 import { CLIENTS, ELECTION_MAX, ELECTION_MIN, HEARTBEAT, SERVERS } from '../engine/run.ts';
 import Base from '../layouts/Base.astro';
+import { capital } from '../picture/words.ts';
 import '../styles/prose.css';
 
 const run = recordedPicture();
@@ -57,10 +58,7 @@ const rules: Record<InvariantName, string> = {
   'leader-completeness': 'a new leader holds every entry committed in an earlier term.',
   'acknowledged-write-kept': `a write a client was told about is on at least ${majority} of the ${spelled(SERVERS)} disks.`,
 };
-const named = (rule: InvariantName) => {
-  const words = invariantWords(rule);
-  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
-};
+const named = (rule: InvariantName) => capital(invariantWords(rule));
 
 const missed: { bug: PlantedBug; needs: string }[] = [
   {

@@ -46,13 +46,13 @@ describe('the worked history', { timeout: 60_000 }, () => {
     ]);
   });
 
-  it("ends with the checker's own sentence", () => {
+  it('ends with the checker’s own sentence', () => {
     const { key, writer, old, sentence } = workedHistory();
     expect(key).toBe('z');
     expect(writer).toBe('c3');
     expect(old).toBe('293');
     expect(sentence).toBe(
-      "c4 read z = 293 at 2.297680 s, after c3's write of z = 391 had been acknowledged at 2.276191 s.",
+      'c4 read z = 293 at 2.297680 s, after c3’s write of z = 391 had been acknowledged at 2.276191 s.',
     );
   });
 

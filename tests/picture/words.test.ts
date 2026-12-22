@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { nodeId } from '../../src/engine/kernel/units.ts';
-import { called, capital, curly, hundredths, lasting, sentence } from '../../src/picture/words.ts';
+import {
+  called,
+  capital,
+  curly,
+  hundredths,
+  lasting,
+  moment,
+  sentence,
+} from '../../src/picture/words.ts';
 
 describe('how the site writes a time', () => {
   it('cuts a moment to the hundredth that has passed', () => {
@@ -10,7 +18,16 @@ describe('how the site writes a time', () => {
     expect(hundredths(120_000_000)).toBe('120.00');
   });
 
-  it('rounds a length of time to the nearest hundredth', () => {
+  it('cuts it finer or coarser where a page asks for that', () => {
+    expect(moment(168_318, 4)).toBe('0.1683');
+    expect(moment(13_176_778, 3)).toBe('13.176');
+    expect(moment(13_176_778, 0)).toBe('13');
+    expect(moment(13_176_778)).toBe(hundredths(13_176_778));
+  });
+
+  it('rounds a length of time to the nearest hundredth, or finer', () => {
+    expect(lasting(1_360, 4)).toBe('0.0014');
+    expect(lasting(9_996_000, 0)).toBe('10');
     expect(lasting(204_999)).toBe('0.20');
     expect(lasting(205_000)).toBe('0.21');
     expect(lasting(999_999)).toBe('1.00');
