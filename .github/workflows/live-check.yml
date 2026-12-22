@@ -18,7 +18,8 @@ jobs:
   live:
     if: github.event_name != 'deployment_status' || (github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Production')
     runs-on: ubuntu-24.04
-    # Room for every test of a site that does not answer to try three times.
+    # Out of its own time a job is cancelled, which reports nothing; a step out of its time fails.
+    # So the steps that can hang have limits of their own, inside this one.
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -29,7 +30,10 @@ jobs:
           node-version-file: .nvmrc
       - run: corepack enable pnpm
       - run: pnpm install --frozen-lockfile
+        timeout-minutes: 2
+      # Room for every test of a site that does not answer to try three times.
       - run: pnpm test:live
+        timeout-minutes: 5
         env:
           LIVE: '1'
           FAIL_ON_PURPOSE: ${{ inputs.fail_on_purpose }}
@@ -39,6 +43,8 @@ jobs:
     if: failure()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # One at a time: the second of two failures finds the issue the first has opened.
+    concurrency: live-check-report
     permissions:
       issues: write
     steps:
@@ -48,13 +54,13 @@ jobs:
           TITLE: The live check failed
         run: |
           address="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 \
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --app github-actions --state open --limit 1000 \
             --json number,title --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
           if [ -n "$number" ]; then
             gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "It failed again: $address"
           else
             printf '%s\n\n' \
-              'The live check asks the deployed site for its pages and files, and checks their security headers, the redirects, the 404 page, `robots.txt`, the sitemap and `security.txt`. At least one answer was wrong, or the site did not answer.' \
+              'The live check asks the deployed site for its pages and files, and checks their security headers, the redirects, the 404 page, `robots.txt`, the sitemap and `security.txt`. At least one answer was wrong, the site did not answer, or the check itself could not run.' \
               "The run: $address" \
               'To run the check by hand: `LIVE=1 pnpm test:live`.' |
               gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file -

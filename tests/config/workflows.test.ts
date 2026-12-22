@@ -141,7 +141,19 @@ describe('CI workflows', () => {
 
     // Without LIVE=1 the live tests skip themselves and the job passes untested.
     it('asks the live site for real', () => {
-      expect(live).toMatch(/^ {6}- run: pnpm test:live\n {8}env:\n {10}LIVE: '1'$/m);
+      expect(live).toMatch(
+        /^ {6}- run: pnpm test:live\n {8}timeout-minutes: \d+\n {8}env:\n {10}LIVE: '1'$/m,
+      );
+    });
+
+    // GitHub cancels a job that runs out of its own time, and `failure()` is false for a cancelled
+    // one. A step that runs out of its time fails.
+    it('stops an install or tests that hang well before the job’s own limit', () => {
+      const minutes = (pattern: RegExp) => Number(pattern.exec(live)?.[1]);
+      const whole = minutes(/^ {4}timeout-minutes: (\d+)$/m);
+      const install = minutes(/^ {6}- run: pnpm install .*\n {8}timeout-minutes: (\d+)$/m);
+      const tests = minutes(/^ {6}- run: pnpm test:live\n {8}timeout-minutes: (\d+)$/m);
+      expect(install + tests).toBeLessThanOrEqual(whole - 2);
     });
 
     it('can be started by hand to fail, and says so to the test through the environment alone', () => {
@@ -182,6 +194,12 @@ describe('CI workflows', () => {
       expect(run[0]).toContain('gh issue comment');
       expect(run[0]).toContain('gh issue create');
       expect(run[0]).toContain('LIVE=1 pnpm test:live');
+      expect(run[0]).toContain('or the check itself could not run');
+    });
+
+    it('adds only to an issue of its own, and lets one report at a time look for it', () => {
+      expect(scripts(report)[0]).toMatch(/gh issue list .*--app github-actions /);
+      expect(report).toMatch(/^ {4}concurrency: live-check-report$/m);
     });
   });
 });
