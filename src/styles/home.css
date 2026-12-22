@@ -394,6 +394,13 @@
   }
 }
 
+/* A tab whose place is on this page scrolls there, and so does a spine to its card. */
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
 /* Under the first screen. Words on the cobalt stand in line with those on the paper. */
 .runs-words h2,
 .itinerary h2,
@@ -1052,6 +1059,374 @@
   .itinerary-verdict {
     margin-inline: calc(var(--space-3) * -1 - 1px);
     padding-inline: calc(var(--space-3) + 1px);
+  }
+}
+
+/* Arrival further down the page: the parts of each section come in with the scrolling, each in its own
+   way, and are where they belong soon after they are in view. Every word is there from the start, and
+   where the browser does not tie an animation to the scrolling nothing moves. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .runs-words,
+    .runs-picture img,
+    .slip,
+    .itinerary-words > *,
+    .stage li,
+    .stage li::before,
+    .itinerary-verdict > *,
+    .cases-words > *,
+    .numbers h2,
+    .figure > :not(.unseen),
+    .figure-caption {
+      /* In full: the build's minifier would fold the timeline into the short form, which no browser
+         reads. */
+      animation-name: come-in;
+      animation-timing-function: var(--ease-out);
+      animation-fill-mode: backwards;
+      animation-timeline: view();
+      animation-range: entry 0% entry 100%;
+    }
+
+    /* The picture settles as the page goes by it: the one slow move. */
+    .runs-picture img {
+      animation-name: settle-back;
+      animation-timing-function: linear;
+      animation-fill-mode: both;
+      animation-range: cover 0% cover 60%;
+    }
+
+    /* The slips are pushed up out of the section's foot, one after another. */
+    .slips {
+      view-timeline-name: --slips;
+      view-timeline-axis: block;
+    }
+
+    .slip {
+      animation-name: push-up;
+      animation-timeline: --slips;
+      animation-range: entry calc(var(--nth) * 9%) entry calc(var(--nth) * 9% + 55%);
+    }
+
+    /* A row of the itinerary is printed: its dots run out to its time. */
+    .stage li {
+      animation-range: entry 0% entry 200%;
+    }
+
+    .stage li::before {
+      transform-origin: left;
+      animation-name: run-out;
+      animation-timeline: --row;
+      animation-range: entry 0% cover 22%;
+    }
+
+    .stage li {
+      view-timeline-name: --row;
+      view-timeline-axis: block;
+    }
+
+    /* The figures come in from the left, to their point. */
+    .figure > :not(.unseen) {
+      animation-name: to-the-point;
+      animation-range: entry 0% cover 25%;
+    }
+  }
+}
+
+@keyframes come-in {
+  from {
+    transform: translateY(var(--space-5));
+  }
+}
+
+@keyframes settle-back {
+  from {
+    transform: scale(1.12);
+  }
+}
+
+@keyframes push-up {
+  from {
+    transform: translateY(5rem);
+  }
+}
+
+@keyframes run-out {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes to-the-point {
+  from {
+    transform: translateX(-0.6em);
+  }
+}
+
+/* The fold. The deck is held for two screens while the page scrolls: one card lies open,
+   the others stand as spines, and each step slides the next card over the one before it. Every card
+   keeps its size; only its place changes, so no line of it is ever set anew or cut. It is laid out
+   so only where the browser ties an animation to the scrolling, the window has the room, and nobody
+   asked for less motion; everywhere else the deck stays the stack above. */
+@supports (animation-timeline: view()) and selector(:has(*)) {
+  @media screen and (min-width: 64rem) and (min-height: 42rem) and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    .cases {
+      height: 300svh;
+      view-timeline-name: --deck;
+      view-timeline-axis: block;
+    }
+
+    .cases-stage {
+      position: sticky;
+      top: 0;
+      align-content: center;
+      gap: var(--space-5);
+      height: 100svh;
+    }
+
+    .deck {
+      --spine: clamp(3.25rem, 5.25vw, 6.5rem);
+      grid-template-columns: minmax(0, 1fr);
+      overflow: clip;
+    }
+
+    .case-card {
+      /* Where it stands folded, and how far it slides to get there: the open card's own width. */
+      --folded: calc(var(--i) * var(--spine));
+      --away: calc(100% - var(--spine) - 1px);
+      --turn: calc(6% + (var(--i) - 1) * 13%);
+      display: grid;
+      grid-area: 1 / 1;
+      grid-template-columns: var(--spine) minmax(0, 1fr);
+      /* A pixel wider than its place, so that no line of the ground shows beside the next card. */
+      width: calc(100% - 7 * var(--spine) + 1px);
+      min-height: max(22rem, 46svh);
+      transform: translateX(var(--folded));
+    }
+
+    .spine {
+      display: flex;
+      align-items: end;
+      justify-content: center;
+      padding-block: var(--space-5);
+      font-family: var(--font-display);
+      font-size: var(--step-lead);
+      font-weight: 800;
+      line-height: 1;
+      letter-spacing: -0.02em;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+
+    .spine span {
+      writing-mode: vertical-rl;
+      rotate: 180deg;
+    }
+
+    .case-face {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-4);
+      padding: var(--space-5) var(--space-4) var(--space-4) var(--space-3);
+    }
+
+    .case-face .case-link {
+      margin-top: auto;
+    }
+
+    .case-face h3 {
+      font-size: var(--step-head);
+      line-height: 0.95;
+    }
+
+    /* The first card lies open from the start; the others come in from the right, one a turn. */
+    .case-card:not(:first-child) {
+      animation-name: open-card;
+      animation-timing-function: cubic-bezier(0.5, 0, 0.5, 1);
+      animation-fill-mode: both;
+      animation-timeline: --deck;
+      animation-range: contain var(--turn) contain calc(var(--turn) + 7%);
+    }
+
+    /* A spine carries its name while its card is not the open one: it goes as the card arrives, and
+       comes back as the next one covers it. */
+    .spine span {
+      animation-name: name-goes, name-comes;
+      animation-timing-function: linear;
+      animation-fill-mode: both, forwards;
+      animation-timeline: --deck;
+      animation-range:
+        contain var(--turn) contain calc(var(--turn) + 3%),
+        contain calc(var(--turn) + 17%) contain calc(var(--turn) + 20%);
+    }
+
+    /* The words of a card are seen only while nothing lies over them: they come as it arrives, and go
+       as the next one starts across. */
+    .case-face > * {
+      animation-name: words-come, words-go;
+      animation-timing-function: linear;
+      animation-fill-mode: both, forwards;
+      animation-timeline: --deck;
+      animation-range:
+        contain calc(var(--turn) + 4.6%) contain calc(var(--turn) + 6.6%),
+        contain calc(var(--turn) + 13.4%) contain calc(var(--turn) + 15.2%);
+    }
+
+    .case-card:first-child .spine span {
+      opacity: 0;
+      animation-name: none, name-comes;
+    }
+
+    .case-card:last-child .spine span {
+      animation-name: name-goes, none;
+    }
+
+    .case-card:first-child .case-face > * {
+      animation-name: none, words-go;
+    }
+
+    .case-card:last-child .case-face > * {
+      animation-name: words-come, none;
+    }
+
+    /* The keyboard opens a card wherever the page stands: the one that holds the focus. */
+    .deck:has(:focus-visible) .case-card {
+      transform: translateX(
+        calc(var(--folded) + clamp(0, var(--i) - var(--open), 1) * var(--away))
+      );
+      animation: none;
+      transition: transform 400ms var(--ease-out);
+    }
+
+    .deck:has(:focus-visible) .spine span {
+      opacity: clamp(0, max(var(--i) - var(--open), var(--open) - var(--i)), 1);
+      animation: none;
+    }
+
+    .deck:has(:focus-visible) .case-face > * {
+      opacity: calc(1 - clamp(0, max(var(--i) - var(--open), var(--open) - var(--i)), 1));
+      animation: none;
+    }
+
+    /* Where the page stands when each card lies open. */
+    .deck-stops {
+      display: block;
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      visibility: hidden;
+    }
+
+    .deck-stops span {
+      position: absolute;
+      top: calc(200svh * min(var(--i), 1) * (var(--i) * 0.13 + 0.02));
+    }
+  }
+}
+
+/* The cards' places in the deck, and which one the keyboard is on. */
+.case-card:nth-child(1),
+.deck-stops span:nth-child(1) {
+  --i: 0;
+}
+
+.deck:has(.case-card:nth-child(1) :focus-visible) {
+  --open: 0;
+}
+
+.case-card:nth-child(2),
+.deck-stops span:nth-child(2) {
+  --i: 1;
+}
+
+.deck:has(.case-card:nth-child(2) :focus-visible) {
+  --open: 1;
+}
+
+.case-card:nth-child(3),
+.deck-stops span:nth-child(3) {
+  --i: 2;
+}
+
+.deck:has(.case-card:nth-child(3) :focus-visible) {
+  --open: 2;
+}
+
+.case-card:nth-child(4),
+.deck-stops span:nth-child(4) {
+  --i: 3;
+}
+
+.deck:has(.case-card:nth-child(4) :focus-visible) {
+  --open: 3;
+}
+
+.case-card:nth-child(5),
+.deck-stops span:nth-child(5) {
+  --i: 4;
+}
+
+.deck:has(.case-card:nth-child(5) :focus-visible) {
+  --open: 4;
+}
+
+.case-card:nth-child(6),
+.deck-stops span:nth-child(6) {
+  --i: 5;
+}
+
+.deck:has(.case-card:nth-child(6) :focus-visible) {
+  --open: 5;
+}
+
+.case-card:nth-child(7),
+.deck-stops span:nth-child(7) {
+  --i: 6;
+}
+
+.deck:has(.case-card:nth-child(7) :focus-visible) {
+  --open: 6;
+}
+
+.case-card:nth-child(8),
+.deck-stops span:nth-child(8) {
+  --i: 7;
+}
+
+.deck:has(.case-card:nth-child(8) :focus-visible) {
+  --open: 7;
+}
+
+@keyframes open-card {
+  from {
+    transform: translateX(calc(var(--folded) + var(--away)));
+  }
+}
+
+@keyframes words-come {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes words-go {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes name-goes {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes name-comes {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
   }
 }
 

@@ -499,6 +499,41 @@ a:hover {
   }
 }
 
+/* The stamp is put on as the card comes into view, a little askew until it is down. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .card-message > *,
+    .card-address address,
+    .card-stamp {
+      /* In full: the build's minifier would fold the timeline into the short form, which no browser
+         reads. */
+      animation-name: card-comes-in;
+      animation-timing-function: var(--ease-out);
+      animation-fill-mode: backwards;
+      animation-timeline: view();
+      animation-range: entry 0% entry 100%;
+    }
+
+    /* Turned about the corner that stands at the card's edge, so that it never passes it. */
+    .card-stamp {
+      transform-origin: 100% 0;
+      animation-name: stamp-down;
+    }
+  }
+}
+
+@keyframes card-comes-in {
+  from {
+    transform: translateY(var(--space-5));
+  }
+}
+
+@keyframes stamp-down {
+  from {
+    transform: rotate(9deg) scale(1.35);
+  }
+}
+
 /* A phone: the card runs to both edges, with half as many scallops. */
 @media (max-width: 39.99rem) {
   .card-back {
