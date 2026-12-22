@@ -20,11 +20,11 @@ describe('files for crawlers and researchers', () => {
     );
   });
 
-  it('the sitemap lists the home page, the cases, the colophon and the Lab and nothing else', () => {
+  it('the sitemap lists the home page, the cases, the colophon, the Lab and the method and nothing else', () => {
     const xml = readFileSync('dist/sitemap-0.xml', 'utf8');
     const addresses = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]).sort();
     expect(addresses).toEqual(
-      ['/', '/cases', ...CASE_ORDER.map((bug) => `/cases/${bug}`), '/colophon', '/lab']
+      ['/', '/cases', ...CASE_ORDER.map((bug) => `/cases/${bug}`), '/colophon', '/lab', '/method']
         .map((path) => `${site.url}${path}`)
         .sort(),
     );

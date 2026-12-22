@@ -1,0 +1,18 @@
+---
+import { onGitHub } from '../build/repository.ts';
+
+// The name of a file or a folder in running text, linked to it on GitHub. It is one tag on the page,
+// so that no space gets between the name and the full stop after it.
+
+interface Props {
+  /** From the top of the repository. */
+  path: string;
+  /** What the text calls it: a shorter path. */
+  name: string;
+}
+
+const { path, name } = Astro.props;
+---
+
+{/* prettier-ignore */}
+<a href={onGitHub(path)}><code>{name}</code></a>

@@ -1,0 +1,494 @@
+---
+import { campaignSaid, downFor, recordedPicture, workedHistory } from '../build/method.ts';
+import { onGitHub } from '../build/repository.ts';
+import CodeLink from '../components/CodeLink.astro';
+import Picture from '../components/Picture.astro';
+import PictureCredit from '../components/PictureCredit.astro';
+import TracePicture from '../components/TracePicture.astro';
+import TraceKey from '../components/lab/TraceKey.astro';
+import { campaign } from '../content/campaign.ts';
+import { cases, SEEDS_WITHOUT_A_FAILURE } from '../content/cases.ts';
+import { tests } from '../content/tests.ts';
+import type { InvariantName } from '../engine/check/invariants.ts';
+import { DEFAULT_BUDGET } from '../engine/check/linearizable.ts';
+import { MAX_DELAY, MIN_DELAY } from '../engine/kernel/network.ts';
+import { MAX_EVENTS, MAX_RUN_MICROS } from '../engine/kernel/sim.ts';
+import type { PlantedBug } from '../engine/raft/bugs.ts';
+import { LEASE, MAX_BATCH } from '../engine/raft/step.ts';
+import { invariantWords } from '../engine/record/print.ts';
+import { ELECTION_MAX, ELECTION_MIN, HEARTBEAT } from '../engine/run.ts';
+import Base from '../layouts/Base.astro';
+import '../styles/prose.css';
+
+const run = recordedPicture();
+const history = workedHistory();
+
+const grouped = (count: number) => count.toLocaleString('en');
+const inMilliseconds = (time: number) => String(time / 1_000);
+const electionWait = `${inMilliseconds(ELECTION_MIN)} to ${inMilliseconds(ELECTION_MAX)}\u00a0ms`;
+
+const rules: { rule: InvariantName; says: string }[] = [
+  { rule: 'one-leader-per-term', says: 'no term has two leaders.' },
+  {
+    rule: 'log-matching',
+    says: 'two logs with the same entry at one position agree on everything before it.',
+  },
+  {
+    rule: 'state-machine-safety',
+    says: 'no two servers apply different commands at the same position.',
+  },
+  {
+    rule: 'leader-completeness',
+    says: 'a new leader holds every entry committed in an earlier term.',
+  },
+  {
+    rule: 'acknowledged-write-kept',
+    says: 'a write a client was told about is on at least three of the five disks.',
+  },
+];
+const named = (rule: InvariantName) => {
+  const words = invariantWords(rule);
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+};
+
+const missed: { bug: PlantedBug; needs: string }[] = [
+  {
+    bug: 'forget-the-vote',
+    needs: `A server has to crash and come back between two requests for its vote in the same term. In the known run it is down for ${downFor()}\u00a0ms.`,
+  },
+  {
+    bug: 'trust-the-clock',
+    needs: `The leader’s clock has to slow down, and the leader has to be cut off while its lease still runs. The lease is ${inMilliseconds(LEASE)}\u00a0ms.`,
+  },
+  {
+    bug: 'count-old-terms',
+    needs: `A leader has to come back with at least ${String(MAX_BATCH)} uncommitted entries of an old term. One message carries ${String(MAX_BATCH)}, and a shorter backlog arrives together with an entry of the new term, which makes committing it correct.`,
+  },
+];
+
+const { engine, folders, sums } = tests;
+const layers: {
+  /** The folders of the layer, each with its name in the table. */
+  names: [string, string][];
+  proves: string;
+  count: number | undefined;
+}[] = [
+  {
+    names: [['Kernel', 'tests/engine/kernel']],
+    proves:
+      'The generator gives the published numbers. The same seed and faults give the same run. A crash loses what was not yet safe on disk.',
+    count: engine.kernel,
+  },
+  {
+    names: [['Raft', 'tests/engine/raft']],
+    proves:
+      'One server at a time obeys the paper’s rules, then five of them do through 100 rounds of 400 random steps.',
+    count: engine.raft,
+  },
+  {
+    names: [
+      ['Store', 'tests/engine/kv'],
+      ['clients', 'tests/engine/clients'],
+    ],
+    proves: 'A retried request is applied once. The history keeps every request and answer.',
+    count: (engine.kv ?? NaN) + (engine.clients ?? NaN),
+  },
+  {
+    names: [['Checks', 'tests/engine/check']],
+    proves:
+      'The checker accepts 300 drawn valid histories, refuses them when a read is given an impossible answer, and agrees on 2,000 small ones with a search that tries every order.',
+    count: engine.check,
+  },
+  {
+    names: [['Whole runs', 'tests/engine/run-replay.test.ts']],
+    proves:
+      'A run replays from its description to the same fingerprint, with chaos on and with faults added by hand.',
+    count: engine.top,
+  },
+  {
+    names: [['Planted bugs', 'tests/engine/bugs']],
+    proves: 'Each of the eight fails in its known run, and the same run is clean without it.',
+    count: engine.bugs,
+  },
+  {
+    names: [['Hunt and shrink', 'tests/engine/search']],
+    proves: 'A run cut down still fails in the same way.',
+    count: engine.search,
+  },
+  {
+    names: [['Run links', 'tests/engine/record']],
+    proves:
+      'A link gives back the run it was made from, and 160,000 damaged or random links never make the decoder throw.',
+    count: engine.record,
+  },
+  {
+    names: [['The fence', 'tests/lint']],
+    proves: 'The engine cannot use a clock, chance or a browser’s own functions.',
+    count: folders.lint,
+  },
+  {
+    names: [
+      ['Lab', 'tests/lab'],
+      ['pictures', 'tests/picture'],
+    ],
+    proves:
+      'Going back in time ends where the run would have, and the drawing shows what the trace holds.',
+    count: (folders.lab ?? NaN) + (folders.picture ?? NaN),
+  },
+  {
+    names: [['Built pages', 'tests/build']],
+    proves: 'No page has inline script or style, and each has its title, description and address.',
+    count: folders.build,
+  },
+  {
+    names: [['In real browsers', 'tests/e2e']],
+    proves:
+      'The Lab works by keyboard and under the real content policy, and every page passes the accessibility checker.',
+    count: folders.e2e,
+  },
+  {
+    names: [['Live site', 'tests/live']],
+    proves:
+      'The deployed site sends the headers the repository says it does. Runs after each deployment and every week.',
+    count: folders.live,
+  },
+];
+for (const { names, count } of layers) {
+  if (count === undefined || Number.isNaN(count)) {
+    throw new Error(`tests.json has no count for "${names.map(([name]) => name).join(' and ')}"`);
+  }
+}
+const all = sums.code + sums.build + sums.browser + sums.live;
+---
+
+<Base
+  title="Method · Break My Database"
+  description="How Break My Database makes a run from one seed, how to read its trace, what its five rules and its checker ask, and which bugs random faults miss."
+  path="/method"
+  layout="own"
+>
+  <header class="page-head page-head--method">
+    <h1>How a run is made and checked</h1>
+    <p class="page-lead">
+      The database, its network, its disks and its clocks all run inside one simulator. This page
+      follows a run from its seed to its verdict and names the file behind each part.
+    </p>
+  </header>
+
+  <section class="page-folder paper">
+    <p class="page-tab">
+      <span>Method</span>
+    </p>
+    <h2>One seed, one run</h2>
+    <div class="two-columns">
+      <p>
+        A run is a loop over one queue of events, in
+        <CodeLink path="src/engine/kernel/sim.ts" name="kernel/sim.ts" />. Each event has a time in
+        whole virtual microseconds. The loop takes the earliest, hands it to its server or client,
+        and queues what follows. Events at the same instant have a fixed order: faults first, then
+        the order they were queued in.
+      </p>
+      <p>
+        Everything random comes from the seed.
+        <CodeLink path="src/engine/kernel/rng.ts" name="kernel/rng.ts" /> makes five separate
+        streams from it: network delays, election timers, clients, message chaos and the schedule of
+        faults.
+      </p>
+      <p>
+        A message takes {inMilliseconds(MIN_DELAY)} to {inMilliseconds(MAX_DELAY)}&nbsp;ms. With
+        chaos on, the network also drops 1 message in 50, sends 1 in 100 twice and holds back 1 copy
+        in 20 for another 10 to 100&nbsp;ms. A fault you add joins the same queue and lands one
+        microsecond after you ask for it.
+      </p>
+      <p>
+        The code under <code>src/engine</code> cannot read a real clock, wait, call
+        <code>Math.random</code> or use a Math function that browsers may round differently. The
+        compiler and the linter refuse such code, and
+        <CodeLink path="tests/lint/engine-purity.test.ts" name="tests/lint" /> checks that they
+        still do.
+      </p>
+      <p>
+        Every event is folded into a 32-bit fingerprint. The same seed and the same faults give the
+        same fingerprint in Node, Chromium, Firefox and WebKit. A run link carries the seed, the
+        faults and that fingerprint, so the Lab can tell whether it has replayed the same run.
+      </p>
+    </div>
+  </section>
+
+  <section class="page-sheet timetable paper">
+    <h2>A trace reads like a timetable</h2>
+    <div class="timetable-pair">
+      <figure>
+        <Picture name="trainSchedule" sizes="(min-width: 75rem) 46vw, 92vw" />
+        <figcaption>
+          The trains between Paris and Lyon over one day, drawn by Ibry’s method and printed in
+          Étienne-Jules Marey’s “La méthode graphique”, 1878.
+          <span class="credit">
+            <PictureCredit name="trainSchedule" />
+          </span>
+        </figcaption>
+      </figure>
+      <figure>
+        <TracePicture
+          picture={run.picture}
+          title={run.title}
+          describedBy="trace-caption"
+          length={590}
+          roles={false}
+          class="timetable-wide"
+        />
+        <TracePicture
+          picture={run.picture}
+          title={run.title}
+          describedBy="trace-caption"
+          form="tall"
+          class="timetable-tall"
+        />
+        <TraceKey />
+        <figcaption id="trace-caption">
+          Run {run.seed}. {run.said} Heartbeats that carry no entries are left out.
+        </figcaption>
+      </figure>
+    </div>
+    <div class="timetable-words">
+      <p>
+        In the railway graph, stations run down the side and hours run across. Each train is one
+        line: steeper when it is faster, flat while it stands in a station.
+      </p>
+      <p>
+        The trace has servers where the graph has stations. A message is a line from the server that
+        sent it, at the moment it left, to the server that received it, at the moment it arrived.
+        Slope means less than on the railway: a message from n1 to n5 takes no longer than one from
+        n1 to n2.
+      </p>
+      <p>
+        A heavy server line is a leader, a thin one a follower and a dashed one a candidate. A
+        server that has crashed has no line. A message that ends in a cross never arrived. Below the
+        servers, each bar is one client operation, from the request to its answer. On a narrow
+        screen, time runs down.
+      </p>
+      <a class="button" href={run.href}>
+        Open this run in the Lab
+      </a>
+    </div>
+  </section>
+
+  <section class="page-ground exchange">
+    <figure>
+      <Picture name="switchboard" sizes="(min-width: 64rem) 46vw, 100vw" />
+      <figcaption>
+        A Marine at a field telephone switchboard on Guadalcanal, about 1942. An operator joined two
+        lines with a cord and parted them by pulling it out.
+        <span class="credit">
+          <PictureCredit name="switchboard" />
+        </span>
+      </figcaption>
+    </figure>
+    <div class="exchange-words">
+      <h2>Messages between servers</h2>
+      <p>
+        In the simulator that job belongs to
+        <CodeLink path="src/engine/kernel/network.ts" name="kernel/network.ts" />. It decides
+        whether each message arrives, when, and how many times. A fault can cut any of the ten links
+        between the five servers. It never cuts a client off: if clients could not reach a leader
+        the other servers no longer hear, a stale read could never be seen.
+      </p>
+      <p>
+        Servers send each other two requests and their answers. A leader sends log entries, or an
+        empty heartbeat, at least every {inMilliseconds(HEARTBEAT)}&nbsp;ms. A server that has not
+        heard from a leader for {electionWait}, measured on its own clock, asks the others for their
+        votes.
+      </p>
+      <p>
+        A client’s write becomes an entry in the leader’s log. The leader answers when three of the
+        five servers have the entry on disk. A read goes through the log in the same way, so a
+        leader that has been replaced cannot answer it with an old value.
+      </p>
+      <p>
+        Each server is one function, <code>step</code>, in
+        <CodeLink path="src/engine/raft/step.ts" name="raft/step.ts" />. It takes the server’s state
+        and one input, and returns the new state and a list of effects: save, send, set a timer,
+        answer. <CodeLink path="src/engine/run.ts" name="run.ts" /> carries them out, the save
+        first.
+      </p>
+    </div>
+  </section>
+
+  <section class="page-sheet rules paper">
+    <h2>Five rules and one checker</h2>
+    <div class="halves">
+      <div>
+        <p>
+          After every event that may have changed a server,
+          <CodeLink path="src/engine/check/invariants.ts" name="check/invariants.ts" />
+          checks five rules:
+        </p>
+        <ul class="plain-list">
+          {rules.map(({ rule, says }) => (
+            <li>
+              <strong>{named(rule)}:</strong> {says}
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div>
+        <p>
+          Those rules look inside the servers. The checker, in
+          <CodeLink path="src/engine/check/linearizable.ts" name="check/linearizable.ts" />, sees
+          only what the clients asked and heard. It looks for one order of all the operations, each
+          taking effect between its request and its answer, that a single machine could have
+          produced. An operation that was never answered may have happened or not.
+        </p>
+        <p>
+          These are four operations on key z from a run with “Trust the clock” switched on, where a
+          leader with a slow clock goes on answering reads after it has been replaced.
+        </p>
+      </div>
+    </div>
+    <div class="table-box" role="region" aria-labelledby="history-caption" tabindex="0">
+      <table class="table history">
+        <caption id="history-caption">
+          <span>Four operations on key z, from the known run of “Trust the clock”</span>
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Client</th>
+            <th scope="col">Asked at</th>
+            <th scope="col">Operation</th>
+            <th scope="col">Answered at</th>
+            <th scope="col">Answer</th>
+          </tr>
+        </thead>
+        <tbody>
+          {history.rows.map((row) => (
+            <tr>
+              <th scope="row">{row.client}</th>
+              <td>{row.asked}&nbsp;s</td>
+              <td>{row.operation}</td>
+              <td>{row.answered}&nbsp;s</td>
+              <td>{row.answer}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    <div class="halves">
+      <p>
+        The first read is allowed. {history.writer}’s write had not been answered yet, so it may not
+        have happened yet. The second read was asked after {history.writer} had been told its write
+        was done. No two writes use the same value, so nothing can have set z back to {history.old}.
+        No order explains that answer:
+      </p>
+      <div>
+        <blockquote class="verdict">
+          {history.sentence.replaceAll(' = ', '\u00a0=\u00a0')}
+        </blockquote>
+        <p>
+          None of the five rules broke in that run. If the checker uses up its budget of
+          {grouped(DEFAULT_BUDGET)} steps, it answers “not decided”.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="page-ground">
+    <div class="missed-head">
+      <h2>What random faults miss</h2>
+      <div>
+        <p>
+          Eight bugs can be switched on, one at a time. The hunt, in
+          <CodeLink path="src/engine/search/hunt.ts" name="search/hunt.ts" />, runs one seed after
+          another with random faults until a run fails. Then
+          <CodeLink path="src/engine/search/shrink.ts" name="search/shrink.ts" /> leaves faults out
+          for as long as the run still fails in the same way. Counting from seed 1, five of the
+          eight bugs had failed by seed 2.
+        </p>
+        <p>The other three did not fail once in {grouped(SEEDS_WITHOUT_A_FAILURE)} seeds each:</p>
+      </div>
+    </div>
+    <ul class="missed-stack" role="list">
+      {missed.map(({ bug, needs }) => (
+        <li>
+          <h3 class="page-tab">
+            <a href={`/cases/${bug}`}>{cases[bug].title}</a>
+          </h3>
+          <p>{needs}</p>
+        </li>
+      ))}
+    </ul>
+    <div class="halves">
+      <p>
+        For those three, <a href={onGitHub('tests/engine/bugs/directed.ts')}>a script</a> steps
+        through a run and places each fault at an exact microsecond. A clean campaign of random
+        faults says only that nothing failed in that many seeds.
+      </p>
+      <p>
+        The last recorded campaign, with no bug switched on, ran {grouped(campaign.seeds)} seeds and
+        {grouped(campaign.events)} events. {campaignSaid(campaign)} The two mistakes found so far,
+        one in a check and one in a planted bug, were both first seen by reading;
+        <CodeLink path="docs/found-bugs.md" name="docs/found-bugs.md" /> tells how.
+      </p>
+    </div>
+  </section>
+
+  <section class="page-sheet paper">
+    <h2>What each test layer proves</h2>
+    <table class="table rows-on-a-phone layers" role="table">
+      <caption>The tests, by folder</caption>
+      <thead role="rowgroup">
+        <tr role="row">
+          <th scope="col" role="columnheader">
+            Layer
+          </th>
+          <th scope="col" role="columnheader">
+            What it proves
+          </th>
+          <th scope="col" role="columnheader">
+            Tests
+          </th>
+        </tr>
+      </thead>
+      <tbody role="rowgroup">
+        {layers.map(({ names, proves, count = 0 }) => (
+          <tr role="row">
+            <th scope="row" role="rowheader">
+              {names.map(([name, folder], place) => (
+                <>
+                  {place > 0 && ' and '}
+                  <a href={onGitHub(folder)}>{name}</a>
+                </>
+              ))}
+            </th>
+            <td role="cell">{proves}</td>
+            <td role="cell" class="count">
+              {grouped(count)}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <p class="after-table">
+      {grouped(all)} tests in all, a browser test counted once for each browser it runs in. On every
+      pull request and every push to <code>main</code>, CI runs them, except the live site’s, and
+      then runs seeds with random faults for 90 seconds. Every night it runs new seeds for 25
+      minutes.
+    </p>
+  </section>
+
+  <section class="page-ground">
+    <h2>What it leaves out</h2>
+    <div class="halves">
+      <p>
+        There are always five servers, four clients and three keys. Servers cannot join or leave a
+        cluster, and the log is never compacted: a server that restarts applies its log again from
+        the first entry.
+      </p>
+      <p>
+        A disk can lose what was not yet saved but never damages what was. A message can be lost,
+        repeated or late but never altered, and a link is always cut in both directions. A run ends
+        after {String(MAX_RUN_MICROS / 1_000_000)} virtual seconds or {grouped(MAX_EVENTS)} events,
+        so a bug that needs longer will not show.
+      </p>
+    </div>
+  </section>
+</Base>

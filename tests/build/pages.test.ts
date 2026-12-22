@@ -17,6 +17,7 @@ describe('every built page', () => {
         'colophon.html',
         'index.html',
         'lab.html',
+        'method.html',
       ].sort(),
     );
   });

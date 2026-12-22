@@ -1,0 +1,416 @@
+@import './stationery.css';
+
+/* The two pages that are read from top to bottom: /method and /colophon. Their text lies on the
+   sheets and the ground that stationery.css gives, in columns of one measure. */
+
+/* Names of files, headers and packages are words of the text here, not a block of code. */
+.page-folder code,
+.page-ground code,
+.page-sheet code {
+  font: inherit;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.page-folder h2 + *,
+.page-ground h2 + *,
+.page-sheet h2 + * {
+  margin-top: var(--space-5);
+}
+
+/* Two columns side by side once each has room for a line of the measure. */
+.halves {
+  display: grid;
+  gap: var(--space-5) var(--space-6);
+}
+
+.plain-list {
+  display: grid;
+  gap: var(--space-3);
+  max-width: var(--measure);
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+strong {
+  font-weight: 600;
+}
+
+figure {
+  margin: 0;
+}
+
+figcaption {
+  max-width: var(--measure);
+  margin-top: var(--space-3);
+  font-size: var(--step-small);
+  text-wrap: pretty;
+}
+
+.credit {
+  display: block;
+  margin-top: var(--space-2);
+}
+
+/* A table: a real one, its rows told apart by a step of the paper's tone. */
+.table-box {
+  overflow-x: auto;
+}
+
+.table-box:focus-visible {
+  outline-offset: calc(var(--ring-width) * -1);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+
+.table caption {
+  padding-bottom: var(--space-3);
+  font-size: var(--step-small);
+  text-align: left;
+}
+
+.table th {
+  font-weight: 600;
+}
+
+.table th,
+.table td {
+  padding: var(--space-3);
+  vertical-align: top;
+}
+
+.table thead th {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.table tbody tr:nth-child(even) {
+  background: var(--paper-2);
+}
+
+.table .count,
+.layers thead th:last-child {
+  text-align: right;
+}
+
+.history :is(th, td) {
+  padding-inline: var(--space-2);
+}
+
+.history :is(td, tbody th) {
+  white-space: nowrap;
+}
+
+/* The caption stays in view while the table scrolls under it. */
+.history caption span {
+  position: sticky;
+  left: 0;
+  display: block;
+  max-width: calc(100vw - 2 * (var(--frame) + var(--pad)));
+  width: fit-content;
+}
+
+.after-table {
+  margin-top: var(--space-5);
+}
+
+/* On a phone a table of long sentences is a list of its rows: the name, then what it says. The
+   roles in the page keep it a table for a screen reader. */
+@media (max-width: 47.99rem) {
+  .rows-on-a-phone,
+  .rows-on-a-phone tbody {
+    display: block;
+  }
+
+  .rows-on-a-phone caption {
+    display: block;
+  }
+
+  .rows-on-a-phone thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .rows-on-a-phone tr {
+    display: grid;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-3);
+  }
+
+  .rows-on-a-phone th,
+  .rows-on-a-phone td {
+    padding: 0;
+  }
+
+  /* Five short columns fit a phone when they stand close. A narrower screen scrolls the box. */
+  .history {
+    font-size: var(--step-small);
+  }
+
+  .history :is(th, td) {
+    padding: var(--space-2) 0.3125rem;
+  }
+
+  /* The count stands beside the name, over the sentence. */
+  .layers tr {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .layers .count {
+    grid-area: 1 / 2;
+  }
+
+  .layers td:not(.count) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* /method: the timetable and the trace, the one sheet that is opened out wider than the rest. */
+.timetable-pair {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.timetable-pair .picture {
+  height: auto;
+}
+
+[data-ui].timetable-wide {
+  display: none;
+  width: 100%;
+}
+
+[data-ui].timetable-tall {
+  display: block;
+  width: 100%;
+  max-width: 30rem;
+}
+
+/* The key as on the Lab's page: each swatch is the mark it explains. */
+.trace-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) 0.875rem;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  font-size: var(--step-small);
+  list-style: none;
+}
+
+.trace-key li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.trace-key-swatch {
+  flex: none;
+}
+
+.timetable-words {
+  display: grid;
+  gap: 0.9em var(--space-6);
+  margin-top: var(--space-6);
+}
+
+.timetable-words > p,
+.halves > p {
+  margin-top: 0;
+}
+
+.timetable .button {
+  justify-self: start;
+  margin-top: var(--space-4);
+}
+
+/* The switchboard, on the ground, with the words beside it. */
+.exchange {
+  display: grid;
+  gap: var(--space-6);
+}
+
+/* The worked history: the words, the table across the sheet, the words again. */
+.rules .table-box {
+  margin-block: var(--space-6);
+}
+
+.rules .verdict {
+  margin: 0 0 var(--space-4);
+}
+
+/* The three bugs that random faults miss, filed one behind another, each under its own tab. */
+.missed-stack {
+  --ring: var(--ring-on-paper);
+  display: grid;
+  margin: calc(var(--space-6) + var(--tab-height)) calc(var(--pad) * -1) var(--space-6);
+  padding: 0;
+  color: var(--ink);
+  list-style: none;
+}
+
+.missed-stack li {
+  --tone: var(--paper-4);
+  position: relative;
+  padding: var(--space-5) var(--pad) calc(var(--space-5) + var(--tab-height));
+  background: var(--tone);
+}
+
+.missed-stack li:nth-child(2) {
+  --tone: var(--paper-3);
+}
+
+.missed-stack li:nth-child(3) {
+  --tone: var(--paper);
+  padding-bottom: var(--space-5);
+}
+
+.missed-stack .page-tab {
+  --tone: inherit;
+  font-size: var(--step-body);
+}
+
+@media (min-width: 48rem) {
+  [data-ui].timetable-wide {
+    display: block;
+  }
+
+  [data-ui].timetable-tall {
+    display: none;
+  }
+
+  /* Each tab further along than the one behind it. */
+  .missed-stack li:nth-child(2) .page-tab {
+    left: 33%;
+  }
+
+  .missed-stack li:nth-child(3) .page-tab {
+    left: 66%;
+  }
+}
+
+@media (min-width: 64rem) {
+  .halves {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .two-columns {
+    columns: 2;
+    column-gap: var(--space-6);
+  }
+
+  .two-columns p {
+    break-inside: avoid;
+  }
+
+  .missed-head {
+    display: grid;
+    grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
+    column-gap: var(--space-6);
+  }
+
+  .missed-head > div {
+    margin-top: 0;
+  }
+
+  .timetable-words {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .timetable-words p:nth-of-type(1) {
+    grid-area: 1 / 1;
+  }
+
+  .timetable-words p:nth-of-type(2) {
+    grid-area: 1 / 2;
+  }
+
+  .timetable-words p:nth-of-type(3) {
+    grid-area: 1 / 3;
+  }
+
+  /* The first column's words are the shortest: the way to the Lab stands under them. */
+  .timetable .button {
+    grid-area: 1 / 1;
+    align-self: end;
+    margin: 0;
+  }
+
+  .layers tbody th {
+    white-space: nowrap;
+  }
+
+  /* Cut to a square, as tall as the words beside it with the lines under it. */
+  .exchange .picture {
+    aspect-ratio: 1;
+  }
+
+  .exchange {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 5fr);
+    align-items: start;
+    padding-left: var(--frame);
+  }
+}
+
+@media (min-width: 75rem) {
+  .exchange {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  }
+
+  .timetable-pair {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  /* The sheet reaches nearly to the screen's edges; its words stay in line with the others'. */
+  .timetable {
+    width: calc(100% - 2 * var(--margin));
+    padding-inline: calc(var(--frame) + var(--pad) - var(--margin));
+  }
+
+  .timetable-pair {
+    margin-inline: calc(var(--margin) - var(--frame));
+  }
+}
+
+/* Below a desk's width: the name as large as two lines of it allow. */
+@media (max-width: 47.99rem) {
+  .page-head--method {
+    --step-display: 7.6vw;
+  }
+}
+
+@media (max-width: 39.99rem) {
+  .page-head--method {
+    --step-display: 9vw;
+  }
+}
+
+/* The parts of a sheet rise a little as they come into view. Nothing waits for it: every word is
+   there from the start. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .page-sheet > *,
+    .page-ground > *,
+    .halves > *,
+    .timetable-pair > *,
+    .timetable-words > *,
+    .table tbody tr,
+    .missed-stack li > p {
+      /* In full: the build's minifier would fold the timeline into the short form, which no
+         browser reads. */
+      animation-name: page-settle;
+      animation-timing-function: linear;
+      animation-fill-mode: backwards;
+      animation-timeline: view();
+      animation-range: entry 0% entry 60%;
+    }
+  }
+}
