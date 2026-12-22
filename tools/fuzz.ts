@@ -8,7 +8,7 @@
 // With `--record <file>` it writes what the campaign found to that file, which the pages print
 // from (src/content/campaign.ts). Such a campaign is at least 100 seeds with no planted bug, and
 // it does not stop at a seed that fails: it names it, counts it and goes on to its end.
-import { existsSync, writeFileSync } from 'node:fs';
+import { statSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Campaign } from '../src/content/campaign.ts';
@@ -91,13 +91,18 @@ function seedsAsked(args: string[]): Asked | undefined {
   // Refused now, not at the end of a campaign that may take hours.
   if (
     record !== null &&
-    (bug !== null ||
-      ('seeds' in length && length.seeds < LEAST_RECORDED) ||
-      !existsSync(dirname(record)))
+    (bug !== null || ('seeds' in length && length.seeds < LEAST_RECORDED) || !canBeFile(record))
   ) {
     return undefined;
   }
   return { length, from: first, bug, record };
+}
+
+/** Whether a file can be written under this name: it has one, in a folder that is there, and is none itself. */
+function canBeFile(name: string): boolean {
+  const isFolder = (path: string) =>
+    statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
+  return name !== '' && !/[/\\]$/.test(name) && isFolder(dirname(name)) && !isFolder(name);
 }
 
 /** A length of time if one is given, else a number of seeds, 100 if none is given. */

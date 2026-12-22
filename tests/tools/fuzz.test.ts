@@ -188,6 +188,11 @@ describe('the fuzz command', { timeout: 60_000 }, () => {
     { args: ['--seeds', '99', '--record', 'campaign.json'] },
     { args: ['--bug', 'apply-twice', '--record', 'campaign.json'] },
     { args: ['--record', 'no-such-folder/campaign.json'] },
+    // No name, a folder in the file's place, and a file in the folder's.
+    { args: ['--record', ''] },
+    { args: ['--record', 'tests'] },
+    { args: ['--record', 'no-such-folder/'] },
+    { args: ['--record', 'package.json/campaign.json'] },
   ])('answers $args with one line of usage and exit code 2', ({ args }) => {
     const { status, stdout, stderr } = fuzz(...args);
     expect(status).toBe(2);
