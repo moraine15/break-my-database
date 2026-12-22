@@ -1,5 +1,5 @@
 import type { Micros } from '../engine/kernel/units.ts';
-import type { Bar, LineKind, Picture } from './model.ts';
+import type { Bar, LineKind, Mark, Picture } from './model.ts';
 
 // A picture laid out for drawing: one path for each class of mark, and the words with where they
 // go, in the picture's own units. Every coordinate is rounded to one decimal. Three forms share one
@@ -51,7 +51,10 @@ export interface Label extends Words {
   readonly strong: boolean;
   /** A small ground of paper under words set over the drawing, so no line runs through them. */
   readonly ground: Box | null;
-  /** 1, or less for a word too long for its room: drawn smaller from (x, y), never cut. */
+  /**
+   * 1, or a little less for the one word that may be too long for its room, a tall picture's
+   * longest number: drawn smaller from (x, y), never cut, and never under 13px.
+   */
   readonly scale: number;
 }
 /** Every mark of one class, as one path: "M x y L x y M ...". */
@@ -348,73 +351,109 @@ export function geometry(picture: Picture, layout: Layout): Drawing {
   const labels: Label[] = [];
   const room = gutter - 8;
   const far = tall ? end + 16 : width;
-  /** A name with its place along the time axis: from its start (tall: its first line) to its end. */
+  /** One name, or several joined, with its place along the time axis (tall: from its first line). */
   interface Named {
-    readonly at: number;
-    readonly text: string;
+    readonly marks: readonly Mark[];
     readonly lines: readonly string[];
     readonly before: boolean;
     readonly from: number;
     readonly to: number;
-    readonly scale: number;
   }
-  const place = (time: number, said: string): Named => {
-    const mark = along(time);
-    if (tall) {
-      const lines = wrap(said, room);
-      const down = lines.length * LINE;
-      // The first line's baseline is 24 below the mark; the last one's, above it, 8.
-      const before = mark + 24 + down - LINE + 6 > far && mark - 8 - down >= 0;
-      const from = before ? mark - 8 - down + LINE : mark + 24;
-      return { at: time, text: said, lines, before, from, to: from + down, scale: 1 };
+  /** The names of these faults beside the first one's mark, or null if there is no room for them. */
+  const beside = (all: readonly Mark[], said: string): Named | null => {
+    const mark = along(all[0]?.at ?? from);
+    const lines = tall ? wrap(said, room) : [said];
+    const long = tall ? lines.length * LINE : textWidth(said);
+    // Tall: the first line's baseline is 24 below the mark; the last one's, above it, 8.
+    const after = mark + (tall ? 24 : 8);
+    if (after + long - (tall ? LINE - 6 : 0) <= far) {
+      return { marks: all, lines, before: false, from: after, to: after + long };
     }
-    const across = textWidth(said);
-    const named = { at: time, text: said, lines: [said] };
-    if (mark + 8 + across <= far) {
-      return { ...named, before: false, from: mark + 8, to: mark + 8 + across, scale: 1 };
+    const start = mark - 8 - long;
+    return start < 0
+      ? null
+      : {
+          marks: all,
+          lines,
+          before: true,
+          from: tall ? start + LINE : start,
+          to: tall ? start + LINE + long : mark - 8,
+        };
+  };
+  const joined = (some: readonly Mark[]): string => some.map((mark) => mark.text).join(', ');
+  /**
+   * As many of these names as have room, the newest ones, and how many more there are: "crash n2,
+   * restart n2 and 31 more". Null if not one of them has room.
+   */
+  const inPart = (all: readonly Mark[]): Named | null => {
+    let found: Named | null = null;
+    // As many turns as names that fit, and one more: a few dozen in the tallest picture.
+    for (let kept = 1; kept < all.length; kept += 1) {
+      const more = `${joined(all.slice(-kept))} and ${String(all.length - kept)} more`;
+      const next = beside(all, more);
+      if (next === null) {
+        break;
+      }
+      found = next;
     }
-    if (mark - 8 - across >= 0) {
-      return { ...named, before: true, from: mark - 8 - across, to: mark - 8, scale: 1 };
-    }
-    // Too long for either side (many faults at once on a narrow picture): it ends at the edge, and
-    // one longer than the whole picture is drawn smaller.
-    const scale = Math.min(1, Math.floor((far / across) * 100) / 100);
-    return { ...named, before: true, from: far - across * scale, to: far, scale };
+    return found;
   };
   // Faults whose names would print over each other, or over another's mark, are named together, in
   // time order, from the first one's place: "crash n4, restart n4". One line beside the marks reads
   // as one event in the wide and strip forms, and wraps in the tall form's gutter like any long
   // name; stacked lines would run into the lanes above or below them. Each fault keeps its own mark.
   const meets = (last: Named, next: Named): boolean =>
-    next.from < (tall ? last.to : Math.max(last.to, along(last.at)) + 8);
+    next.from < (tall ? last.to : Math.max(last.to, along(last.marks.at(-1)?.at ?? from)) + 8);
   const named: Named[] = [];
   for (const mark of faultNames ? marks : []) {
-    let next = place(mark.at, mark.text);
+    let together: readonly Mark[] = [mark];
+    let next = beside(together, mark.text);
     // One turn per name before it at most: joined, it may stand elsewhere and meet the one before.
-    for (let last = named.at(-1); last !== undefined && meets(last, next); last = named.at(-1)) {
+    for (
+      let last = named.at(-1);
+      last !== undefined && (next === null || meets(last, next));
+      last = named.at(-1)
+    ) {
       named.pop();
-      next = place(last.at, `${last.text}, ${next.text}`);
+      together = [...last.marks, ...together];
+      next = beside(together, joined(together)) ?? (strip ? null : inPart(together));
+      if (next === null) {
+        break;
+      }
     }
-    named.push(next);
+    if (next !== null) {
+      named.push(next);
+    } else if (strip) {
+      // A strip of a whole run names its faults while there is room for every name: half of them
+      // would say less than the marks do, and the Lab lists them all beside it.
+      named.length = 0;
+      break;
+    }
   }
-  for (const { text: said, lines, before, from: start, to: finish, scale } of named) {
+  for (const { lines, before, from: start, to: finish } of named) {
     if (tall) {
-      // A single word longer than the gutter is drawn smaller to fit it.
       lines.forEach((line, row) => {
+        // A single word wider than the gutter runs on toward the first lane, which it does not reach.
+        const wide = textWidth(line);
         labels.push({
-          ...words(room, start + row * LINE, line, 'end'),
+          ...words(
+            Math.min(size.firstLane - 5, Math.max(room, wide)),
+            start + row * LINE,
+            line,
+            'end',
+          ),
           strong: true,
           ground: null,
-          scale: Math.min(1, Math.floor((room / textWidth(line)) * 100) / 100),
+          scale: Math.min(1, Math.floor(((size.firstLane - 5) / wide) * 100) / 100),
         });
       });
     } else {
       const baseline = strip ? 38 : 42;
       labels.push({
-        ...words(before ? finish : start, baseline, said, before ? 'end' : 'start'),
+        ...words(before ? finish : start, baseline, lines.join(''), before ? 'end' : 'start'),
         strong: true,
         ground: box(start - 4, baseline - 14, finish - start + 8, 18),
-        scale,
+        scale: 1,
       });
     }
   }
@@ -548,9 +587,9 @@ export function geometry(picture: Picture, layout: Layout): Drawing {
   const tenth = SECOND / 10;
   const short = Math.floor(to / tenth) - Math.ceil(from / tenth) < 1;
   const step =
-    [...(short ? [0.01, 0.02, 0.05] : []), 0.1, 0.2, 0.5, 1, 2, 5]
+    [...(short ? [0.01, 0.02, 0.05] : []), 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50]
       .map((seconds) => seconds * SECOND)
-      .find((candidate) => (candidate / (to - from)) * size.length >= size.room) ?? 10 * SECOND;
+      .find((candidate) => (candidate / (to - from)) * size.length >= size.room) ?? 100 * SECOND;
   const ticks: Words[] = [];
   for (let tick = Math.ceil(from / step) * step; tick <= to; tick += step) {
     const said = `${(tick / SECOND).toFixed(step < tenth ? 2 : 1)}\u00a0s`;

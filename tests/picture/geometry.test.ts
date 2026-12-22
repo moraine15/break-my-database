@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { geometry, labelBox } from '../../src/picture/geometry.ts';
 import type { Drawing, Form } from '../../src/picture/geometry.ts';
 import { recordedRun } from '../../src/build/recorded-run.ts';
-import { picture } from '../../src/picture/model.ts';
+import { createPictureModel, picture } from '../../src/picture/model.ts';
 import type { Fault } from '../../src/engine/kernel/faults.ts';
 import { micros, nodeId } from '../../src/engine/kernel/units.ts';
 import type { Message } from '../../src/engine/raft/messages.ts';
 import { index, term } from '../../src/engine/raft/types.ts';
 import type { Role } from '../../src/engine/raft/types.ts';
 import type { TraceEvent } from '../../src/engine/record/trace.ts';
-import { SERVERS } from '../../src/engine/run.ts';
+import { CHAOS, createRun, ENGINE_VERSION, SERVERS } from '../../src/engine/run.ts';
 
 const at = micros;
 const n = nodeId;
@@ -392,7 +392,7 @@ describe('the geometry of a picture', () => {
     expect(long.width).toBe(360);
   });
 
-  it("sets every fault's name inside the tall picture, a word too long for the gutter smaller", () => {
+  it("sets every fault's name inside the tall picture, a word too long for the gutter at its full size", () => {
     const faults: Fault[] = [
       { kind: 'partition', side: [n(0), n(1)] },
       { kind: 'pause', node: n(1), forMicros: at(1_500_000) },
@@ -412,14 +412,16 @@ describe('the geometry of a picture', () => {
     for (const label of drawing.labels) {
       expect(labelBox(label).x, label.text).toBeGreaterThanOrEqual(0);
     }
-    // "partition" is broken from what follows it, and drawn smaller rather than cut.
-    const partition = drawing.labels.find((label) => label.text === 'partition');
-    expect(partition?.scale).toBeLessThan(1);
-    expect(drawing.labels.filter((label) => label.scale !== 1).map((label) => label.text)).toEqual(
-      expect.arrayContaining(['partition']),
-    );
-    // A name that fits keeps the full size.
-    expect(drawing.labels.find((label) => label.text === 'n1 n2 |')?.scale).toBe(1);
+    // "partition" is broken from what follows it, and runs on toward the first lane, which it does
+    // not reach; every other line ends where the ticks do.
+    const firstLane = Math.min(...drawing.names.map((name) => name.x));
+    const ends = (said: string): number =>
+      drawing.labels.find((label) => label.text === said)?.x ?? 0;
+    expect(ends('partition')).toBeGreaterThan(ends('n1 n2 |'));
+    for (const label of drawing.labels) {
+      expect(label.scale, label.text).toBe(1);
+      expect(label.x, label.text).toBeLessThan(firstLane - 4);
+    }
   });
 
   it("writes a fault's name in the tall picture's gutter, under its time and clear of the ticks", () => {
@@ -452,6 +454,18 @@ describe('the geometry of a picture', () => {
       expect(ticks.map((tick) => tick.text)).toEqual(said.map((time) => `${time}\u00a0s`));
     }
   });
+
+  it.each<[number, number, string[]]>([
+    [300, 120, ['0.0', '50.0', '100.0']],
+    [300, 60, ['0.0', '20.0', '40.0', '60.0']],
+    [780, 120, ['0.0', '20.0', '40.0', '60.0', '80.0', '100.0', '120.0']],
+  ])(
+    'marks a strip %i long of a run of %i s in steps whose times stand apart',
+    (length, seconds, said) => {
+      const { ticks } = geometry(drawn(booted, 0, seconds * 1_000_000), { form: 'strip', length });
+      expect(ticks.map((tick) => tick.text)).toEqual(said.map((time) => `${time}\u00a0s`));
+    },
+  );
 
   it("leaves the faults' names out where the page asks, and keeps their marks", () => {
     const trace = [...elected, fault(500, { kind: 'isolate', node: n(2) })];
@@ -621,17 +635,122 @@ describe('the names of faults close together', () => {
     },
   );
 
-  it('are drawn smaller where they are longer than the whole picture, and never cut', () => {
-    const { named } = placed(
-      [0, 1, 2, 3, 4].map((node, place) =>
-        fault(600_000 + place, { kind: 'pause', node: n(node), forMicros: at(1_882_439) }),
-      ),
-      'strip',
-      300,
+  /** `count` faults of 1.88 s from 600,000 on, a microsecond apart: far too many to name together. */
+  const crowd = (count: number): TraceEvent[] =>
+    Array.from({ length: count }, (_, place) =>
+      fault(600_000 + place, { kind: 'pause', node: n(place % 5), forMicros: at(1_882_439) }),
     );
-    expect(named).toHaveLength(1);
-    expect(named[0]?.scale).toBeLessThan(1);
+
+  it.each<[Form, number]>([
+    ['wide', 780],
+    ['tall', 640],
+  ])('are named in part where they are too many, the newest ones, %s', (form, length) => {
+    const { named } = placed(crowd(40), form, length);
+    const said = named.map((label) => label.text).join(' ');
+    // The last one is the newest: 40 of them, from n1 on, end with n5.
+    const [, last, rest] = /pause (n\d) for 1\.882439 s and (\d+) more$/.exec(said) ?? [];
+    expect(last).toBe('n5');
+    const kept = said.match(/pause/g)?.length ?? 0;
+    expect(kept).toBeGreaterThanOrEqual(2);
+    expect(kept + Number(rest)).toBe(40);
+    for (const label of named) expect(14 * label.scale).toBeGreaterThanOrEqual(13);
   });
+
+  it.each([780, 300])(
+    'are left out of a strip %i long as soon as one of them does not fit, and the marks stay',
+    (length) => {
+      const few = placed([fault(100_000, { kind: 'heal-all' }), ...crowd(1)], 'strip', length);
+      expect(few.named.map((label) => label.text).join(', ')).toBe(
+        'heal all, pause n1 for 1.882439 s',
+      );
+      const many = placed([fault(100_000, { kind: 'heal-all' }), ...crowd(9)], 'strip', length);
+      expect(many.named).toEqual([]);
+      expect(strokes(path(many.drawing, 'mark'))).toBe(10);
+    },
+  );
+
+  it('do not cover the last mark of the names before them', () => {
+    // The first two are named together, to the left of the first mark. The third is named to the
+    // left of its own, and would lie over the second mark, which no name stands beside.
+    const split = (time: number): TraceEvent =>
+      fault(time, { kind: 'partition', side: [n(0), n(1)] });
+    const two = placed([split(590_000), split(718_000)], 'wide', 780);
+    expect(two.named).toHaveLength(1);
+    expect(two.named[0]?.anchor).toBe('end');
+    const three = placed([split(590_000), split(718_000), split(897_000)], 'wide', 780);
+    expect(three.named).toHaveLength(1);
+    expect(three.named[0]?.text).toBe(
+      'partition n1 n2 | n3 n4 n5, partition n1 n2 | n3 n4 n5 and 1 more',
+    );
+  });
+
+  // What the Lab shows of a run with random faults: 40 to 80 of them in two minutes.
+  it.each([1, 2, 0x9c41_07e3])(
+    'can be read all through a run with random faults, seed %i',
+    { timeout: 60_000 },
+    (low) => {
+      const run = createRun({
+        engineVersion: ENGINE_VERSION,
+        plantedBug: null,
+        chaos: CHAOS,
+        seed: { high: 0, low },
+        interventions: [],
+      });
+      while (run.step());
+      const model = createPictureModel(SERVERS);
+      // The faults and the roles are all that names are made of.
+      model.add(run.trace().filter((event) => event.kind === 'fault' || event.kind === 'role'));
+      const end = run.now();
+      expect(model.window(at(0), end, false).marks.length).toBeGreaterThan(20);
+
+      // Places are rounded to a tenth, and their sums carry the noise of it.
+      const NOISE = 0.01;
+      const readable = (drawing: Drawing, where: string): void => {
+        const named = drawing.labels.filter((label) => label.strong);
+        const boxes = named.map(labelBox);
+        for (const [place, one] of boxes.entries()) {
+          expect(14 * (named[place]?.scale ?? 0), where).toBeGreaterThanOrEqual(13);
+          expect(one.x, where).toBeGreaterThanOrEqual(-NOISE);
+          expect(one.x + one.width, where).toBeLessThanOrEqual(drawing.width + NOISE);
+          expect(one.y, where).toBeGreaterThanOrEqual(-NOISE);
+          expect(one.y + one.height, where).toBeLessThanOrEqual(drawing.height + NOISE);
+          for (const other of boxes.slice(place + 1)) {
+            const apart =
+              one.x + one.width <= other.x + NOISE ||
+              other.x + other.width <= one.x + NOISE ||
+              one.y + one.height <= other.y + NOISE ||
+              other.y + other.height <= one.y + NOISE;
+            expect(apart, `${where} ${JSON.stringify([one, other])}`).toBe(true);
+          }
+        }
+      };
+      const SECOND = 1_000_000;
+      for (let now = SECOND; now <= end; now += SECOND / 2) {
+        for (const length of [780, 300]) {
+          const whole = model.window(at(0), at(now), false);
+          readable(
+            geometry(whole, { form: 'strip', length }),
+            `strip ${String(length)} at ${String(now)}`,
+          );
+        }
+        for (const width of [0.5, 1, 4, 10]) {
+          const to = Math.max(now, width * SECOND);
+          const window = model.window(at(to - width * SECOND), at(to), false);
+          for (const [form, length] of [
+            ['wide', 780],
+            ['wide', 1_040],
+            ['tall', 640],
+            ['tall', 980],
+          ] as const) {
+            readable(
+              geometry(window, { form, length }),
+              `${form} ${String(length)}, ${String(width)} s to ${String(to)}`,
+            );
+          }
+        }
+      }
+    },
+  );
 
   it.each(forms)(
     'are drawn one to a fault when they are far apart, as the recorded run, %s',
