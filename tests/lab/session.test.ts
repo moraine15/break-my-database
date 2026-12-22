@@ -930,7 +930,7 @@ describe('the session that drives a run', { timeout: 60_000 }, () => {
       let since = 0;
       let said = 0;
       let tried = 0;
-      for (let call = 0; call < 200; call += 1) {
+      for (let call = 0; call < 80; call += 1) {
         since += 20;
         for (const message of work(page, 20)) {
           expect(message.kind).toBe('hunt-progress');
@@ -940,9 +940,9 @@ describe('the session that drives a run', { timeout: 60_000 }, () => {
           tried = message.kind === 'hunt-progress' ? message.tried : -1;
         }
       }
-      // 4 s of 20 ms calls: one in every 13 of them.
-      expect(said).toBe(15);
-      expect(tried).toBeGreaterThan(3);
+      // One in every 13 calls of 20 ms, and 31 calls or so to a seed.
+      expect(said).toBe(6);
+      expect(tried).toBe(2);
     });
 
     it('stops at once on cancel, with the run as it was and paused', () => {

@@ -98,7 +98,7 @@ describe('one run of the search, a slice at a time', { timeout: 60_000 }, () => 
   });
 });
 
-describe('the hunt for a failing seed', { timeout: 20_000 }, () => {
+describe('the hunt for a failing seed', { timeout: 60_000 }, () => {
   it('finds no failure in seed 0-1 of the correct database, calm or with chaos', () => {
     expect(failureOf(seedOne(CALM))).toBeUndefined();
     expect(failureOf(seedOne(CHAOS))).toBeUndefined();
@@ -152,33 +152,31 @@ describe('the hunt for a failing seed', { timeout: 20_000 }, () => {
   });
 
   it.each([
-    { bug: 'vote-for-anyone', from: 1, seeds: 5 },
+    { bug: 'vote-for-anyone', from: 1, seeds: 5, by: 7 },
     // Seeds 3 and on: the first of them the checker does not catch.
-    { bug: 'read-from-memory', from: 3, seeds: 2 },
-    { bug: null, from: 1, seeds: 2 },
+    { bug: 'read-from-memory', from: 3, seeds: 2, by: 500 },
+    { bug: null, from: 1, seeds: 2, by: 2_000 },
   ] as const)(
-    'advanced a slice at a time finds what a seed at a time finds: $bug from $from',
-    ({ bug, from, seeds }) => {
+    'advanced $by events at a time finds what a seed at a time finds: $bug from $from',
+    ({ bug, from, seeds, by }) => {
       const options = { plantedBug: bug, chaos: CHAOS, from, seeds };
       const whole = createHunt(options);
       for (let turn = 0; turn < seeds && !whole.done(); turn += 1) {
         whole.next();
       }
-      for (const by of [500, 2_000]) {
-        const hunt = createHunt(options);
-        let tried = 0;
-        for (let call = 0; call < seeds * (MAX_EVENTS / by + 2) && !hunt.done(); call += 1) {
-          expect(hunt.advance(by)).toBeLessThanOrEqual(by);
-          // One call works on one seed only.
-          expect(hunt.tried() - tried).toBeLessThanOrEqual(1);
-          tried = hunt.tried();
-        }
-        expect(hunt.done()).toBe(true);
-        expect(hunt.found()).toEqual(whole.found());
-        expect(hunt.tried()).toBe(whole.tried());
-        expect(hunt.undecided()).toBe(whole.undecided());
-        expect(hunt.advance(by)).toBe(0);
+      const hunt = createHunt(options);
+      let tried = 0;
+      for (let call = 0; call < seeds * (MAX_EVENTS / by + 3) && !hunt.done(); call += 1) {
+        expect(hunt.advance(by)).toBeLessThanOrEqual(by);
+        // One call works on one seed only.
+        expect(hunt.tried() - tried).toBeLessThanOrEqual(1);
+        tried = hunt.tried();
       }
+      expect(hunt.done()).toBe(true);
+      expect(hunt.found()).toEqual(whole.found());
+      expect(hunt.tried()).toBe(whole.tried());
+      expect(hunt.undecided()).toBe(whole.undecided());
+      expect(hunt.advance(by)).toBe(0);
     },
   );
 

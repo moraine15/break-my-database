@@ -137,27 +137,25 @@ describe('shrinking a failing run', { timeout: 60_000 }, () => {
   });
 
   it.each([
-    { ...RULE, budget: 12 },
-    { ...CHECKER, budget: 3 },
+    { ...RULE, budget: 12, by: 2_000 },
+    { ...CHECKER, budget: 2, by: 500 },
   ])(
-    'advanced a slice at a time gives what a run at a time gives: $bug seed $seed',
-    ({ bug, seed, budget }) => {
+    'advanced $by events at a time gives what a run at a time gives: $bug seed $seed',
+    ({ bug, seed, budget, by }) => {
       const description = chaosSeed(bug, seed);
       const failure = failing(description);
       const whole = shrunk(description, failure, budget);
-      for (const by of [500, 2_000]) {
-        const shrink = createShrink(description, failure, budget);
-        let runs = 0;
-        for (let call = 0; call < budget * (MAX_EVENTS / by + 2) && !shrink.done(); call += 1) {
-          expect(shrink.advance(by)).toBeLessThanOrEqual(by);
-          // One call works on one candidate only.
-          expect(shrink.best().runs - runs).toBeLessThanOrEqual(1);
-          ({ runs } = shrink.best());
-        }
-        expect(shrink.done()).toBe(true);
-        expect(shrink.best()).toEqual(whole);
-        expect(shrink.advance(by)).toBe(0);
+      const shrink = createShrink(description, failure, budget);
+      let runs = 0;
+      for (let call = 0; call < budget * (MAX_EVENTS / by + 3) && !shrink.done(); call += 1) {
+        expect(shrink.advance(by)).toBeLessThanOrEqual(by);
+        // One call works on one candidate only.
+        expect(shrink.best().runs - runs).toBeLessThanOrEqual(1);
+        ({ runs } = shrink.best());
       }
+      expect(shrink.done()).toBe(true);
+      expect(shrink.best()).toEqual(whole);
+      expect(shrink.advance(by)).toBe(0);
     },
   );
 

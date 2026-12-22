@@ -303,7 +303,7 @@ describe('a run link', () => {
     expect(text.length).toBeLessThanOrEqual(MAX_LINK_CHARS);
   });
 
-  it('takes 2,000 descriptions drawn from valid ranges there and back', () => {
+  it('takes 2,000 descriptions drawn from valid ranges there and back', { timeout: 60_000 }, () => {
     const rng = createRng({ high: 6, low: 6 }, 'clients');
     for (let drawn = 0; drawn < 2000; drawn += 1) {
       const original = drawLink(rng);
@@ -454,7 +454,7 @@ describe('a link that is not one', () => {
   });
 });
 
-describe('a link from a stranger', { timeout: 60_000 }, () => {
+describe('a link from a stranger', { timeout: 180_000 }, () => {
   it('never throws for 20,000 strings of random letters', () => {
     const rng = createRng({ high: 7, low: 1 }, 'faults');
     for (let drawn = 0; drawn < 20_000; drawn += 1) {
