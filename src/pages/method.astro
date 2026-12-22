@@ -106,7 +106,7 @@ const layers: {
   {
     names: [['Checks', 'tests/engine/check']],
     proves:
-      'The checker accepts 300 drawn valid histories, refuses the 299 of them in which a read can be given an impossible answer, and agrees on 2,000 small ones with a search that tries every order.',
+      'The checker accepts 300 drawn valid histories, refuses 299 of them once a read in each is given an impossible answer, and agrees on 2,000 small ones with a search that tries every order.',
     count: engine.check,
   },
   {
@@ -486,7 +486,7 @@ const listed = layers.reduce((sum, { count = 0 }) => sum + count, 0);
     </table>
     <p class="after-table">
       {grouped(all)} tests in all, {grouped(all - listed)} of them in folders that the table leaves
-      out, for the project’s own configuration and tools. A browser test counts once for each
+      out, for the pages’ data, the configuration and the tools. A browser test counts once for each
       browser it runs in. On every pull request and every push to <code>main</code>, CI runs them,
       except the live site’s, and then runs seeds with random faults for 90 seconds. Every night it
       runs new seeds for 25 minutes.
