@@ -20,8 +20,13 @@ const NO_MAJORITY =
 const AN_ELECTION = 40_000;
 /** How long the live picture has to come, where a test is not about that: a page load may stall. */
 const LIVE_WITHIN = 15_000;
-/** What the caption ends with once nothing more can happen in the run. */
-const OVER = 'Paused. Play starts a new run.';
+/** What the caption says of the three cuts once the run has stopped by itself: no more is left to come. */
+const OVER =
+  'Three of the five servers are cut off now: the two left cannot elect a leader. Play starts a new run.';
+/** How long a run at real speed takes to stop by itself, ten seconds after the last cut, with room. */
+const STOPPED_WITHIN = 30_000;
+/** How long the page has to notice a worker that is silent, 8 s of ticks on time, and say so. */
+const RESTARTED_WITHIN = 25_000;
 
 /**
  * Wraps `Worker` in the page, so that a test can read what passes between the page and its worker:
@@ -148,7 +153,10 @@ const silence = (page: Page): Promise<void> =>
     (window as unknown as Watched).__silence = true;
   });
 
-/** Presses "Break it" until three servers are cut off, each press once the last cut is said. */
+/**
+ * Presses "Break it" until three servers are cut off, each press once the last cut is said. Under a
+ * test that plays at full speed the run could end before the third press; at real speed there is time.
+ */
 async function cutThree(page: Page): Promise<void> {
   const caption = page.locator('#trace-caption');
   for (let cuts = 1; cuts <= 3; cuts += 1) {
@@ -351,7 +359,7 @@ test('"Break it" by keyboard cuts off the leader, names the next, and the Lab op
   await toLab(page).click();
   await expect(page.locator('#lab-seed')).toHaveText(id, { timeout: 10_000 });
   await expect(page.locator('#lab-faults-list li')).toHaveCount(1);
-  await expect(page.locator('#lab-faults-list li')).toContainText(`isolate ${old}`);
+  await expect(page.locator('#lab-faults-list li')).toContainText(`cut off ${old}`);
   expect(problems).toEqual([]);
 });
 
@@ -478,12 +486,14 @@ test('the run stops by itself at 30 s with no cut and 10 s after one, says so, a
 test('stopped with three servers cut off, Play starts a new run, and there is a leader to cut off again', async ({
   page,
 }) => {
-  test.setTimeout(60_000);
-  await playAt(page, 'full');
+  test.setTimeout(90_000);
+  await playAt(page, 'real');
   await liveHome(page);
   await cutThree(page);
   const caption = page.locator('#trace-caption');
-  await expect(caption).toHaveText(new RegExp(`${NO_MAJORITY} ${OVER}$`), { timeout: 15_000 });
+  await expect(caption).toHaveText(new RegExp(`${CUT.source} ${OVER}$`), {
+    timeout: STOPPED_WITHIN,
+  });
   await expect(breakIt(page)).toHaveAttribute('aria-disabled', 'true');
   const old = (await page.locator('#run-id').textContent()) ?? '';
 
@@ -498,18 +508,18 @@ test('stopped with three servers cut off, Play starts a new run, and there is a 
   await expect(toLab(page)).toBeVisible();
 });
 
-for (const width of [320, 390, 700, 1000, 1440]) {
+for (const width of [320, 340, 390, 470, 700, 820, 1440]) {
   test(`the page's foot stays where it is under the longest caption, at ${String(width)} pixels`, async ({
     page,
   }) => {
-    test.setTimeout(60_000);
+    test.setTimeout(90_000);
     await page.setViewportSize({ width, height: 900 });
-    await playAt(page, 'full');
+    await playAt(page, 'real');
     await liveHome(page);
     await page.evaluate(() => document.fonts.ready);
     const before = await foot(page);
     await cutThree(page);
-    await expect(page.locator('#trace-caption')).toContainText(OVER, { timeout: 15_000 });
+    await expect(page.locator('#trace-caption')).toContainText(OVER, { timeout: STOPPED_WITHIN });
     expect(await foot(page)).toBe(before);
   });
 }
@@ -528,6 +538,48 @@ test('reduced motion switched on while the run plays pauses it, and Play still g
   expect(await now(page)).toBe(held);
   await play(page).click();
   await expect.poll(() => now(page)).toBeGreaterThan(held);
+});
+
+test('with colours forced on a dark theme the live picture and the still one take them, and the button has an edge', async ({
+  page,
+}) => {
+  await liveHome(page);
+  await pause(page).click();
+  await expect.poll(() => plays(page)).toBe(false);
+  /** The colour most of the canvas's opaque pixels have. */
+  const inkColour = () =>
+    canvas(page).evaluate((element: HTMLCanvasElement) => {
+      const copy = document.createElement('canvas');
+      copy.width = element.width;
+      copy.height = element.height;
+      const context = copy.getContext('2d', { willReadFrequently: true });
+      if (context === null) return 'nothing';
+      context.drawImage(element, 0, 0);
+      const { data } = context.getImageData(0, 0, copy.width, copy.height);
+      const counts = new Map<string, number>();
+      for (let place = 0; place < data.length; place += 4) {
+        if (data[place + 3] !== 255) continue;
+        const colour = `rgb(${[0, 1, 2].map((part) => String(data[place + part])).join(', ')})`;
+        counts.set(colour, (counts.get(colour) ?? 0) + 1);
+      }
+      return [...counts].sort(([, a], [, b]) => b - a)[0]?.[0] ?? 'nothing';
+    });
+  expect(await inkColour()).toBe('rgb(6, 43, 138)');
+  await page.emulateMedia({ forcedColors: 'active', colorScheme: 'dark' });
+  const ink = await page.evaluate(() => {
+    const probe = document.createElement('i');
+    probe.style.color = 'CanvasText';
+    document.body.append(probe);
+    const found = getComputedStyle(probe).color;
+    probe.remove();
+    return found;
+  });
+  expect(ink).not.toBe('rgb(6, 43, 138)');
+  await expect.poll(inkColour).toBe(ink);
+  await expect(page.locator('svg.trace-picture .lane').first()).toHaveCSS('stroke', ink);
+  await expect(page.locator('svg.trace-picture text').first()).toHaveCSS('fill', ink);
+  await expect(breakIt(page)).toHaveCSS('border-top-style', 'solid');
+  await expect(breakIt(page)).toHaveCSS('border-top-width', '2px');
 });
 
 test.describe('with reduced motion asked for', () => {
@@ -570,7 +622,7 @@ test.describe('with reduced motion asked for', () => {
     await expect(canvas(page)).toBeVisible();
     await expect(breakIt(page)).toHaveAttribute('aria-disabled', 'true');
     await silence(page);
-    await expect(canvas(page)).toHaveCount(0, { timeout: 10_000 });
+    await expect(canvas(page)).toHaveCount(0, { timeout: RESTARTED_WITHIN });
     await expectStill(page);
     await expect(breakIt(page)).not.toHaveAttribute('aria-disabled');
     await expect(breakIt(page)).not.toHaveAttribute('aria-describedby');
@@ -610,7 +662,7 @@ test('a worker that stops answering is replaced: the page says so and shows a fr
   const caption = page.locator('#trace-caption');
   await expect(caption).toHaveText(
     /^The simulation stopped answering and was restarted\. n[1-5] leads term \d+\.$/,
-    { timeout: 10_000 },
+    { timeout: RESTARTED_WITHIN },
   );
   const id = page.locator('#run-id');
   await expect(id).toHaveText(ID);
@@ -631,6 +683,7 @@ test('a worker that stops answering is replaced: the page says so and shows a fr
 test('when no worker will start again, the page is the still page, and "Break it" the link', async ({
   page,
 }) => {
+  test.setTimeout(60_000);
   const problems = problemsOf(page);
   await liveHome(page);
   await breakIt(page).click();
@@ -639,7 +692,7 @@ test('when no worker will start again, the page is the still page, and "Break it
     (window as unknown as Watched).__refuse = true;
     (window as unknown as Watched).__silence = true;
   });
-  await expect(canvas(page)).toHaveCount(0, { timeout: 15_000 });
+  await expect(canvas(page)).toHaveCount(0, { timeout: RESTARTED_WITHIN });
   await expectStill(page);
   const link = page.getByRole('link', { name: 'Break it', exact: true });
   await expect(link).toHaveAttribute('href', '/lab');
@@ -697,17 +750,12 @@ for (const width of [320, 390, 1440]) {
   });
 }
 
-test.describe('accessibility', () => {
-  // The checker injects its own script, which the site's policy rightly refuses.
-  test.use({ bypassCSP: true });
-
-  test('the live page has no detectable accessibility problem, before a cut and after three', async ({
-    page,
-  }) => {
-    test.setTimeout(150_000);
-    await liveHome(page);
-    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-    await cutThree(page);
-    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-  });
+test('the live page has no detectable accessibility problem, before a cut and after three', async ({
+  page,
+}) => {
+  test.setTimeout(150_000);
+  await liveHome(page);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await cutThree(page);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });

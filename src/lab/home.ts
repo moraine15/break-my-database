@@ -31,7 +31,7 @@ const LINK_EVERY = 250;
 /** A stretch of the trace lost this many times in a row ends the live picture. */
 const MOST_GAPS = 2;
 const RESTARTED = 'The simulation stopped answering and was restarted.';
-const OVER = 'Paused. Play starts a new run.';
+const PLAY_AGAIN = 'Play starts a new run.';
 
 /** The still picture's own measures, which the live one takes over: its size and its time axis, in its units. */
 interface Still {
@@ -144,7 +144,10 @@ if (
   const say = (): void => {
     // Until a fresh run has spoken, what was said last stands.
     if (!shown || state === null) return;
-    const said = live.said();
+    const stopped = over();
+    const said = live.said(stopped);
+    // With no majority left the caption itself says that nothing goes on.
+    const saysSo = stopped && live.cuts().length >= NO_MAJORITY;
     if (restarted !== null) {
       restarted.said ??= said;
       if (restarted.said !== said) restarted = null;
@@ -154,7 +157,8 @@ if (
       said,
       // Asked for while nobody leads: the press was heard, and waits.
       ...(asked && live.leader() === null ? ['Waiting for a leader to cut off.'] : []),
-      ...(over() ? [OVER] : held === 'itself' ? ['Paused.'] : []),
+      ...((stopped || held === 'itself') && !saysSo ? ['Paused.'] : []),
+      ...(stopped ? [PLAY_AGAIN] : []),
     ].join(' ');
     // Written only when it changes: after the first press a change is announced.
     if (caption.textContent !== words) caption.textContent = words;
@@ -468,6 +472,15 @@ if (
     { passive: true },
   );
   narrow.addEventListener('change', shape);
+  // Forced colours switched on or off, or their theme changed: the canvas takes the new look.
+  for (const query of ['(forced-colors: active)', '(prefers-color-scheme: dark)']) {
+    matchMedia(query).addEventListener('change', () => {
+      if (canvas === null) return;
+      stage.querySelector('.lab-sample')?.remove();
+      canvas = { ...canvas, look: readLook(stage) };
+      again();
+    });
+  }
   reduced.addEventListener('change', () => {
     // Asked for while the run plays: it rests as if the visitor had pressed Pause.
     if (!reduced.matches || !shown || held !== null) return;

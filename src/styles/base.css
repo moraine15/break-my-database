@@ -368,6 +368,39 @@ a:hover {
   }
 }
 
+/* Colours forced by the reader's system reach the page's words and boxes by themselves, but not what
+   an SVG or a canvas draws: the pictures take the system's own ink and paper here, and the canvas
+   reads its look from these rules again. The marked stretch is an outline, so that the lines on it
+   stay on the paper. */
+@media (forced-colors: active) {
+  [data-ui] {
+    --ink: CanvasText;
+    --ink-soft: CanvasText;
+    --paper: Canvas;
+  }
+
+  [data-ui] .trace-window {
+    fill: Canvas;
+    stroke: Highlight;
+    stroke-width: 2;
+  }
+
+  /* The one button loses its block: an edge says what it is, and the cuts at its corners go. */
+  .button {
+    border: 2px solid ButtonText;
+  }
+
+  .button[aria-disabled='true'] {
+    border-color: GrayText;
+    color: GrayText;
+  }
+
+  .button::before,
+  .button::after {
+    display: none;
+  }
+}
+
 /* A reading page: one paper sheet on the ground. */
 .sheet {
   max-width: 44rem;

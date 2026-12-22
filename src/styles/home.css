@@ -369,27 +369,22 @@
   }
 }
 
-/* The longest caption, a run stopped with three servers cut off, in lines at each width. */
-@media (max-width: 63.99rem) {
+/* The longest caption, three servers cut off in a run that still plays, in lines at each width: it
+   grows by a line at about 812, 458 and 328 px, and each step comes a little before. */
+@media (max-width: 51.99rem) {
   .trace-summary {
     min-height: 3lh;
   }
 }
 
-@media (max-width: 43.99rem) {
+@media (max-width: 29.99rem) {
   .trace-summary {
     min-height: 4lh;
   }
 }
 
-@media (max-width: 25.99rem) {
+@media (max-width: 20.99rem) {
   .trace-summary {
     min-height: 5lh;
-  }
-}
-
-@media (max-width: 21.99rem) {
-  .trace-summary {
-    min-height: 6lh;
   }
 }
