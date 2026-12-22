@@ -20,6 +20,46 @@ function linked(href: string | null): RunLink {
 }
 
 const cards = (page: Page): Locator => page.locator('.case-card');
+/** A card's own link; the other one, on its spine, is for the pointer. */
+const linkOf = (card: Locator): Locator => card.getByRole('link', { name: /^Read the case: / });
+
+/** Scrolls to a share of the way the deck is held for: 0 where it is caught, 1 where it is let go. */
+async function holdAt(page: Page, share: number): Promise<void> {
+  await page.evaluate((part) => {
+    const section = document.querySelector('.cases');
+    if (section === null) throw new Error('no deck');
+    const { top, height } = section.getBoundingClientRect();
+    scrollTo({ top: scrollY + top + part * (height - innerHeight), behavior: 'instant' });
+  }, share);
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+}
+
+/**
+ * Of each card: whether every word of its face can be read. Each line is asked for at its two ends
+ * and its middle: it must be inside the window, not see-through, and nothing may lie over it.
+ */
+const readable = (page: Page): Promise<boolean[]> =>
+  cards(page).evaluateAll((all) =>
+    all.map((card) => {
+      const parts = [...card.querySelectorAll('.case-face > *')];
+      return parts.every((part) => {
+        if (Number(getComputedStyle(part).opacity) < 0.99) return false;
+        const text = document.createRange();
+        text.selectNodeContents(part);
+        return [...text.getClientRects()].every((line) =>
+          [line.left + 2, (line.left + line.right) / 2, line.right - 2].every((x) => {
+            const y = (line.top + line.bottom) / 2;
+            const seen = document.elementFromPoint(x, y);
+            return seen !== null && (part.contains(seen) || seen.contains(part));
+          }),
+        );
+      });
+    }),
+  );
+const OPEN = (place: number): boolean[] => CASE_ORDER.map((_, each) => each === place);
+
 test.describe('without script', () => {
   test.use({ javaScriptEnabled: false });
 
@@ -185,6 +225,126 @@ for (const width of [390, 768, 1440]) {
   });
 }
 
+test.describe('the deck', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test('opens one card after another as the page scrolls, for two screens', async ({ page }) => {
+    await page.goto('/');
+    const held = await page
+      .locator('.cases')
+      .evaluate((section) => section.getBoundingClientRect().height / innerHeight - 1);
+    expect(held).toBeCloseTo(2, 1);
+    await holdAt(page, 0);
+    expect(await readable(page)).toEqual(OPEN(0));
+    for (const place of CASE_ORDER.keys()) {
+      if (place > 0) await holdAt(page, place * 0.13 + 0.02);
+      expect(await readable(page), String(place)).toEqual(OPEN(place));
+      // The others are spines, each with its name.
+      const names = await page
+        .locator('.spine span')
+        .evaluateAll((all) => all.map((name) => Number(getComputedStyle(name).opacity)));
+      expect(names).toEqual(OPEN(place).map((open) => (open ? 0 : 1)));
+    }
+    await holdAt(page, 1);
+    expect(await readable(page)).toEqual(OPEN(7));
+  });
+
+  for (const share of [0, 0.35, 0.5, 1]) {
+    test(`shows whole the card the keyboard is on, wherever the page stands: ${String(share)}`, async ({
+      page,
+    }) => {
+      await page.goto('/');
+      await holdAt(page, share);
+      // From the link before the deck, forwards through all eight, and back again.
+      await page.locator('.itinerary-link').evaluate((link) => {
+        (link as HTMLElement).focus({ preventScroll: true });
+      });
+      for (const place of CASE_ORDER.keys()) {
+        await page.keyboard.press('Tab');
+        await expect(linkOf(cards(page).nth(place))).toBeFocused();
+        await expect.poll(() => readable(page), String(place)).toEqual(OPEN(place));
+      }
+      await page.keyboard.press('Tab');
+      await expect(page.getByRole('link', { name: 'All eight cases', exact: true })).toBeFocused();
+      for (const place of [...CASE_ORDER.keys()].reverse()) {
+        await page.keyboard.press('Shift+Tab');
+        await expect.poll(() => readable(page), String(place)).toEqual(OPEN(place));
+      }
+    });
+  }
+
+  test('a click on a spine opens its card, and the keyboard and a screen reader pass it by', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await holdAt(page, 0);
+    for (const place of [5, 2, 7]) {
+      await page.locator('.spine').nth(place).click();
+      await expect.poll(() => readable(page)).toEqual(OPEN(place));
+    }
+    for (const spine of await page.locator('.spine').all()) {
+      await expect(spine).toHaveAttribute('tabindex', '-1');
+      await expect(spine).toHaveAttribute('aria-hidden', 'true');
+    }
+  });
+
+  test('fits the smallest window it folds in', async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 672 });
+    await page.goto('/');
+    for (const place of CASE_ORDER.keys()) {
+      await holdAt(page, place === 0 ? 0 : place * 0.13 + 0.02);
+      expect(await readable(page), String(place)).toEqual(OPEN(place));
+      for (const part of [page.locator('.cases-words'), page.locator('.cases-all')]) {
+        await expect(part).toBeInViewport({ ratio: 1 });
+      }
+    }
+  });
+
+  const plain: [string, (page: Page) => Promise<void>][] = [
+    ['with less motion asked for', (page) => page.emulateMedia({ reducedMotion: 'reduce' })],
+    ['in print', (page) => page.emulateMedia({ media: 'print' })],
+    ['in forced colours', (page) => page.emulateMedia({ forcedColors: 'active' })],
+    ['on a phone', (page) => page.setViewportSize({ width: 390, height: 844 })],
+    ['in a low window', (page) => page.setViewportSize({ width: 1440, height: 600 })],
+  ];
+  for (const [where, set] of plain) {
+    test(`is a plain stack ${where}`, async ({ page }) => {
+      await set(page);
+      await page.goto('/');
+      await expect(cards(page)).toHaveCount(8);
+      const boxes = await cards(page).evaluateAll((all) =>
+        all.map((card) => {
+          const { top, bottom } = card.getBoundingClientRect();
+          return { top, bottom };
+        }),
+      );
+      for (const [place, { top }] of boxes.entries()) {
+        if (place > 0) expect(top).toBeGreaterThanOrEqual(boxes[place - 1]?.bottom ?? 0);
+      }
+      await expect(page.locator('.spine:visible')).toHaveCount(0);
+      const faint = await page
+        .locator('.case-face > *')
+        .evaluateAll((all) => all.filter((part) => getComputedStyle(part).opacity !== '1').length);
+      expect(faint).toBe(0);
+    });
+  }
+});
+
+test('nothing further down is animated where less motion is asked for', async ({ page }) => {
+  const moving = () =>
+    page.evaluate(
+      () =>
+        document
+          .getAnimations()
+          .filter(({ timeline }) => timeline !== null && !(timeline instanceof DocumentTimeline))
+          .length,
+    );
+  await page.goto('/');
+  expect(await moving()).toBeGreaterThan(16);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await moving()).toBe(0);
+});
+
 test('the Lab opens a slip’s run at its end, and shows what the slip prints', async ({ page }) => {
   test.setTimeout(90_000);
   await page.goto('/');
@@ -207,6 +367,14 @@ test('the Lab opens a slip’s run at its end, and shows what the slip prints', 
 
 test.describe('accessibility', () => {
   test.use({ bypassCSP: true });
+
+  // site.spec.ts checks the page at rest at its top; here the deck stands open half way.
+  test('the held deck has no detectable accessibility problem', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await holdAt(page, 0.41);
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  });
 
   test('the page has no detectable accessibility problem on a phone', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
