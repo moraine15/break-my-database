@@ -117,12 +117,14 @@ test('without script the Lab is the still page', async ({ browser }) => {
   const page = await context.newPage();
   await page.goto('/lab');
   await expect(page.locator('#lab-status')).toHaveText(
-    'This screen shows a recorded run, held still; the controls to break it live are being built.',
+    'This is a recorded run, held still. The live Lab needs JavaScript and a web worker.',
   );
   // The controls are in the page, hidden: none is shown, and none can be reached.
   await expect(page.locator('button:visible, select:visible, input:visible')).toHaveCount(0);
   await expect(page.locator('canvas')).toHaveCount(0);
   await expect(page.locator('#lab-seed')).toHaveText('9C41-07E2');
+  await expect(page.locator('#lab-bug-said')).toHaveText('None is switched on in this run.');
+  await expect(page.locator('.panel--hunt')).toBeHidden();
   await context.close();
 });
 
@@ -479,7 +481,7 @@ test('when no worker will start again, the page is the still page', async ({ pag
   await expect(page.locator('.lab-trace')).not.toHaveClass(/\bis-live\b/);
   await expect(page.locator('button:visible, select:visible, input:visible')).toHaveCount(0);
   await expect(page.locator('#lab-status')).toHaveText(
-    'This screen shows a recorded run, held still; the controls to break it live are being built.',
+    'This is a recorded run, held still. The live Lab needs JavaScript and a web worker.',
   );
   await expect(page.locator('.lab-still:visible')).toHaveCount(2);
   await expect(page.locator('#lab-seed')).toHaveText('9C41-07E2');
