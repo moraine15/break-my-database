@@ -117,7 +117,10 @@ describe('repository hygiene', () => {
 
   it('runs the full check as the other scripts, one after another', () => {
     const parts = ['lint', 'format:check', 'typecheck', 'test', 'build', 'test:build', 'test:e2e'];
-    expect(manifest.scripts.check).toBe(parts.map((name) => manifest.scripts[name]).join(' && '));
+    const scripts = parts.map((name) => manifest.scripts[name]);
+    // Last, the counts of tests that the pages print: held to what the runners list, not written.
+    const counts = `${manifest.scripts['count-tests'] ?? ''} --check`;
+    expect(manifest.scripts.check).toBe([...scripts, counts].join(' && '));
   });
 
   it('counts a folder of tests as run only when the script names that whole folder', () => {

@@ -1,0 +1,33 @@
+{
+  "folders": {
+    "build": 58,
+    "config": 42,
+    "e2e": 90,
+    "engine": 515,
+    "lab": 137,
+    "lint": 10,
+    "live": 6,
+    "picture": 71,
+    "repo": 12,
+    "site": 13,
+    "support": 14,
+    "tools": 122
+  },
+  "engine": {
+    "bugs": 56,
+    "check": 56,
+    "clients": 18,
+    "kernel": 150,
+    "kv": 10,
+    "raft": 77,
+    "record": 89,
+    "search": 11,
+    "top": 48
+  },
+  "sums": {
+    "code": 936,
+    "build": 58,
+    "browser": 90,
+    "live": 6
+  }
+}

@@ -28,6 +28,7 @@ pnpm install
 pnpm exec playwright install             # once: the three browsers the tests drive
 pnpm dev                                 # the site at http://localhost:4321
 pnpm check                               # lint, types, tests, build, browser tests
+pnpm count-tests                         # after a build: writes how many tests there are for the pages to print
 pnpm bench                               # simulated events per second on this machine
 pnpm fuzz                                # 100 seeds with random faults; says which seed broke a rule
 pnpm trace --seed 1                      # one run, printed line by line
