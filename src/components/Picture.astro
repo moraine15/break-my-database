@@ -20,7 +20,13 @@ type Props = Common &
   (
     | {
         name: PictureName;
-        /** How wide the page shows it, as in the `sizes` attribute. */
+        /**
+         * How wide the whole picture is drawn, before the page cuts it to its box: the browser
+         * picks the file by it. Only a box in the picture's own shape is as wide as that. In a
+         * taller one the picture is drawn to the box's height and its sides are cut off: a box as
+         * tall as the screen draws the Card Division, 800 by 635, `126vh` wide on any phone, where
+         * `100vw` would load a file far too small.
+         */
         sizes: string;
         stamp?: false;
       }

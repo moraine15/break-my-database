@@ -18,19 +18,21 @@ export interface Credit {
   author: string;
   /** When the picture was made, not when it was put in the archive. */
   date: string;
-  licence: { name: string; url: string };
+  /** `url` is null where the archive's page names no licence text, only where the work is free. */
+  licence: { name: string; url: string | null };
   /** The picture's own page in the archive. */
   source: string;
   /**
-   * The line as it must be printed. The page links the line to `source` and the licence's name in
-   * it, which is there once, to `licence.url`: CC BY asks for both.
+   * The line as it must be printed, by PictureCredit.astro. The archive's name and the licence's are
+   * in it once each: the first is linked to `source`, the second to `licence.url`. CC BY asks for
+   * both links.
    */
   credit: string;
   /** What the picture shows, for someone who cannot see it. */
   alt: string;
 }
 
-const PUBLIC_DOMAIN = {
+const PUBLIC_DOMAIN_MARK = {
   name: 'public domain',
   url: 'https://creativecommons.org/publicdomain/mark/1.0/',
 };
@@ -45,7 +47,7 @@ export const credits = {
     title: 'Ibry’s Visual Train Schedule',
     author: 'Étienne-Jules Marey',
     date: '1878',
-    licence: PUBLIC_DOMAIN,
+    licence: PUBLIC_DOMAIN_MARK,
     source: 'https://commons.wikimedia.org/wiki/File:Ibry%27s_Visual_Train_Schedule.png',
     // Who drew the sheet is not known: only whose method it follows, and who printed it.
     credit:
@@ -61,11 +63,12 @@ export const credits = {
     title: 'Card Division of the Library of Congress',
     author: 'Unknown author',
     date: 'between 1900 and 1920',
-    licence: PUBLIC_DOMAIN,
+    // Its page does not carry the Public Domain Mark, which speaks for every country.
+    licence: { name: 'public domain in the United States', url: null },
     source:
       'https://commons.wikimedia.org/wiki/File:Card_Division_of_the_Library_of_Congress_3c18631u_original.jpg',
     credit:
-      '“Card Division of the Library of Congress”, author unknown, between 1900 and 1920, public domain, via Wikimedia Commons',
+      '“Card Division of the Library of Congress”, author unknown, between 1900 and 1920, public domain in the United States, via Wikimedia Commons',
     alt: 'People working at card files in a high room, behind long tables covered with rows of cards.',
   },
   switchboard: {
@@ -86,3 +89,35 @@ export const credits = {
 } as const satisfies Record<string, Credit>;
 
 export type PictureName = keyof typeof credits;
+
+/** The archive every picture comes from, as each credit line names it. */
+const ARCHIVE = 'Wikimedia Commons';
+
+/** A piece of a credit line; `href` is where its words lead, or null for plain words. */
+export interface CreditPart {
+  readonly text: string;
+  readonly href: string | null;
+}
+
+/** A credit line in pieces, in order, with nothing added and nothing left out. */
+export function creditParts({ credit, source, licence }: Credit): CreditPart[] {
+  const links = new Map([
+    [ARCHIVE, source],
+    [licence.name, licence.url],
+  ]);
+  const parts: CreditPart[] = [];
+  let rest = credit;
+  // One turn per link, the one that comes first in the line first.
+  for (const [words, href] of [...links].sort(
+    ([a], [b]) => credit.indexOf(a) - credit.indexOf(b),
+  )) {
+    const at = rest.indexOf(words);
+    if (at < 0) {
+      throw new Error(`the credit line "${credit}" does not name "${words}"`);
+    }
+    parts.push({ text: rest.slice(0, at), href: null }, { text: words, href });
+    rest = rest.slice(at + words.length);
+  }
+  parts.push({ text: rest, href: null });
+  return parts.filter(({ text }) => text !== '');
+}

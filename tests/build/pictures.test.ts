@@ -11,8 +11,12 @@ const LIMITS = new Map([
   [1600, 400 * KB],
   [2400, 600 * KB],
 ]);
-/** The licences a picture may have, each with the one address it is linked to. */
-const LICENCES = new Map([
+/**
+ * The licences a picture may have, each with the one address it is linked to. A page that says only
+ * where a picture is in the public domain names no licence text: those words have no address.
+ */
+const LICENCES = new Map<string, string | null>([
+  ['public domain in the United States', null],
   ['public domain', 'https://creativecommons.org/publicdomain/mark/1.0/'],
   ['CC0', 'https://creativecommons.org/publicdomain/zero/1.0/'],
   ['CC BY 2.0', 'https://creativecommons.org/licenses/by/2.0/'],
@@ -64,9 +68,19 @@ describe('the archive pictures', () => {
     expect(ARCHIVES).toContain(page.hostname);
   });
 
-  // A page prints the line and makes the licence's name in it a link, so the name is there once.
-  it.each(entries)('%s has a credit line that names its licence once', (_, credit) => {
-    expect(credit.credit.split(credit.licence.name)).toHaveLength(2);
+  // PictureCredit.astro makes a link of each of the two, so each is there once.
+  it.each(entries)(
+    '%s has a credit line that names its licence and its archive once',
+    (_, credit) => {
+      expect(credit.credit.split(credit.licence.name)).toHaveLength(2);
+      expect(credit.credit.split('Wikimedia Commons')).toHaveLength(2);
+    },
+  );
+
+  it('does not say that the Card Division carries the Public Domain Mark: its page does not', () => {
+    const { licence, credit } = credits.cardDivision;
+    expect(licence).toEqual({ name: 'public domain in the United States', url: null });
+    expect(credit).toContain('public domain in the United States');
   });
 
   // CC BY asks for the work's title, its author, and word of any change made to it.
