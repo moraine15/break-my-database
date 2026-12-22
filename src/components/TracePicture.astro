@@ -23,6 +23,8 @@ interface Props {
    * picture has to say that a heavy lane is a leader.
    */
   roles?: boolean;
+  /** `false` leaves out the faults' names: for a small picture whose words stand beside it. */
+  faultNames?: boolean;
   /** On a strip: the stretch a detailed picture shows. */
   marked?: { from: Micros; to: Micros };
   /** A class of the page's own, to choose where the picture shows. */
@@ -36,6 +38,7 @@ const {
   form = 'wide',
   length,
   roles = true,
+  faultNames = true,
   marked,
   class: own,
 } = Astro.props;
@@ -43,6 +46,7 @@ const drawing = geometry(picture, {
   form,
   ...(length === undefined ? {} : { length }),
   roles,
+  faultNames,
   ...(marked === undefined ? {} : { marked }),
 });
 const { width, height, frame, ticks, names, paths, operationLabels, labels } = drawing;

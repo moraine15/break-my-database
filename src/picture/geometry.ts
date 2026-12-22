@@ -25,6 +25,11 @@ export interface Layout {
   readonly length?: number;
   /** Names each lane that ends as leader, at its clear end. Wide form only. */
   readonly roles?: boolean;
+  /**
+   * `false` leaves out the words beside the fault marks: for a small picture beside words that tell
+   * what happened, where the names of faults close together would not fit.
+   */
+  readonly faultNames?: boolean;
   /** A stretch of time marked on the picture: the window a detailed picture shows. Strip form only. */
   readonly marked?: { readonly from: Micros; readonly to: Micros };
 }
@@ -275,7 +280,7 @@ function operation(
 
 /** One picture, laid out in one form. */
 export function geometry(picture: Picture, layout: Layout): Drawing {
-  const { form, roles = false, marked } = layout;
+  const { form, roles = false, faultNames = true, marked } = layout;
   const { from, to, lanes, lines, bars, marks, knownUntil } = picture;
   const size = sizes(form, layout.length);
   const tall = form === 'tall';
@@ -318,7 +323,7 @@ export function geometry(picture: Picture, layout: Layout): Drawing {
   // would run into the lanes above or below them. Each fault keeps its own mark.
   const room = gutter - 8;
   const named: { at: number; text: string }[] = [];
-  for (const mark of marks) {
+  for (const mark of faultNames ? marks : []) {
     const last = named.at(-1);
     const meets =
       last !== undefined &&
@@ -480,13 +485,16 @@ export function geometry(picture: Picture, layout: Layout): Drawing {
 
   // Ticks: the smallest round step whose marks stand far enough apart for their words. Running
   // downward, a tick that would touch a fault's name in the gutter is left out.
+  // A window that holds one tenth of a second or none is marked in hundredths.
+  const tenth = SECOND / 10;
+  const short = Math.floor(to / tenth) - Math.ceil(from / tenth) < 1;
   const step =
-    [0.1, 0.2, 0.5, 1, 2, 5]
+    [...(short ? [0.01, 0.02, 0.05] : []), 0.1, 0.2, 0.5, 1, 2, 5]
       .map((seconds) => seconds * SECOND)
       .find((candidate) => (candidate / (to - from)) * size.length >= size.room) ?? 10 * SECOND;
   const ticks: Words[] = [];
   for (let tick = Math.ceil(from / step) * step; tick <= to; tick += step) {
-    const said = `${(tick / SECOND).toFixed(1)}\u00a0s`;
+    const said = `${(tick / SECOND).toFixed(step < tenth ? 2 : 1)}\u00a0s`;
     const place = along(tick);
     if (tall) {
       const baseline = place + 5;

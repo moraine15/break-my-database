@@ -449,6 +449,29 @@ describe('the geometry of a picture', () => {
     }
   });
 
+  it.each<[string, number, number, string[]]>([
+    // A server crashes and is back 1.4 ms later: no tenth of a second falls in the window.
+    ['no tenth of a second', 150_000, 172_000, ['0.15', '0.16', '0.17']],
+    ['one', 13_150_000, 13_200_000, ['13.15', '13.16', '13.17', '13.18', '13.19', '13.20']],
+    ['two, which are enough', 80_790_000, 80_940_000, ['80.8', '80.9']],
+  ])('marks hundredths of a second in a window that holds %s', (_, from, to, said) => {
+    for (const form of ['wide', 'tall'] as const) {
+      const { ticks } = geometry(drawn(booted, from, to), { form });
+      expect(ticks.map((tick) => tick.text)).toEqual(said.map((time) => `${time}\u00a0s`));
+    }
+  });
+
+  it("leaves the faults' names out where the page asks, and keeps their marks", () => {
+    const trace = [...elected, fault(500, { kind: 'isolate', node: n(2) })];
+    for (const form of ['wide', 'tall'] as const) {
+      const named = geometry(drawn(trace, 0, 1_000), { form });
+      const bare = geometry(drawn(trace, 0, 1_000), { form, faultNames: false });
+      expect(named.labels.some((label) => label.strong)).toBe(true);
+      expect(bare.labels.some((label) => label.strong)).toBe(false);
+      expect(path(bare, 'mark')).toBe(path(named, 'mark'));
+    }
+  });
+
   it('names a lane that ends as leader at its clear end, past everything drawn', () => {
     const drawing = geometry(drawn(elected, 0, 1_000), { form: 'wide', roles: true });
     const roles = drawing.labels.filter((label) => !label.strong);
