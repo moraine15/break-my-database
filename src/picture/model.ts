@@ -652,7 +652,24 @@ export interface CutRun {
 }
 
 /** A server's name: the leaders these sentences name are servers, n1, n2, .... */
-const called = (node: NodeId): string => `n${String(node + 1)}`;
+export const called = (node: NodeId): string => `n${String(node + 1)}`;
+
+/** The caption's sentence on a cut, for the still picture and the live one. */
+export const cutOffWords = (node: NodeId, at: Micros): string =>
+  `${called(node)} was cut off at ${hundredths(at)}.`;
+
+/** The caption's sentence on who won the next term after a cut, and how many operations waited. */
+export function electedWords(
+  cutAt: Micros,
+  won: { readonly node: NodeId; readonly at: Micros; readonly term: number },
+  waited: number,
+): string {
+  const waiting =
+    waited === 0
+      ? ''
+      : `; ${String(waited)} ${waited === 1 ? 'operation' : 'operations'} waited for a leader in between`;
+  return `${hundredths(won.at - cutAt)} later ${called(won.node)} won term ${String(won.term)}${waiting}.`;
+}
 
 /** The election the cut caused: the old leader's last term as leader, and who first led a later one. */
 function election(run: CutRun): { led: Role; won: Role } {
@@ -724,10 +741,5 @@ export function caption(run: CutRun, window: { from: Micros; to: Micros }): stri
       operation.invokedAt < won.at &&
       (operation.completedAt === null || operation.completedAt > won.at),
   ).length;
-  const elected = `${hundredths(won.at - run.cutAt)} later ${called(won.node)} won term ${String(won.term)}`;
-  const waiting =
-    waited === 0
-      ? ''
-      : `; ${String(waited)} ${waited === 1 ? 'operation' : 'operations'} waited for a leader in between`;
-  return `${called(run.oldLeader)} was cut off at ${hundredths(run.cutAt)}. ${elected}${waiting}.`;
+  return `${cutOffWords(run.oldLeader, run.cutAt)} ${electedWords(run.cutAt, won, waited)}`;
 }
