@@ -4,11 +4,12 @@ import { recordedRun } from '../../src/build/recorded-run.ts';
 import { decodeRunLink, encodeRunLink } from '../../src/engine/record/link.ts';
 import { seedText } from '../../src/engine/record/print.ts';
 import { CHAOS, createRun, ENGINE_VERSION } from '../../src/engine/run.ts';
-import type { RunDescription } from '../../src/engine/run.ts';
+import type { RunDescription, Verdict } from '../../src/engine/run.ts';
+import { verdictRows, verdictSaid } from '../../src/lab/tables.ts';
 
 // The one file that runs in Chromium, Firefox and WebKit (playwright.config.ts): the same
-// description gives the same run in each of them as in Node, to the last event, and the Lab starts
-// its worker under the real content policy in each.
+// description gives the same run in each of them as in Node, to the last event, with the same
+// verdict, and the Lab starts its worker under the real content policy in each.
 
 const ANOTHER_VERSION =
   'This link was made by another version of the engine. The replay below is what this version computes.';
@@ -23,21 +24,59 @@ function chaosRun(low: number, plantedBug: RunDescription['plantedBug']): RunDes
   };
 }
 
-const RUNS: readonly { readonly name: string; readonly description: RunDescription }[] = [
-  { name: 'a run with chaos on', description: chaosRun(0x9c41_07e3, null) },
+const RUNS: readonly {
+  readonly name: string;
+  readonly description: RunDescription;
+  /** What the checker finds in its answers. */
+  readonly answers: Verdict['linearizable']['kind'];
+}[] = [
+  {
+    name: 'a run with chaos on',
+    description: chaosRun(0x9c41_07e3, null),
+    answers: 'linearizable',
+  },
   {
     name: 'a run with chaos on and a planted bug',
     description: chaosRun(1, 'read-from-memory'),
+    answers: 'violation',
   },
-  { name: 'the recorded run, played on to its end', description: recordedRun().description },
+  {
+    name: 'the recorded run, played on to its end',
+    description: recordedRun().description,
+    answers: 'linearizable',
+  },
 ];
 
 /** The run as Node computes it, to its end. */
-function computedHere(description: RunDescription): { events: number; fingerprint: number } {
+function computedHere(description: RunDescription): {
+  readonly at: { readonly events: number; readonly fingerprint: number };
+  readonly verdict: Verdict;
+} {
   const run = createRun(description, { trace: false });
   // Ends by itself: 120 simulated seconds or 60,000 events.
   while (run.step());
-  return { events: run.events(), fingerprint: run.fingerprint() };
+  return {
+    at: { events: run.events(), fingerprint: run.fingerprint() },
+    verdict: run.verdict(),
+  };
+}
+
+/** The page's list under "Verdict", read back into the rows it was made from. */
+async function verdictShown(page: Page): Promise<unknown[]> {
+  return page.locator('#lab-verdict-list > li').evaluateAll((items) =>
+    items.map((item) => {
+      const state = item.querySelector('.lab-state');
+      const checked = state?.querySelector('.lab-checked .num')?.textContent;
+      return {
+        name: item.querySelector('span')?.textContent,
+        // The state's own words, without the count of answers before them.
+        state: state?.lastChild?.textContent,
+        detail: item.querySelector('.lab-detail')?.textContent ?? null,
+        broken: item.classList.contains('is-broken'),
+        checked: checked === undefined ? null : Number(checked),
+      };
+    }),
+  );
 }
 
 /** What the page did that it should not: a console message, an error, a violation of the policy. */
@@ -114,7 +153,7 @@ test('the Lab starts its worker under the content policy, with Trusted Types or 
   expect(watched.problems).toEqual([]);
 });
 
-for (const { name, description } of RUNS) {
+for (const { name, description, answers } of RUNS) {
   // A link with a wrong fingerprint shows that the page compares, and that the link it gives back
   // holds what this browser computed: it can only have got the right one by running the run.
   for (const made of ['right', 'wrong'] as const) {
@@ -122,7 +161,8 @@ for (const { name, description } of RUNS) {
       page,
     }) => {
       test.setTimeout(120_000);
-      const here = computedHere(description);
+      const { at: here, verdict } = computedHere(description);
+      expect(verdict.linearizable.kind).toBe(answers);
       const link = encodeRunLink({
         description,
         events: here.events,
@@ -143,6 +183,10 @@ for (const { name, description } of RUNS) {
       const copy = page.getByRole('button', { name: 'Copy link' });
       await expect(copy).toBeEnabled();
       await expect(page.locator('#lab-note')).toHaveText(made === 'right' ? '' : ANOTHER_VERSION);
+
+      // The checker's answer: the five rules, how many answers were checked, and the outcome.
+      await expect(page.locator('#lab-verdict')).toHaveText(verdictSaid(verdict).badge);
+      expect(await verdictShown(page)).toEqual(verdictRows(verdict));
 
       await copy.click();
       await expect(page.locator('#lab-copy-said')).not.toBeEmpty();
