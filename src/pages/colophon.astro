@@ -98,7 +98,8 @@ const pieces = (value: string) => value.split(/(?<=[;,] )/);
     <p>
       This table is read from <CodeLink path="vercel.json" name="vercel.json" /> when the site is
       built. A test compares each value with the one expected before a change is merged, and another
-      asks the live site for its real headers after every deployment and once a week.
+      asks the live site for its real headers, all but <code>Cache-Control</code>, after every
+      deployment and once a week.
     </p>
     <table class="table rows-as-items headers" role="table">
       <caption>Headers sent with every page and file, unless the line says otherwise</caption>

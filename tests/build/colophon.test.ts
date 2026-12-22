@@ -3,13 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { credits } from '../../src/content/credits.ts';
 import type { Credit } from '../../src/content/credits.ts';
 import { site } from '../../src/site.config';
+import { wordsOf } from '../support/words.ts';
 
 const html = readFileSync('dist/colophon.html', 'utf8');
 
 /** The words of a piece of the page as a reader gets them. */
 const read = (piece: string): string =>
-  piece
-    .replaceAll(/<[^>]*>/g, '')
+  wordsOf(piece)
     .replaceAll('&#39;', "'")
     .replaceAll('&quot;', '"')
     .replaceAll('&nbsp;', ' ')

@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { packageRows } from '../../src/build/colophon.ts';
 import { recordedPicture, workedHistory } from '../../src/build/method.ts';
 import { cases } from '../../src/content/cases.ts';
 import { credits } from '../../src/content/credits.ts';
@@ -129,7 +131,9 @@ test.describe('without script', () => {
     await page.goto('/colophon');
     const packages = page.getByRole('table', { name: 'Development dependencies' });
     await expect(packages.getByRole('columnheader')).toHaveText(['Package', 'Why it is here']);
-    await expect(packages.getByRole('rowheader')).toHaveCount(16);
+    await expect(packages.getByRole('rowheader')).toHaveCount(
+      packageRows(readFileSync('package.json', 'utf8')).length,
+    );
 
     const headers = page.getByRole('table', { name: /^Headers sent with every page and file/ });
     await expect(headers.getByRole('columnheader')).toHaveText(['Header', 'Value', 'What it does']);
