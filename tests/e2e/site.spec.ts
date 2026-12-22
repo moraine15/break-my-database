@@ -196,7 +196,7 @@ test.describe('the first screen', () => {
     await expect(page.locator('.folder-tab').getByRole('link')).toHaveCount(1);
     await expect(page.locator('.folder-tab').getByRole('link')).toHaveAttribute('href', '/lab');
     for (const name of ['Numbers', 'Cases', 'Method', 'Runs']) {
-      await expect(page.getByRole('link', { name, exact: true })).toHaveCount(0);
+      await expect(page.getByRole('main').getByRole('link', { name, exact: true })).toHaveCount(0);
     }
   });
 

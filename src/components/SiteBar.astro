@@ -1,4 +1,5 @@
 ---
+import { SECTIONS } from '../content/sections.ts';
 import { site } from '../site.config';
 
 interface Props {
@@ -7,7 +8,12 @@ interface Props {
 }
 
 const { path } = Astro.props;
-const here = (address: string) => (path === address ? 'page' : undefined);
+
+/** On a page below a section, a case, the section is marked too: as current, not as that page. */
+function current(address: string): 'page' | 'true' | undefined {
+  if (path === address) return 'page';
+  return path?.startsWith(`${address}/`) === true ? 'true' : undefined;
+}
 ---
 
 <header class="bar">
@@ -20,8 +26,10 @@ const here = (address: string) => (path === address ? 'page' : undefined);
     )
   }
   <nav class="bar-links" aria-label="Site">
-    <a href="/lab" aria-current={here('/lab')}>
-      The Lab
-    </a>
+    {SECTIONS.map(({ path: address, name }) => (
+      <a href={address} aria-current={current(address)}>
+        {name}
+      </a>
+    ))}
   </nav>
 </header>
