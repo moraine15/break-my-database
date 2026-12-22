@@ -45,6 +45,9 @@ describe('every built page', () => {
   it.each(pages)('$file keeps a space between running text and a link', ({ html }) => {
     expect(html.match(/[\w:.,;]<a\s/g)).toBeNull();
     expect(html.match(/<\/a>\w/g)).toBeNull();
+    // And none between a link and the full stop or the bracket that belongs to it.
+    expect(html.match(/<\/a>\s+[.,;:)]/g)).toBeNull();
+    expect(html.match(/\(\s+<a\s|\s<\/code>\s*<\/a>|<\/code>\s+<\/a>/g)).toBeNull();
   });
 
   it('gives every page its own title', () => {

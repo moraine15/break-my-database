@@ -1,24 +1,246 @@
 ---
+import { readFileSync } from 'node:fs';
+import { headerRows, packageRows } from '../build/colophon.ts';
+import CodeLink from '../components/CodeLink.astro';
+import Measured from '../components/Measured.astro';
+import Picture from '../components/Picture.astro';
+import PictureCredit from '../components/PictureCredit.astro';
+import { measured } from '../content/measured.ts';
 import Base from '../layouts/Base.astro';
 import { site } from '../site.config';
+import '../styles/prose.css';
+
+const headers = headerRows(readFileSync('vercel.json', 'utf8'));
+const packages = packageRows(readFileSync('package.json', 'utf8'));
+
+const typefaces = [
+  {
+    name: 'Besley',
+    own: 'specimen--besley',
+    notice: 'Copyright 2020 The Besley Project Authors',
+    home: 'github.com/indestructible-type',
+  },
+  {
+    name: 'Libre Franklin',
+    own: undefined,
+    notice: 'Copyright 2020 The Libre Franklin Project Authors',
+    home: 'github.com/googlefonts/Libre-Franklin',
+  },
+];
+const report = `${site.repository}/security/advisories/new`;
+
+/** A long value in the pieces its own commas and semicolons make: a line breaks between them first. */
+const pieces = (value: string) => value.split(/(?<=[;,] )/);
 ---
 
 <Base
   title="Colophon · Break My Database"
-  description="Who made Break My Database and how it is built: static pages, no third-party script, strict security headers, and the code in the open."
+  description="Who made Break My Database, the tools and typefaces it is built with, its response headers, what is tested on every change, and its picture credits."
   path="/colophon"
+  layout="own"
 >
-  <h1>Colophon</h1>
-  <p>
-    Break My Database is made by <a href={site.author.url}>{site.author.name}</a>.
-  </p>
-  <p>
-    The site is static pages served by Vercel. It runs no server code, sets no cookies and loads
-    nothing from any other site. Its typefaces, Besley and Libre Franklin, are served from here.
-  </p>
-  <p>
-    Every page and file comes with a strict content policy and the other security headers listed in
-    the repository, where a test holds each expected value.
-  </p>
-  <p>The code is MIT licensed.</p>
+  <header class="page-head page-head--colophon">
+    <h1>Colophon</h1>
+    <p class="page-lead">
+      Break My Database is made by <a href={site.author.url}>{site.author.name}</a>, who is
+      <a href={site.author.github}>moraine15</a> on GitHub. The code is
+      <a href={site.repository}>in the open</a> under the MIT licence.
+    </p>
+    <p class="page-lead">
+      The site is static pages, built from the repository and served by Vercel. There is no server
+      code, no cookie and no analytics, and a page loads nothing from any other site. The database
+      runs in your browser, in a web worker.
+    </p>
+  </header>
+
+  <section class="page-ground">
+    <div class="split-head">
+      <h2>What it is built with</h2>
+      <p>
+        <code>package.json</code> lists no runtime dependency. The scripts a page loads are compiled
+        from the TypeScript in this repository, and the styles are written by hand. These packages
+        build and test the site:
+      </p>
+    </div>
+    <div class="slip paper">
+      <table class="table packing" role="table">
+        <caption>Development dependencies</caption>
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader">
+              Package
+            </th>
+            <th scope="col" role="columnheader">
+              Why it is here
+            </th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+          {packages.map(({ name, why }) => (
+            <tr role="row">
+              <th scope="row" role="rowheader">
+                <code>{name}</code>
+              </th>
+              <td role="cell">{why}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    <p class="after-table">
+      No package is installed until its version is seven days old, and none may run an install
+      script unless it is on a list. That list is empty.
+    </p>
+  </section>
+
+  <section class="page-sheet paper">
+    <h2>Response headers</h2>
+    <p>
+      This table is read from <CodeLink path="vercel.json" name="vercel.json" /> when the site is
+      built. A test compares each value with the one expected before a change is merged, and another
+      asks the live site for its real headers after every deployment and once a week.
+    </p>
+    <table class="table rows-as-items headers" role="table">
+      <caption>Headers sent with every page and file, unless the line says otherwise</caption>
+      <thead role="rowgroup">
+        <tr role="row">
+          <th scope="col" role="columnheader">
+            Header
+          </th>
+          <th scope="col" role="columnheader">
+            Value
+          </th>
+          <th scope="col" role="columnheader">
+            What it does
+          </th>
+        </tr>
+      </thead>
+      <tbody role="rowgroup">
+        {headers.map(({ name, value, does }) => (
+          <tr role="row">
+            <th scope="row" role="rowheader">
+              <code>{name}</code>
+            </th>
+            <td role="cell" class="header-value">
+              {pieces(value).map((piece) => (
+                <span>{piece}</span>
+              ))}
+            </td>
+            <td role="cell">{does}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </section>
+
+  <section class="page-ground tested">
+    <h2>Tested on every change</h2>
+    <p>These are the limits the tests hold. A change that goes past one of them is not merged.</p>
+    <h3>Speed</h3>
+    <ul class="plain-list tested-three">
+      <li>The home page’s HTML and stylesheets together weigh under 60&nbsp;KB compressed.</li>
+      <li>
+        The Lab page’s script holds none of the simulator’s run loop, which is in the worker alone.
+      </li>
+      <li>The longest valid run link decodes in under 5&nbsp;ms, on average over 1,000 decodes.</li>
+    </ul>
+    <h3>Accessibility</h3>
+    <ul class="plain-list tested-two">
+      <li>
+        The axe checker finds no problem on any page, the not-found page and the running Lab
+        included.
+      </li>
+      <li>
+        On the home page and the Lab, keyboard focus shows a ring at least 2 pixels wide, with a
+        contrast of at least 3 to 1 against what is behind it.
+      </li>
+      <li>
+        The Lab can be worked from the keyboard alone: pause, step, change speed, cut off the
+        leader, go back in time.
+      </li>
+      <li>
+        In the Lab, the main controls are at least 44 pixels each way, and no control is under 24.
+      </li>
+      <li>
+        The home page and the Lab do not scroll sideways at 320 pixels wide, or in a 1,280-pixel
+        window at 200% zoom.
+      </li>
+      <li>
+        If your device asks for reduced motion, a run in the Lab waits at its start until you press
+        Play.
+      </li>
+      <li>With scripts off, the home page and the Lab still show a recorded run and its result.</li>
+    </ul>
+    <p>
+      The aim is WCAG 2.2 at level AA. An automatic checker finds only some of the ways a page can
+      fail it, and nobody has yet gone through this site with a screen reader.
+    </p>
+  </section>
+
+  <section class="page-sheet typefaces paper">
+    <h2>Typefaces</h2>
+    <p>
+      Headlines are set in Besley and text in Libre Franklin. Both are served from this site, under
+      the <a href="https://openfontlicense.org">SIL Open Font License 1.1</a>. The licence’s text,
+      as it came with each typeface: <a href="/fonts/besley-ofl.txt">Besley</a>,
+      <a href="/fonts/libre-franklin-ofl.txt">Libre Franklin</a>.
+    </p>
+    <ul class="specimens" role="list">
+      {typefaces.map(({ name, own, notice, home }) => (
+        <li>
+          <span class:list={['specimen', own]}>{name}</span>
+          {/* prettier-ignore */}
+          <span>{notice} (<a href={`https://${home}`}>{home}</a>)</span>
+        </li>
+      ))}
+    </ul>
+  </section>
+
+  <section class="page-ground">
+    <div class="split-head">
+      <h2>Pictures</h2>
+      <p>
+        The photographs and the railway timetable come from open archives. They were cropped and
+        resized, the photographs’ contrast was raised, and all are printed here in one ink. The
+        drawings of runs are made by the site from its own runs.
+      </p>
+    </div>
+    <ul class="plates" role="list">
+      <li class="plate plate--cardDivision">
+        <Picture name="cardDivision" ornament sizes="(min-width: 64rem) 30vw, 100vw" />
+        <p>
+          <PictureCredit name="cardDivision" />
+        </p>
+      </li>
+      <li class="plate plate--trainSchedule">
+        <Picture name="trainSchedule" ornament sizes="(min-width: 64rem) 42vw, 100vw" />
+        <p>
+          <PictureCredit name="trainSchedule" />
+        </p>
+      </li>
+      <li class="plate plate--switchboard">
+        <Picture name="switchboard" ornament sizes="(min-width: 64rem) 30vw, 100vw" />
+        <p>
+          <PictureCredit name="switchboard" />
+        </p>
+      </li>
+    </ul>
+  </section>
+
+  <div class:list={['page-sheet', 'paper', 'closing', { 'closing--results': measured.length > 0 }]}>
+    <section>
+      <h2>Measured at launch</h2>
+      <Measured rows={measured} />
+    </section>
+    <section>
+      <h2>Report a security problem</h2>
+      {/* prettier-ignore */}
+      <p>
+        Please report it privately, through
+        <a href={report}>GitHub’s form for this repository</a>. A first reply can take a week. If a
+        run breaks a rule with no planted bug switched on, that is a bug in the database and not a
+        security problem: the Lab links to the public form for it.
+      </p>
+    </section>
+  </div>
 </Base>

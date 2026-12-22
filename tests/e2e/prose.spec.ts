@@ -4,12 +4,13 @@ import type { Locator, Page } from '@playwright/test';
 import { recordedPicture, workedHistory } from '../../src/build/method.ts';
 import { cases } from '../../src/content/cases.ts';
 import { credits } from '../../src/content/credits.ts';
+import { site } from '../../src/site.config.ts';
 
 // The two pages that are read from top to bottom. site.spec.ts checks every page of the site under
 // the real policy, and for accessibility at a desk's width; here is what these two hold, how they
 // stand at each width, and their tables by keyboard. Neither page has a script.
 
-const ADDRESSES = ['/method'];
+const ADDRESSES = ['/method', '/colophon'];
 
 /** Presses Tab until this element has the focus. */
 async function tabTo(page: Page, target: Locator): Promise<void> {
@@ -98,6 +99,60 @@ test.describe('without script', () => {
     );
     await expect(page.locator('blockquote')).toHaveText(sentence);
   });
+
+  test('/colophon tells who made the site, of what, and how it is held to its limits', async ({
+    page,
+  }) => {
+    await page.goto('/colophon');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Colophon');
+    await expect(page.getByRole('heading', { level: 2 })).toHaveText([
+      'What it is built with',
+      'Response headers',
+      'Tested on every change',
+      'Typefaces',
+      'Pictures',
+      'Measured at launch',
+      'Report a security problem',
+    ]);
+    const main = page.getByRole('main');
+    for (const [name, address] of [
+      [site.author.name, site.author.url],
+      ['moraine15', site.author.github],
+      ['in the open', site.repository],
+      ['GitHub’s form for this repository', `${site.repository}/security/advisories/new`],
+    ] as const) {
+      await expect(main.getByRole('link', { name, exact: true })).toHaveAttribute('href', address);
+    }
+  });
+
+  test('/colophon has its two tables, whole and with their headers', async ({ page }) => {
+    await page.goto('/colophon');
+    const packages = page.getByRole('table', { name: 'Development dependencies' });
+    await expect(packages.getByRole('columnheader')).toHaveText(['Package', 'Why it is here']);
+    await expect(packages.getByRole('rowheader')).toHaveCount(16);
+
+    const headers = page.getByRole('table', { name: /^Headers sent with every page and file/ });
+    await expect(headers.getByRole('columnheader')).toHaveText(['Header', 'Value', 'What it does']);
+    // The preview server sends these too: what the page prints is what the page came with.
+    const sent = (await page.request.get('/colophon')).headers();
+    const row = headers.getByRole('row').filter({ hasText: 'Permissions-Policy' });
+    await expect(row.getByRole('cell').first()).toHaveText(sent['permissions-policy'] ?? '');
+  });
+
+  test('the licence of each typeface is served as text', async ({ page }) => {
+    await page.goto('/colophon');
+    for (const [name, project] of [
+      ['Besley', 'The Besley Project Authors'],
+      ['Libre Franklin', 'The Libre Franklin Project Authors'],
+    ] as const) {
+      const href = await page.getByRole('link', { name, exact: true }).getAttribute('href');
+      const response = await page.request.get(href ?? '');
+      expect(response.status()).toBe(200);
+      expect(response.headers()['content-type']).toBe('text/plain; charset=utf-8');
+      expect(await response.text()).toContain(project);
+      expect(await response.text()).toContain('SIL OPEN FONT LICENSE Version 1.1');
+    }
+  });
 });
 
 test.describe('on a phone', () => {
@@ -132,6 +187,16 @@ test.describe('on a phone', () => {
     const [name, says] = [row.getByRole('rowheader'), row.getByRole('cell').first()];
     const [above, below] = [await name.boundingBox(), await says.boundingBox()];
     expect(below?.y ?? 0).toBeGreaterThanOrEqual((above?.y ?? 0) + (above?.height ?? 0));
+  });
+
+  test('/colophon breaks a long value inside its row', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.goto('/colophon');
+    const cells = page.getByRole('table', { name: /^Headers sent/ }).getByRole('cell');
+    const over = await cells.evaluateAll(
+      (all) => all.filter((cell) => cell.scrollWidth > cell.clientWidth).length,
+    );
+    expect(over).toBe(0);
   });
 
   test('/method scrolls the worked history inside its own box, by keyboard too', async ({
