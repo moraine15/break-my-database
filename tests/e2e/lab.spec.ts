@@ -856,7 +856,11 @@ for (const [name, hash] of [
 
 // Planted bugs, chaos and New run.
 
-/** The ids and classes of the page's elements in the red, other than inside a broken row. */
+/**
+ * The ids and classes of the page's elements in the red, other than inside a broken row. With
+ * reduced motion every change of style takes a millisecond (base.css), so right after the badge
+ * changes its colour can still be read as the old one: a test asks until both are red.
+ */
 async function inTheRed(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const signal = getComputedStyle(document.documentElement).getPropertyValue('--signal').trim();
@@ -908,7 +912,7 @@ test('a planted bug whose known run the checker catches: read from memory, run t
   const sentence = (await broken.locator('.lab-detail').textContent()) ?? '';
   expect(sentence.length).toBeGreaterThan(20);
   await expect(page.locator('#lab-announce')).toHaveText(sentence);
-  expect(await inTheRed(page)).toEqual(['is-broken', 'lab-verdict']);
+  await expect.poll(() => inTheRed(page)).toEqual(['is-broken', 'lab-verdict']);
   await expect(page.locator('#lab-real-bug')).toBeHidden();
 });
 
@@ -927,7 +931,7 @@ test('a planted bug aimed at by hand: forget the vote breaks a rule', async ({ p
   });
   await expect(page.locator('#lab-verdict')).toHaveText('Rule broken: one leader per term');
   await expect(page.locator('#lab-announce')).toHaveText(/^A rule was broken: one leader per term/);
-  expect(await inTheRed(page)).toEqual(['is-broken', 'lab-verdict']);
+  await expect.poll(() => inTheRed(page)).toEqual(['is-broken', 'lab-verdict']);
   await expect(page.locator('#lab-real-bug')).toBeHidden();
 });
 
@@ -988,7 +992,7 @@ test('vote for anyone with chaos on at its hunted seed breaks a rule, and no "re
   await expect(badge).toHaveText(/^Rule broken: /);
   await expect(badge).toHaveClass(/\bis-broken\b/);
   await expect(page.locator('#lab-announce')).toHaveText(/^A rule was broken: /);
-  expect(await inTheRed(page)).toEqual(['is-broken', 'lab-verdict']);
+  await expect.poll(() => inTheRed(page)).toEqual(['is-broken', 'lab-verdict']);
   await expect(page.locator('#lab-real-bug')).toBeHidden();
 });
 
