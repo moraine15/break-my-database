@@ -190,26 +190,6 @@ body:has(.lab) {
   color: var(--ink-soft);
 }
 
-/* The trace's key: each swatch is the mark it explains. */
-.trace-key {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) 0.875rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.trace-key li {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.trace-key-swatch {
-  flex: none;
-}
-
 .lab-trace {
   margin: 0;
 }

@@ -328,6 +328,27 @@ a:hover {
   fill: var(--paper);
 }
 
+/* The trace's key, on the Lab and the method page: each swatch is the mark it explains. */
+.trace-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) 0.875rem;
+  margin: 0;
+  padding: 0;
+  font-size: var(--step-small);
+  list-style: none;
+}
+
+.trace-key li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.trace-key-swatch {
+  flex: none;
+}
+
 /* An archive picture. It takes the width it is given and its own shape, or the box a page gives. */
 .picture {
   display: block;

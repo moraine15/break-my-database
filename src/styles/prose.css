@@ -227,25 +227,8 @@ figcaption {
   max-width: 30rem;
 }
 
-/* The key as on the Lab's page: each swatch is the mark it explains. */
-.trace-key {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) 0.875rem;
-  margin: var(--space-3) 0 0;
-  padding: 0;
-  font-size: var(--step-small);
-  list-style: none;
-}
-
-.trace-key li {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.trace-key-swatch {
-  flex: none;
+.timetable-pair .trace-key {
+  margin-top: var(--space-3);
 }
 
 .timetable-words {
