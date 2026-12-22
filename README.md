@@ -12,7 +12,7 @@ The five rules look inside the servers. The checker looks only at what the clien
 
 - `forget-the-vote` needs a server to crash and come back between two requests for its vote in the same term.
 - `trust-the-clock` needs the leader's clock to slow down and the leader to be cut off while its lease still runs.
-- `count-old-terms` needs a leader to come back to followers that lack at least 64 of its old entries, the last of them not committed. Random faults never built that up in those seeds.
+- `count-old-terms` needs a newly elected leader to meet a server that lacks at least 64 of its old entries, so that one message carries old entries alone. Then a server without those entries has to win an election before three servers hold an entry of that leader's new term.
 
 For those three a run aimed at the bug places each fault at an exact time. `src/engine/search/known.ts` keeps one failing run for each of the eight bugs, `pnpm trace --known <name>` prints it, and `tests/engine/bugs/matrix.test.ts` checks that each still fails and that each runs clean without its bug.
 

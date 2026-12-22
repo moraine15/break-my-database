@@ -72,7 +72,7 @@ const missed: { bug: PlantedBug; needs: string }[] = [
   },
   {
     bug: 'count-old-terms',
-    needs: `A leader has to come back to followers that lack at least ${String(MAX_BATCH)} of its old entries, the last of them not committed. One message carries ${String(MAX_BATCH)}, and a shorter backlog arrives together with an entry of the new term, which makes committing it correct.`,
+    needs: `A newly elected leader has to meet a server that lacks at least ${String(MAX_BATCH)} of its old entries: one message carries ${String(MAX_BATCH)}, and a shorter backlog arrives together with an entry of the new term, which makes committing it correct. Then a server without the old ones has to win an election before three servers hold that new entry.`,
   },
 ];
 

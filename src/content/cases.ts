@@ -143,7 +143,7 @@ export const cases: Readonly<Record<PlantedBug, Case>> = {
     catches:
       'The rule “leader completeness” catches it first. No client had been told that these entries succeeded, so the checker finds an order for every answer in this run.',
     found:
-      'This run was aimed by hand. Random faults showed no failure in {{hunt.limit}} seeds. A leader sends at most {{batch.max}} entries in one message, so it must come back with at least that many old ones for a message to carry none of its own term, and ordinary traffic never builds that up. Here {{old}} is cut off for {{away}}\u00a0s to collect them.',
+      'This run was aimed by hand. Random faults showed no failure in {{hunt.limit}} seeds. A leader sends at most {{batch.max}} entries in one message, so a server must lack at least that many old ones for a message to carry none of the new term. Then a server without those entries must win an election before three servers hold an entry of the new term. Here {{old}} is cut off for {{away}}\u00a0s to collect them.',
   },
 
   'forget-the-vote': {
