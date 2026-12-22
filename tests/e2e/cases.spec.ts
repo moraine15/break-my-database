@@ -43,7 +43,7 @@ test.describe('without script', () => {
   }) => {
     test.setTimeout(90_000);
     await page.goto('/cases');
-    await expect(page.getByRole('heading', { level: 2 })).toHaveText([
+    await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveText([
       'Five that break a rule',
       'Three only the checker sees',
     ]);
@@ -96,7 +96,7 @@ test.describe('without script', () => {
     test(`/cases/${bug} tells its case from top to bottom`, async ({ page }) => {
       const { told, said, detail, strip, code, rest } = casePage(bug);
       await page.goto(`/cases/${bug}`);
-      await expect(page.getByRole('heading')).toHaveText([
+      await expect(page.getByRole('main').getByRole('heading')).toHaveText([
         told.title,
         'What it lets happen',
         'The run that fails',
