@@ -137,10 +137,11 @@ async function liveHome(page: Page, within = LIVE_WITHIN): Promise<void> {
 }
 
 /** Every run of the page plays at this speed, instead of 1/20. */
-const playAt = (page: Page, speed: string): Promise<void> =>
-  page.addInitScript((value) => {
+async function playAt(page: Page, speed: string): Promise<void> {
+  await page.addInitScript((value) => {
     (window as unknown as Watched).__speed = value;
   }, speed);
+}
 
 const silence = (page: Page): Promise<void> =>
   page.evaluate(() => {
