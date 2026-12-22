@@ -127,7 +127,7 @@ body:has(.lab) {
 .lab-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: 'trace' 'cluster' 'faults' 'inject' 'verdict' 'events' 'bug';
+  grid-template-areas: 'trace' 'cluster' 'faults' 'inject' 'verdict' 'events' 'bug' 'hunt';
   gap: var(--gap);
   margin-top: var(--space-4);
 }
@@ -164,6 +164,10 @@ body:has(.lab) {
 
 .panel--bug {
   grid-area: bug;
+}
+
+.panel--hunt {
+  grid-area: hunt;
 }
 
 .panel-head {
@@ -532,12 +536,13 @@ button.lab-control:active:not(:disabled) {
 
   .lab-grid {
     grid-template-columns: minmax(0, 23.5rem) minmax(0, 1fr);
-    grid-template-rows: auto auto auto 1fr auto auto;
+    grid-template-rows: auto auto auto auto 1fr auto auto;
     grid-template-areas:
       'trace cluster'
       'trace faults'
       'trace verdict'
       'trace bug'
+      'trace hunt'
       'inject inject'
       'events events';
   }
@@ -556,18 +561,21 @@ button.lab-control:active:not(:disabled) {
   }
 
   .lab-grid {
-    grid-template-rows: none;
+    grid-template-rows: auto auto auto auto 1fr auto;
     grid-template-areas:
       'trace cluster'
       'trace verdict'
       'trace faults'
       'inject bug'
+      'inject hunt'
       'events events';
     align-items: stretch;
   }
 
-  /* Beside the tall faults panel the planted bug keeps its own height: no stretched blank. */
-  .panel--bug {
+  /* Beside the tall fault forms the planted bug and the hunt keep their own heights, one under the
+     other: no stretched blank. */
+  .panel--bug,
+  .panel--hunt {
     align-self: start;
   }
 
@@ -648,6 +656,12 @@ button.lab-control:active:not(:disabled) {
 
 .lab-known {
   font-weight: 600;
+}
+
+/* The hunt: what it does, how far it is or what it found, and its buttons. */
+.lab-hunt {
+  display: grid;
+  gap: var(--space-3);
 }
 
 .lab-real-bug {

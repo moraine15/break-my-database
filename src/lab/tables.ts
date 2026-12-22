@@ -25,7 +25,7 @@ const RULES: Record<InvariantName, null> = {
 const name = (node: number) => `n${String(node + 1)}`;
 const capital = (words: string) => `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 /** A time to the hundredth that has passed: 4120500 is "4.12". */
-const hundredths = (time: Micros) => {
+export const hundredths = (time: number): string => {
   const counted = Math.floor(time / 10_000);
   return `${String(Math.floor(counted / 100))}.${String(counted % 100).padStart(2, '0')}`;
 };

@@ -11,6 +11,7 @@ import { eventText, invariantWords, seconds, seedText } from '../engine/record/p
 import { SERVERS } from '../engine/run.ts';
 import { PLANTED_BUGS } from '../engine/raft/bugs.ts';
 import { FAULT_BOUNDS, SPEED_CHOICES } from '../lab/controls.ts';
+import { HUNT_SEEDS } from '../lab/hunt.ts';
 import Base from '../layouts/Base.astro';
 import '../styles/lab.css';
 
@@ -455,6 +456,28 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
           <button type="button" class="lab-control" id="lab-to-failure" hidden>
             Run to the failure
           </button>
+        </div>
+      </LabPanel>
+
+      <LabPanel id="hunt" title="Hunt" area="hunt" hidden>
+        <div class="lab-hunt">
+          <p id="lab-hunt-about">
+            Runs up to {HUNT_SEEDS.toLocaleString('en')} seeds with random faults until the check
+            catches a failure, then cuts that run down to the faults that matter. With no planted
+            bug chosen, it looks for a real bug in the database.
+          </p>
+          <p class="num" id="lab-hunt-said" hidden></p>
+          <div class="lab-buttons">
+            <button type="button" class="lab-control" id="lab-hunt-to-failure" hidden>
+              Run to the failure
+            </button>
+            <button type="button" class="lab-control" id="lab-hunt-cancel" hidden>
+              Cancel
+            </button>
+            <button type="button" class="lab-control" id="lab-hunt-start">
+              Hunt for a failing seed
+            </button>
+          </div>
         </div>
       </LabPanel>
     </div>

@@ -29,6 +29,7 @@ import {
 } from './controls.ts';
 import type { Control, FaultFields, Moment, Where } from './controls.ts';
 import type { Fault } from '../engine/kernel/faults.ts';
+import { findHuntPanel, huntMessage } from './hunt.ts';
 import type { FromWorker, Speed } from './protocol.ts';
 import type { TimedRow } from './tables.ts';
 import {
@@ -40,6 +41,7 @@ import {
   fillFaults,
   fillVerdict,
   fillWaiting,
+  hundredths,
   verdictRows,
   verdictSaid,
 } from './tables.ts';
@@ -58,6 +60,9 @@ import workerUrl from './worker.ts?worker&url';
 // where the recording stops give way to the live state. The page shows one moment of the run: the
 // newest while it follows the run, or the one the time slider points at; the worker is asked to go
 // there once the slider has rested.
+//
+// While a hunt is under way (hunt.ts) every other control that acts on the run waits: the run is
+// where it was, and either stays so or gives way to the run the hunt found.
 
 type State = Extract<FromWorker, { kind: 'state' }>;
 
@@ -94,12 +99,6 @@ function randomLow(): number {
 
 /** A fresh run: calm, no bug, no fault, and a random seed. */
 const fresh = (): RunDescription => newRun(null, false, randomLow());
-
-/** A time in microseconds as seconds to the hundredth that has passed: 1204500 is "1.20". */
-function hundredths(time: number): string {
-  const counted = Math.floor(time / 10_000);
-  return `${String(Math.floor(counted / 100))}.${String(counted % 100).padStart(2, '0')}`;
-}
 
 const SPEEDS: Record<Speed, string> = {
   fiftieth: 'at 1/50 speed',
@@ -226,6 +225,7 @@ const toFailure = document.getElementById('lab-to-failure') as HTMLButtonElement
 const realBug = document.getElementById('lab-real-bug');
 const report = document.getElementById('lab-report');
 const injectPanel = document.getElementById('inject')?.closest('section') ?? null;
+const hunt = findHuntPanel();
 const faultForms = [...document.querySelectorAll<HTMLFormElement>('#lab-inject form[data-fault]')];
 if (
   status !== null &&
@@ -265,7 +265,8 @@ if (
   toFailure !== null &&
   realBug !== null &&
   report !== null &&
-  injectPanel !== null
+  injectPanel !== null &&
+  hunt !== null
 ) {
   const stillStatus = status.textContent;
   const stillCaption = [...caption.childNodes];
@@ -291,8 +292,8 @@ if (
   // The description of the run as it started, and how it was opened.
   let started: RunDescription | null = null;
   let opened: Extract<FromWorker, { kind: 'started' }>['opened'] = 'fresh';
-  // The run reopened after a lost stretch of trace was a known run.
-  let keepKnown = false;
+  // The run reopened after a lost stretch of trace was a known run, or one a hunt found: it still is.
+  let keepAs: 'known' | 'hunt' | null = null;
   // Every trace entry of this timeline the page has been sent, by index.
   let trace: TraceEvent[] = [];
   // The faults up to the moment shown, and what they were worked out for.
@@ -371,7 +372,7 @@ if (
     // Its name says what it will do, so it carries no pressed state; it looks pressed in.
     play.textContent = playing ? 'Pause' : 'Play';
     play.classList.toggle('is-playing', playing);
-    const working = ready && !replaying;
+    const working = ready && !replaying && !hunt.working();
     const on = here === null || !working ? null : enabled(here);
     const off = new Map<HTMLElement, boolean>([
       [back, on?.back !== true],
@@ -380,7 +381,7 @@ if (
       [cut, !working],
       [slider, !working],
       [speed, !working],
-      [copy, !working],
+      [copy, !ready || replaying],
     ]);
     // A control turned off under the keyboard's focus would drop it: it goes to Play first.
     const focused = document.activeElement;
@@ -393,13 +394,17 @@ if (
     cut.disabled = !working;
     slider.disabled = !working;
     speed.disabled = !working;
-    copy.disabled = !working;
-    // Starting another run works at any time but while a link replays: these are not turned off
-    // between runs, so that the keyboard's focus stays where the visitor left it.
-    newButton.disabled = replaying;
-    chaosButton.disabled = replaying || started === null;
-    bugSelect.disabled = replaying;
+    // The run does not move while a hunt is under way: its link can still be copied.
+    copy.disabled = off.get(copy) === true;
+    // Starting another run or a hunt works at any time but while a link replays or a hunt is under
+    // way: these are not turned off between runs, so that the keyboard's focus stays where the
+    // visitor left it.
+    newButton.disabled = replaying || hunt.working();
+    chaosButton.disabled = replaying || hunt.working() || started === null;
+    bugSelect.disabled = replaying || hunt.working();
+    hunt.start.disabled = replaying;
     toFailure.disabled = !working;
+    hunt.toFailure.disabled = !working;
     for (const form of faultForms) {
       const fields = form.querySelector('fieldset');
       if (fields !== null) fields.disabled = !working;
@@ -434,7 +439,7 @@ if (
   /** Sends what a control asks for, at the moment the page shows. */
   const act = (control: Control): void => {
     const here = where();
-    if (here === null || !ready || replaying) return;
+    if (here === null || !ready || replaying || hunt.working()) return;
     const messages = messagesFor(control, here);
     if (messages.length === 0) return;
     seekLater.drop();
@@ -450,10 +455,20 @@ if (
     ask();
   };
 
-  /** Hides Run to the failure or shows it; hidden under the keyboard's focus, it hands it to Play. */
-  const hideToFailure = (hidden: boolean): void => {
-    if (hidden && document.activeElement === toFailure) play.focus();
-    toFailure.hidden = hidden;
+  /**
+   * Shows Run to the failure in the panel that loaded a run known to fail, until it has failed:
+   * the planted bug's, or the hunt's that says what it found. Neither shows while no run is there.
+   * Hidden under the keyboard's focus, it hands it to Play.
+   */
+  const showToFailure = (run = true): void => {
+    const { failed } = verdictSaid(verdict);
+    for (const [button, shown] of [
+      [toFailure, run && opened === 'known' && !failed],
+      [hunt.toFailure, run && hunt.found() && !failed],
+    ] as const) {
+      if (!shown && document.activeElement === button) play.focus();
+      button.hidden = !shown;
+    }
   };
 
   /** The verdict beside the run's name: in words, and in the red with a word when it failed. */
@@ -475,7 +490,7 @@ if (
       report.setAttribute('href', address);
     }
     // The known run has failed: there is nothing left to run to.
-    hideToFailure(opened !== 'known' || said.failed);
+    showToFailure();
   };
 
   /** Says the verdict in the live region when it changes, and only then. */
@@ -536,7 +551,7 @@ if (
     bugMistake.textContent = plantedBug === null ? '' : PLANTED_BUG_MISTAKES[plantedBug];
     bugMistake.hidden = plantedBug === null;
     bugKnown.hidden = opened !== 'known';
-    hideToFailure(opened !== 'known' || verdictSaid(verdict).failed);
+    showToFailure();
     bugChoice.hidden = false;
     // The choice shows the run's own bug, whoever chose it: a link, a restart or the visitor.
     bugSelect.value = plantedBug ?? '';
@@ -570,6 +585,7 @@ if (
     meta.hidden = true;
     runRow.hidden = false;
     injectPanel.hidden = false;
+    hunt.panel.hidden = false;
     transport.hidden = false;
     cut.hidden = false;
     showVerdict();
@@ -714,6 +730,8 @@ if (
     transport.hidden = true;
     runRow.hidden = true;
     injectPanel.hidden = true;
+    hunt.reset();
+    hunt.panel.hidden = true;
     bugChoice.hidden = true;
     bugMistake.hidden = true;
     bugKnown.hidden = true;
@@ -755,7 +773,7 @@ if (
       bugSaid.textContent = 'Waiting for the run';
       bugMistake.hidden = true;
       bugKnown.hidden = true;
-      hideToFailure(true);
+      showToFailure(false);
       realBug.hidden = true;
       timeSaid.textContent = '0.00 s';
       caption.textContent = 'Waiting for the run';
@@ -800,8 +818,9 @@ if (
     }
     const link = state?.link ?? null;
     reopening = true;
-    // A known run comes back from its link: it is still the run known to fail.
-    keepKnown = opened === 'known' && link !== null;
+    // A known run, or one a hunt found, comes back from its link: it still fails as it was said to.
+    keepAs = link === null ? null : hunt.found() ? 'hunt' : opened === 'known' ? 'known' : null;
+    if (keepAs !== 'hunt') hunt.reset();
     const said = link === null ? REFRESHED : REOPENED;
     // A fresh run in its place has no replay to wait for: its first state is the run back whole.
     freshAfterGap = link === null;
@@ -826,6 +845,7 @@ if (
           // longer holds the link that could not be read. Nothing of the link reaches the page.
           carried = `This link could not be read (${message.reason ?? 'no reason given'}). Here is a fresh run instead.`;
           history.replaceState(null, '', `${location.pathname}${location.search}`);
+          hunt.reset();
           forget();
           speed.value = 'twentieth';
           lab.send({ kind: 'start', description: fresh() });
@@ -836,8 +856,14 @@ if (
         run = seedText(message.description.seed);
         plantedBug = message.description.plantedBug;
         started = message.description;
-        opened = keepKnown && message.opened === 'link' ? 'known' : message.opened;
-        keepKnown = false;
+        opened = keepAs !== null && message.opened === 'link' ? keepAs : message.opened;
+        keepAs = null;
+        // What the panel says of a hunt goes with its run. A hunt under way is not about this run:
+        // it found it and ends next, or was asked for just after it. Whatever ends a hunt from the
+        // page's side (a link in the address, a restart) has put the panel back already.
+        if (opened !== 'hunt' && !hunt.working()) hunt.reset();
+        // A run starts at the default speed, whatever the last one ran at.
+        if (message.opened === 'hunt') speed.value = 'twentieth';
         // Another run than the address's: the address no longer names it, so that a reload, a
         // restart or a shared address bar does not bring back the old run.
         if (message.opened !== 'link' && linkIn(location.hash) !== null) {
@@ -930,6 +956,16 @@ if (
         askedFrom = null;
         showControls();
         break;
+      case 'hunt-progress':
+        hunt.progress(message);
+        break;
+      case 'hunt-done':
+        if (!hunt.working()) break;
+        // The visitor asked for this and may be anywhere on the page when it comes: it is said in
+        // the live region too, once.
+        announce.textContent = hunt.end(message, started?.chaos.messages === true);
+        showControls();
+        break;
       default:
         break;
     }
@@ -944,6 +980,7 @@ if (
     notice = `${said} `;
     noticeEnds = null;
     run = '';
+    hunt.reset();
     forget();
     say('');
     if (isLive()) status.textContent = said;
@@ -965,11 +1002,11 @@ if (
   };
 
   newButton.addEventListener('click', () => {
-    if (replaying) return;
+    if (replaying || hunt.working()) return;
     startRun(newRun(plantedBug, started !== null && hasChaos(started.chaos), randomLow()), '');
   });
   chaosButton.addEventListener('click', () => {
-    if (replaying || started === null) return;
+    if (replaying || hunt.working() || started === null) return;
     const switched = chaosSwitched(started);
     // The faults the run had: its own planned ones, and the visitor's, which are in its link.
     const decoded = state === null ? null : decodeRunLink(state.link);
@@ -984,7 +1021,7 @@ if (
     );
   });
   bugSelect.addEventListener('change', () => {
-    if (replaying) return;
+    if (replaying || hunt.working()) return;
     const bug = PLANTED_BUGS.find((name) => name === bugSelect.value);
     if (bug === undefined) {
       startRun(newRun(null, started !== null && hasChaos(started.chaos), randomLow()), '');
@@ -997,8 +1034,27 @@ if (
     speed.value = 'twentieth';
     lab.send({ kind: 'known', plantedBug: bug });
   });
-  toFailure.addEventListener('click', () => {
-    act('to-the-failure');
+  for (const button of [toFailure, hunt.toFailure]) {
+    button.addEventListener('click', () => {
+      act('to-the-failure');
+    });
+  }
+  hunt.start.addEventListener('click', () => {
+    if (replaying || hunt.working()) return;
+    // The slider has not rested: the run goes where it points before the hunt holds it there.
+    if (seekLater.pending() && shown !== null) lab.send({ kind: 'seek', events: shown });
+    seekLater.drop();
+    say('');
+    announce.textContent = '';
+    // The bug the select shows: the run just asked for with it may not have started yet.
+    const bug = PLANTED_BUGS.find((name) => name === bugSelect.value) ?? null;
+    const message = huntMessage(bug, randomLow());
+    hunt.begin({ from: message.from, bug });
+    lab.send(message);
+    showControls();
+  });
+  hunt.cancel.addEventListener('click', () => {
+    lab.send({ kind: 'cancel' });
   });
 
   copy.addEventListener('click', () => {
@@ -1047,7 +1103,7 @@ if (
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       const here = where();
-      if (here === null || !ready || replaying || said === null) return;
+      if (here === null || !ready || replaying || hunt.working() || said === null) return;
       const data = new FormData(form);
       const text = (key: string): string | undefined => {
         const value = data.get(key);
@@ -1086,7 +1142,7 @@ if (
     act('speed');
   });
   slider.addEventListener('input', () => {
-    if (!ready || state === null) return;
+    if (!ready || state === null || hunt.working()) return;
     // The visitor takes the slider: a playing run stops where it is, and the picture goes at once
     // where the slider points; the worker follows once the slider rests.
     if (state.playing) lab.send({ kind: 'pause' });
@@ -1119,13 +1175,14 @@ if (
     seekLater.drop();
     restarts = 0;
     carried = '';
+    hunt.reset();
     forget();
     say('');
     lab.send({ kind: 'open', link });
     // The page has forgotten the old run already: whatever is still on its way from it (a batch, a
     // state) is ignored until the link's run starts, as for a damaged link.
     reopening = true;
-    keepKnown = false;
+    keepAs = null;
   });
   document.addEventListener('visibilitychange', ask);
   wide.addEventListener('change', shape);
