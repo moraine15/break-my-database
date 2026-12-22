@@ -117,9 +117,9 @@ function moment(time: number, digits = 2): string {
   const part = SECOND / 10 ** digits;
   return (Math.floor(time / part) / 10 ** digits).toFixed(digits);
 }
-/** What a write puts where: "z = 966". */
+/** What a write puts where, held on one line: "z = 966". */
 const setting = ({ op }: Operation): string =>
-  op.kind === 'write' ? `${op.key} = ${String(op.value)}` : '';
+  op.kind === 'write' ? `${op.key}\u00a0=\u00a0${String(op.value)}` : '';
 /** A length of time in seconds, rounded. */
 const lasting = (time: number, digits = 2): string => (time / SECOND).toFixed(digits);
 const inMilliseconds = (time: number, digits = 0): string => (time / MILLISECOND).toFixed(digits);
