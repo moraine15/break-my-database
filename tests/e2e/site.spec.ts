@@ -1,6 +1,7 @@
 import { request as send } from 'node:http';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { caption, finding } from '../../src/picture/model.ts';
 import { recordedRun } from '../../src/build/recorded-run.ts';
 import { micros } from '../../src/engine/kernel/units.ts';
@@ -61,6 +62,14 @@ for (const path of addresses) {
   });
 }
 
+/**
+ * Keeps `/` and `/lab` the still pages they are built as: with no worker the live picture never
+ * takes the still one's place, so a test does not find the one and then look at the other.
+ */
+async function holdStill(page: Page): Promise<void> {
+  await page.route(/\/_astro\/worker-[\w-]+\.js$/, (route) => route.abort());
+}
+
 test.describe('accessibility', () => {
   // The checker injects its own script, which the site's policy rightly refuses,
   // so these pages are loaded with the policy bypassed. Nothing else is.
@@ -68,6 +77,7 @@ test.describe('accessibility', () => {
 
   for (const path of [...addresses, '/no-such-page']) {
     test(`${path} has no detectable accessibility problem`, async ({ page }) => {
+      await holdStill(page);
       await page.goto(path);
       expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     });
@@ -329,6 +339,7 @@ test.describe('the Lab', () => {
       viewport: { width: 390, height: 844 },
     });
     const page = await context.newPage();
+    await holdStill(page);
     await page.goto('/lab');
     await expect(page.getByRole('img', { name: /^The trace of run/ })).toHaveCount(1);
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
@@ -362,14 +373,24 @@ for (const path of ['/', '/lab']) {
   test(`every focusable element on ${path} shows a ring that stands out from what is behind it`, async ({
     page,
   }) => {
+    // The live page, at rest: its controls are there, and nothing comes or goes under the Tab key.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto(path);
-    const seen: number[] = [];
-    // Tab until the focus comes round again; a page has far fewer than sixty stops.
-    for (let stop = 0; stop < 60; stop += 1) {
+    await expect(page.locator(path === '/lab' ? '#lab-play' : '#break-it')).toBeVisible({
+      timeout: 15_000,
+    });
+    let seen = 0;
+    // Tab until the focus comes round again; a page has fewer than eighty stops.
+    for (let stop = 0; stop < 80; stop += 1) {
       await page.keyboard.press('Tab');
       const ring = await page.evaluate(() => {
         const focused = document.activeElement;
-        if (focused === null || focused === document.body) return null;
+        const kept = window as unknown as { __ringed?: Set<Element> };
+        kept.__ringed ??= new Set();
+        if (focused === null || focused === document.body || kept.__ringed.has(focused)) {
+          return null;
+        }
+        kept.__ringed.add(focused);
         const style = getComputedStyle(focused);
         // What the ring is seen against: the nearest ancestor with a background of its own.
         let behind = focused.parentElement;
@@ -380,7 +401,6 @@ for (const path of ['/', '/lab']) {
           behind = behind.parentElement;
         }
         return {
-          place: [...document.querySelectorAll('*')].indexOf(focused),
           name: `${focused.tagName} ${focused.textContent.trim()}`,
           style: style.outlineStyle,
           width: style.outlineWidth,
@@ -388,14 +408,14 @@ for (const path of ['/', '/lab']) {
           ground,
         };
       });
-      if (ring === null || seen.includes(ring.place)) break;
-      seen.push(ring.place);
+      if (ring === null) break;
+      seen += 1;
       expect(ring.style, ring.name).not.toBe('none');
       expect(Number.parseFloat(ring.width), ring.name).toBeGreaterThanOrEqual(2);
       expect(ring.colour, ring.name).toMatch(/^rgb\(/);
       expect(contrast(ring.colour, ring.ground), ring.name).toBeGreaterThanOrEqual(3);
     }
-    expect(seen.length).toBeGreaterThanOrEqual(4);
+    expect(seen).toBeGreaterThanOrEqual(path === '/lab' ? 40 : 4);
   });
 }
 
@@ -415,6 +435,7 @@ for (const path of ['/', '/lab']) {
 
   test(`${path} shows the tall trace, time running downward, on a phone`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
+    await holdStill(page);
     await page.goto(path);
     const trace = page.getByRole('img', { name: /^The trace of run/ });
     await expect(trace).toHaveCount(1);
