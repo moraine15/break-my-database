@@ -2,10 +2,30 @@ import { describe, expect, it } from 'vitest';
 import { casePages } from '../../src/build/cases.ts';
 import { recordedRun } from '../../src/build/recorded-run.ts';
 import { CASE_ORDER } from '../../src/content/cases.ts';
+import { credits } from '../../src/content/credits.ts';
+import type { Credit, PictureName } from '../../src/content/credits.ts';
 import { site } from '../../src/site.config';
 import { pages } from '../support/pages';
 
 const pick = (html: string, pattern: RegExp): string | undefined => pattern.exec(html)?.[1];
+
+/** Text as a page's source writes it. */
+const escaped = (text: string): string =>
+  text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+
+/** What a piece of a page says: its text, with every run of spaces as one. */
+const plain = (html: string): string =>
+  html
+    .split(/<[^>]*>/)
+    .join('')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#39;', "'")
+    .replaceAll(/\s+/g, ' ');
 
 describe('every built page', () => {
   it('is one of the pages this site is meant to have', () => {
@@ -69,9 +89,51 @@ describe('every built page', () => {
     expect(new Set(titles).size).toBe(titles.length);
   });
 
-  it.each(pages)('$file credits the author', ({ html }) => {
-    expect(html).toContain('Made by <a href="https://piercejosse.my.id/">Pierce Josse</a>');
-    expect(html).toContain('href="https://github.com/moraine15"');
+  it.each(pages)('$file ends with the back of the card, which says who made it', ({ html }) => {
+    expect(html.match(/<footer[\s>]/g)).toHaveLength(1);
+    const foot = /<footer[\s\S]*<\/footer>/.exec(html)?.[0] ?? '';
+    for (const words of [
+      'Report what breaks',
+      'Made by Pierce Josse',
+      '© 2026 Pierce Josse. Code under the MIT licence.',
+    ]) {
+      expect(foot).toContain(words);
+    }
+    const links = [...foot.matchAll(/<a href="([^"]+)">\s*([^<]*?)\s*<\/a>/g)].map((link) => [
+      link[2],
+      link[1],
+    ]);
+    expect(links.slice(0, 4)).toEqual([
+      ['piercejosse.my.id', 'https://piercejosse.my.id/'],
+      ['github.com/moraine15', 'https://github.com/moraine15'],
+      ['Source code of this site', 'https://github.com/moraine15/break-my-database'],
+      ['Colophon', '/colophon'],
+    ]);
+    // Nothing in it speaks up by itself: the Lab has its own live regions.
+    expect(foot).not.toMatch(/aria-live|role="(?:status|alert|log)"/);
+  });
+
+  it.each(pages)('$file credits the pictures it shows, each once, and no other', ({ html }) => {
+    const foot = /<footer[\s\S]*<\/footer>/.exec(html)?.[0] ?? '';
+    const shown = Object.entries(credits)
+      .filter(([, picture]: [string, Credit]) =>
+        [...picture.files, ...(picture.stamp === undefined ? [] : [picture.stamp])].some(
+          ({ file }) => html.includes(`/pictures/${file}`),
+        ),
+      )
+      .map(([name]) => name);
+    const credited = Object.entries(credits)
+      .filter(([, { source }]) => foot.split(`href="${escaped(source)}"`).length === 2)
+      .map(([name]) => name);
+    expect(shown).toContain('trainSchedule');
+    expect(credited).toEqual(shown);
+    // Word for word, with the licence's own link where it has one.
+    const said = plain(foot);
+    for (const name of credited) {
+      const { credit, licence }: Credit = credits[name as PictureName];
+      expect(said).toContain(credit);
+      if (licence.url !== null) expect(foot).toContain(`href="${licence.url}"`);
+    }
   });
 });
 
@@ -86,15 +148,6 @@ describe('the Lab page', () => {
     expect(checked).toBe(String(answered.length));
   });
 });
-
-/** Text as a page's source writes it. */
-const escaped = (text: string): string =>
-  text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
 
 describe('the page of a case', { timeout: 120_000 }, () => {
   it.each(CASE_ORDER)('of "%s" tells its known run, in the words the build fills in', (bug) => {

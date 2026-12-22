@@ -149,6 +149,39 @@ test('the preview server keeps an odd path encoded, on its own site, and keeps r
   expect(await ask(baseURL, '/')).toEqual([200, undefined]);
 });
 
+for (const path of ['/', '/lab', '/cases', '/no-such-page']) {
+  test(`${path} ends with the back of the card, one landmark beside the page's one main part`, async ({
+    page,
+  }) => {
+    for (const width of [320, 390, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(path);
+      await expect(page.getByRole('contentinfo')).toHaveCount(1);
+      await expect(page.getByRole('main')).toHaveCount(1);
+      const foot = page.getByRole('contentinfo');
+      await expect(foot.getByRole('heading', { name: 'Report what breaks' })).toBeVisible();
+      // The stamp is an ornament: the words say all there is to say.
+      await expect(foot.getByRole('img')).toHaveCount(0);
+      const measured = await foot.evaluate(async (footer) => {
+        await document.fonts.ready;
+        const heading = document.createRange();
+        const words = footer.querySelector('h2');
+        if (words !== null) heading.selectNodeContents(words);
+        return {
+          lines: new Set([...heading.getClientRects()].map(({ top }) => Math.round(top))).size,
+          sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          // A link in the address block is a target of its own; those inside a sentence are not.
+          small: [...footer.querySelectorAll('address a')]
+            .map((link) => link.getBoundingClientRect())
+            .filter(({ width: across, height }) => across < 44 || height < 24).length,
+        };
+      });
+      expect(measured, String(width)).toEqual({ lines: expect.any(Number), sideways: 0, small: 0 });
+      expect(measured.lines, String(width)).toBeLessThanOrEqual(2);
+    }
+  });
+}
+
 test('the page reads with scripts turned off', async ({ browser }) => {
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await context.newPage();

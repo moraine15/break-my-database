@@ -379,9 +379,140 @@ a:hover {
   margin-bottom: var(--space-5);
 }
 
-.site-footer {
-  padding: var(--space-6) calc(var(--frame) + var(--pad));
+/* The foot of every page: the back of the card. The other side of the paper is a step darker, its
+   top edge is cut in scallops, and the stamp is the one piece of the light paper on it. */
+.card-back {
+  --ring: var(--ring-on-paper);
+  --scallops: 12;
+  position: relative;
+  display: grid;
+  gap: var(--space-6);
+  width: calc(100% - 2 * var(--frame));
+  margin: calc(var(--space-8) + var(--space-5)) auto var(--space-6);
+  padding: var(--space-5) var(--pad) var(--space-4);
+  background: var(--paper-3);
+  color: var(--ink);
+}
+
+/* Half circles side by side, each as wide as its share of the card. */
+.card-back::before {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: calc(100% - 1px);
+  left: 0;
+  aspect-ratio: calc(var(--scallops) * 2) / 1;
+  background: inherit;
+  -webkit-mask: radial-gradient(50% 100% at bottom, #000 calc(100% - 1px), #0000) 0 0 /
+    calc(100% / var(--scallops)) 100%;
+  mask: radial-gradient(50% 100% at bottom, #000 calc(100% - 1px), #0000) 0 0 /
+    calc(100% / var(--scallops)) 100%;
+}
+
+.card-message h2 {
+  font-size: var(--step-head);
+  text-wrap: balance;
+}
+
+.card-message h2 + p {
+  margin-top: var(--space-4);
+}
+
+.card-address {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.card-address address {
+  font-style: normal;
+}
+
+.card-address ul {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card-address a {
+  display: inline-block;
+  padding-block: var(--space-1);
+}
+
+/* A stamp: the picture in a margin of paper, its four edges perforated. The mask is a row of round
+   holes along them, and all that lies inside. */
+.card-stamp {
+  --hole: 4px;
+  flex: none;
+  box-sizing: content-box;
+  width: 7rem;
+  aspect-ratio: 3 / 4;
+  padding: calc(var(--hole) * 2);
+  -webkit-mask:
+    radial-gradient(#0000 calc(var(--hole) * 0.6), #000 calc(var(--hole) * 0.6 + 0.5px)) round
+      calc(var(--hole) * -1) calc(var(--hole) * -1) / calc(var(--hole) * 2) calc(var(--hole) * 2),
+    linear-gradient(#000 0 0) 50% / calc(100% - var(--hole) * 2) calc(100% - var(--hole) * 2)
+      no-repeat;
+  mask:
+    radial-gradient(#0000 calc(var(--hole) * 0.6), #000 calc(var(--hole) * 0.6 + 0.5px)) round
+      calc(var(--hole) * -1) calc(var(--hole) * -1) / calc(var(--hole) * 2) calc(var(--hole) * 2),
+    linear-gradient(#000 0 0) 50% / calc(100% - var(--hole) * 2) calc(100% - var(--hole) * 2)
+      no-repeat;
+}
+
+.card-print {
+  display: grid;
+  gap: var(--space-4);
   font-size: var(--step-small);
+}
+
+.card-credits {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.card-credits ul {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card-print > p {
+  margin: 0;
+  justify-self: center;
+  text-align: center;
+}
+
+@media (min-width: 60rem) {
+  .card-back {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: var(--space-6);
+  }
+
+  .card-print {
+    grid-column: 1 / -1;
+  }
+}
+
+/* A phone: the card runs to both edges, with half as many scallops. */
+@media (max-width: 39.99rem) {
+  .card-back {
+    --scallops: 6;
+    margin-bottom: 0;
+  }
+
+  .card-address {
+    gap: var(--space-3);
+  }
+
+  .card-stamp {
+    width: min(5rem, 20vw);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
