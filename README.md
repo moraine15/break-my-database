@@ -25,7 +25,7 @@ Needs Node 24. It brings Corepack, and Corepack brings the pnpm version this pro
 ```sh
 corepack enable                          # once: puts pnpm on your path
 pnpm install
-pnpm exec playwright install chromium    # once: the browser the tests drive
+pnpm exec playwright install             # once: the three browsers the tests drive
 pnpm dev                                 # the site at http://localhost:4321
 pnpm check                               # lint, types, tests, build, browser tests
 pnpm bench                               # simulated events per second on this machine

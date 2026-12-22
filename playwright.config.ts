@@ -11,7 +11,13 @@ export default defineConfig({
   forbidOnly: onCi,
   reporter: onCi ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: { baseURL: `http://127.0.0.1:${String(port)}` },
-  projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],
+  // The whole suite runs in Chromium. The other two engines run only the file that proves a run is
+  // the same run in every engine, and that the Lab works under the content policy in each.
+  projects: [
+    { name: 'chromium', use: { browserName: 'chromium' } },
+    { name: 'firefox', use: { browserName: 'firefox' }, testMatch: 'engines.spec.ts' },
+    { name: 'webkit', use: { browserName: 'webkit' }, testMatch: 'engines.spec.ts' },
+  ],
   webServer: {
     command: `node tools/serve-dist.mjs --port ${String(port)}`,
     url: `http://127.0.0.1:${String(port)}`,

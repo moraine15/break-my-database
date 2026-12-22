@@ -1,0 +1,160 @@
+import { expect, test } from '@playwright/test';
+import type { Page, Worker } from '@playwright/test';
+import { recordedRun } from '../../src/build/recorded-run.ts';
+import { decodeRunLink, encodeRunLink } from '../../src/engine/record/link.ts';
+import { seedText } from '../../src/engine/record/print.ts';
+import { CHAOS, createRun, ENGINE_VERSION } from '../../src/engine/run.ts';
+import type { RunDescription } from '../../src/engine/run.ts';
+
+// The one file that runs in Chromium, Firefox and WebKit (playwright.config.ts): the same
+// description gives the same run in each of them as in Node, to the last event, and the Lab starts
+// its worker under the real content policy in each.
+
+const ANOTHER_VERSION =
+  'This link was made by another version of the engine. The replay below is what this version computes.';
+
+function chaosRun(low: number, plantedBug: RunDescription['plantedBug']): RunDescription {
+  return {
+    engineVersion: ENGINE_VERSION,
+    plantedBug,
+    chaos: CHAOS,
+    seed: { high: 0, low },
+    interventions: [],
+  };
+}
+
+const RUNS: readonly { readonly name: string; readonly description: RunDescription }[] = [
+  { name: 'a run with chaos on', description: chaosRun(0x9c41_07e3, null) },
+  {
+    name: 'a run with chaos on and a planted bug',
+    description: chaosRun(1, 'read-from-memory'),
+  },
+  { name: 'the recorded run, played on to its end', description: recordedRun().description },
+];
+
+/** The run as Node computes it, to its end. */
+function computedHere(description: RunDescription): { events: number; fingerprint: number } {
+  const run = createRun(description, { trace: false });
+  // Ends by itself: 120 simulated seconds or 60,000 events.
+  while (run.step());
+  return { events: run.events(), fingerprint: run.fingerprint() };
+}
+
+/** What the page did that it should not: a console message, an error, a violation of the policy. */
+interface Watched {
+  readonly problems: readonly string[];
+  /** The names of the Trusted Types policies the page made, or null where there are none to make. */
+  policies(): Promise<string[] | null>;
+}
+
+/** Watches the page from before its first script. */
+async function watch(page: Page): Promise<Watched> {
+  const problems: string[] = [];
+  page.on('console', (message) => problems.push(`${message.type()}: ${message.text()}`));
+  page.on('pageerror', (error) => problems.push(`error: ${error.message}`));
+  await page.exposeFunction('__violated', (directive: string) => {
+    problems.push(`policy violation: ${directive}`);
+  });
+  await page.addInitScript(() => {
+    interface Factory {
+      createPolicy: (name: string, rules: unknown) => unknown;
+    }
+    const seen = window as unknown as {
+      __violated: (directive: string) => void;
+      __policies: string[] | null;
+      trustedTypes?: Factory;
+    };
+    addEventListener('securitypolicyviolation', (event) => {
+      seen.__violated(event.violatedDirective);
+    });
+    seen.__policies = null;
+    if ('trustedTypes' in window && seen.trustedTypes !== undefined) {
+      const made: string[] = [];
+      seen.__policies = made;
+      const prototype = Object.getPrototypeOf(seen.trustedTypes) as Factory;
+      const real = Reflect.get(prototype, 'createPolicy');
+      prototype.createPolicy = function (this: Factory, name, rules) {
+        made.push(name);
+        return real.call(this, name, rules);
+      };
+    }
+  });
+  return {
+    problems,
+    policies: () =>
+      page.evaluate(() => (window as unknown as { __policies: string[] | null }).__policies),
+  };
+}
+
+test('the Lab starts its worker under the content policy, with Trusted Types or without', async ({
+  page,
+  browser,
+  browserName,
+}) => {
+  const watched = await watch(page);
+  const workers: Worker[] = [];
+  page.on('worker', (worker) => workers.push(worker));
+
+  await page.goto('/lab');
+  await expect(page.locator('#lab-status')).toHaveText(
+    /^Run [0-9A-F]{4}-[0-9A-F]{4}, playing at 1\/20 speed: /,
+    { timeout: 15_000 },
+  );
+  await expect(page.locator('canvas.lab-live')).toBeVisible({ timeout: 15_000 });
+  expect(workers).toHaveLength(1);
+  // Asked now, not when the worker was made: Firefox tells the test its address a little later.
+  expect(new URL(workers[0]?.url() ?? '', page.url()).pathname).toMatch(/^\/_astro\/[\w-]+\.js$/);
+
+  // Which way the worker's address went: through the one named policy, or its rule alone.
+  const policies = await watched.policies();
+  const way =
+    policies === null ? 'no Trusted Types, by the rule alone' : 'Trusted Types, by the policy';
+  console.log(`${browserName} ${browser.version()}: ${way}`);
+  if (policies !== null) expect(policies).toEqual(['lab-worker']);
+  expect(watched.problems).toEqual([]);
+});
+
+for (const { name, description } of RUNS) {
+  // A link with a wrong fingerprint shows that the page compares, and that the link it gives back
+  // holds what this browser computed: it can only have got the right one by running the run.
+  for (const made of ['right', 'wrong'] as const) {
+    test(`${name} is the run Node computes, opened from a link with the ${made} fingerprint`, async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const here = computedHere(description);
+      const link = encodeRunLink({
+        description,
+        events: here.events,
+        fingerprint: made === 'right' ? here.fingerprint : (here.fingerprint ^ 1) >>> 0,
+      });
+      const watched = await watch(page);
+      const started = performance.now();
+      await page.goto(`/lab#r=${link}`);
+      // A run that ends by its time is "paused" at its last event: only one step more would find
+      // that nothing is left. One that ends by its count of events is "finished" there.
+      await expect(page.locator('#lab-status')).toHaveText(
+        new RegExp(
+          `^Run ${seedText(description.seed)}, (paused|finished) at .*, ${here.events.toLocaleString('en')} events\\.$`,
+        ),
+        { timeout: 90_000 },
+      );
+      const took = Math.round(performance.now() - started);
+      const copy = page.getByRole('button', { name: 'Copy link' });
+      await expect(copy).toBeEnabled();
+      await expect(page.locator('#lab-note')).toHaveText(made === 'right' ? '' : ANOTHER_VERSION);
+
+      await copy.click();
+      await expect(page.locator('#lab-copy-said')).not.toBeEmpty();
+      const address = page.url();
+      const given = decodeRunLink(address.slice(address.indexOf('#r=') + 3));
+      if (!given.ok) throw new Error(given.reason);
+      test.info().annotations.push({
+        type: 'fingerprint',
+        description: `Node ${here.fingerprint.toString(16)}, browser ${given.link.fingerprint.toString(16)}, ${String(here.events)} events, opened and replayed in ${String(took)} ms`,
+      });
+      expect(given.link).toEqual({ description, ...here });
+      expect(watched.problems).toEqual([]);
+    });
+  }
+}
