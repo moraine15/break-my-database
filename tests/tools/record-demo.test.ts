@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { decodeRunLink } from '../../src/engine/record/link.ts';
@@ -79,6 +80,10 @@ describe('the run of the demo video', { timeout: 60_000 }, () => {
     }
     expect(elected.length).toBeGreaterThan(5);
     expect(new Set(elected)).toEqual(new Set([ELECTED]));
+    // What the README says of the still, for whoever cannot see it.
+    expect(readFileSync('README.md', 'utf8')).toContain(
+      `the leader n4 is cut off and ${ELECTED} is elected.](docs/demo.png)`,
+    );
   });
 
   it('goes back to before the planted bug’s first fault', () => {

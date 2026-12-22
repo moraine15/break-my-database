@@ -95,7 +95,7 @@ describe('repository hygiene', () => {
     ];
     const top = new Set(tracked.map((file) => file.split('/')[0] ?? ''));
     expect([...top].sort()).toEqual(expected.sort());
-    const notOfDocs = /^docs\/(?!decisions\/|found-bugs\.md$)/;
+    const notOfDocs = /^docs\/(?!decisions\/|found-bugs\.md$|demo\.png$)/;
     expect(tracked.filter((file) => notOfDocs.test(file))).toEqual([]);
   });
 

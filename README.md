@@ -2,6 +2,8 @@
 
 A replicated database that runs in your browser, built to be broken: you cut its network and crash its servers, and a checker tells you whether it lost your data.
 
+![The Lab: a trace of five servers in which the leader n4 is cut off and n5 is elected.](docs/demo.png)
+
 Live at <https://breakmydb.piercejosse.my.id>.
 
 ## What it is
