@@ -6,15 +6,19 @@ import PictureCredit from './PictureCredit.astro';
 
 // The foot of every page: the back of the card. A message at the left, the address at the right
 // under a stamp, and along the lower edge what a printer would put there: whose the pictures are,
-// and the imprint. The stamp is a cut of the train schedule, so that picture is always credited.
+// and the imprint. The stamp is a cut of the train schedule, so that picture is always credited: here,
+// or beside it where the page itself shows it with its credit.
 
 interface Props {
   /** The archive pictures the page itself shows. A test holds that none is left out. */
   pictures?: readonly PictureName[];
+  /** The page prints each one's credit beside it: no credit is printed twice on a page. */
+  creditedBeside?: boolean;
 }
 
-const { pictures = [] } = Astro.props;
-const credited = [...new Set<PictureName>([...pictures, 'trainSchedule'])];
+const { pictures = [], creditedBeside = false } = Astro.props;
+const shown = [...new Set<PictureName>([...pictures, 'trainSchedule'])];
+const credited = shown.filter((name) => !(creditedBeside && pictures.includes(name)));
 /** An address as people write it: without its scheme, or a slash at its end. */
 const written = (url: string): string => url.replace(/^https:\/\//, '').replace(/\/$/, '');
 ---
@@ -46,16 +50,18 @@ const written = (url: string): string => url.replace(/^https:\/\//, '').replace(
     </address>
   </div>
   <div class="card-print">
-    <div class="card-credits">
-      <p>{credited.length === 1 ? 'Picture:' : 'Pictures:'}</p>
-      <ul>
-        {credited.map((name) => (
-          <li>
-            <PictureCredit name={name} />
-          </li>
-        ))}
-      </ul>
-    </div>
+    {credited.length > 0 && (
+      <div class="card-credits">
+        <p>{credited.length === 1 ? 'Picture:' : 'Pictures:'}</p>
+        <ul>
+          {credited.map((name) => (
+            <li>
+              <PictureCredit name={name} />
+            </li>
+          ))}
+        </ul>
+      </div>
+    )}
     <p>© 2026 {site.author.name}. Code under the MIT licence.</p>
   </div>
 </footer>

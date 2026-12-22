@@ -9,6 +9,7 @@ import { credits } from '../../src/content/credits.ts';
 import type { Credit, PictureName } from '../../src/content/credits.ts';
 import { site } from '../../src/site.config';
 import { pages } from '../support/pages';
+import { wordsOf } from '../support/words.ts';
 
 const pick = (html: string, pattern: RegExp): string | undefined => pattern.exec(html)?.[1];
 
@@ -23,12 +24,7 @@ const escaped = (text: string): string =>
 
 /** What a piece of a page says: its text, with every run of spaces as one. */
 const plain = (html: string): string =>
-  html
-    .split(/<[^>]*>/)
-    .join('')
-    .replaceAll('&quot;', '"')
-    .replaceAll('&#39;', "'")
-    .replaceAll(/\s+/g, ' ');
+  wordsOf(html).replaceAll('&quot;', '"').replaceAll('&#39;', "'").replaceAll(/\s+/g, ' ');
 
 describe('every built page', () => {
   it('is one of the pages this site is meant to have', () => {
@@ -117,28 +113,30 @@ describe('every built page', () => {
     expect(foot).not.toMatch(/aria-live|role="(?:status|alert|log)"/);
   });
 
-  it.each(pages)('$file credits the pictures it shows, each once, and no other', ({ html }) => {
-    const foot = /<footer[\s\S]*<\/footer>/.exec(html)?.[0] ?? '';
-    const shown = Object.entries(credits)
-      .filter(([, picture]: [string, Credit]) =>
-        [...picture.files, ...(picture.stamp === undefined ? [] : [picture.stamp])].some(
-          ({ file }) => html.includes(`/pictures/${file}`),
-        ),
-      )
-      .map(([name]) => name);
-    const credited = Object.entries(credits)
-      .filter(([, { source }]) => foot.split(`href="${escaped(source)}"`).length === 2)
-      .map(([name]) => name);
-    expect(shown).toContain('trainSchedule');
-    expect(credited).toEqual(shown);
-    // Word for word, with the licence's own link where it has one.
-    const said = plain(foot);
-    for (const name of credited) {
-      const { credit, licence }: Credit = credits[name as PictureName];
-      expect(said).toContain(credit);
-      if (licence.url !== null) expect(foot).toContain(`href="${licence.url}"`);
-    }
-  });
+  it.each(pages)(
+    '$file credits the pictures it shows, each once, beside it or at its foot, and no other',
+    ({ html }) => {
+      const shown = Object.entries(credits)
+        .filter(([, picture]: [string, Credit]) =>
+          [...picture.files, ...(picture.stamp === undefined ? [] : [picture.stamp])].some(
+            ({ file }) => html.includes(`/pictures/${file}`),
+          ),
+        )
+        .map(([name]) => name);
+      const credited = Object.entries(credits)
+        .filter(([, { source }]) => html.split(`href="${escaped(source)}"`).length === 2)
+        .map(([name]) => name);
+      expect(shown).toContain('trainSchedule');
+      expect(credited).toEqual(shown);
+      // Word for word, with the licence's own link where it has one.
+      const said = plain(html);
+      for (const name of credited) {
+        const { credit, licence }: Credit = credits[name as PictureName];
+        expect(said).toContain(credit);
+        if (licence.url !== null) expect(html).toContain(`href="${licence.url}"`);
+      }
+    },
+  );
 });
 
 describe('the home page', () => {

@@ -16,9 +16,11 @@ type Props = PageFacts & {
   layout?: 'sheet' | 'own';
   /** The archive pictures the page shows, for the credits at its foot. */
   pictures?: readonly PictureName[];
+  /** The page prints each picture's credit beside it, so its foot leaves them out. */
+  creditedBeside?: boolean;
 };
 
-const { layout = 'sheet', pictures = [], ...facts } = Astro.props;
+const { layout = 'sheet', pictures = [], creditedBeside = false, ...facts } = Astro.props;
 const { title, description, path } = facts;
 const data = structuredData(facts);
 ---
@@ -45,6 +47,6 @@ const data = structuredData(facts);
     <main class={layout === 'sheet' ? 'sheet paper' : undefined}>
       <slot />
     </main>
-    <SiteFooter pictures={pictures} />
+    <SiteFooter pictures={pictures} creditedBeside={creditedBeside} />
   </body>
 </html>
