@@ -138,6 +138,24 @@ a:hover {
   }
 }
 
+/* The Lab's sheet starts right under the bar, in the colour of the focus ring: the room for the ring,
+   and for a line of the ground under it, is taken from above the bar, so nothing moves. */
+@media (min-width: 40rem) {
+  body:has(.lab) .bar {
+    --ring-room: calc(var(--ring-width) + 2 * var(--ring-offset));
+    padding-block: calc(var(--space-3) - var(--ring-room)) var(--ring-room);
+  }
+}
+
+/* A small tablet has no room between the Lab's tab and the links for a name set with wide spacing:
+   it stands over the tab. */
+@media (min-width: 40rem) and (max-width: 47.99rem) {
+  body:has(.lab) .bar-name {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+}
+
 /* A phone: the name, and the links in a row of their own across the page. */
 @media (max-width: 39.99rem) {
   .bar {

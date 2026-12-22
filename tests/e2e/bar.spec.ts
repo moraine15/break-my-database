@@ -104,3 +104,75 @@ for (const { path, marked, as } of KINDS) {
     }
   });
 }
+
+test('the Lab’s tab hides nothing of the bar with the text spacing of WCAG 1.4.12', async ({
+  browser,
+}) => {
+  // The policy refuses a style that is no part of the site; a reader's own is not asked.
+  const context = await browser.newContext({ bypassCSP: true });
+  const page = await context.newPage();
+  await page.goto('/lab');
+  await page.addStyleTag({
+    content:
+      '* { line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important; }',
+  });
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [320, 390, 640, 660, 680, 700, 720, 740, 768, 800, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    const { sideways, tab, boxes } = await page.evaluate(() => {
+      const box = (element: Element | null) => {
+        const { left, right, top, bottom } = (element ?? document.body).getBoundingClientRect();
+        return { left, right, top, bottom };
+      };
+      return {
+        sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        tab: box(document.querySelector('.lab-tab')),
+        boxes: [...document.querySelectorAll('.bar a')].map(box),
+      };
+    });
+    const at = `at ${String(width)} pixels`;
+    expect(sideways, at).toBeLessThanOrEqual(0);
+    for (const { left, bottom } of boxes) {
+      expect(left >= tab.right || bottom <= tab.top, at).toBe(true);
+    }
+  }
+  await context.close();
+});
+
+test('the focus ring of a link in the Lab’s bar is seen on all four sides', async ({ page }) => {
+  await page.goto('/lab');
+  // From the keyboard, so that the focus shows its ring.
+  await page.keyboard.press('Tab');
+  for (const width of [390, 700, 768, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const link of await page.locator('.bar a').all()) {
+      await link.focus();
+      const { name, line, onPaper, top } = await page.evaluate(() => {
+        const link = document.activeElement ?? document.body;
+        const style = getComputedStyle(link);
+        const reach =
+          Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset);
+        const near = reach + 2;
+        const { left, right, top: above, bottom } = link.getBoundingClientRect();
+        return {
+          name: link.textContent.trim(),
+          line: style.outlineStyle,
+          top: above - reach,
+          // The paper has the ring's own colour: the ring stands clear of it by two pixels or more.
+          onPaper: [...document.querySelectorAll('.lab, .lab-tab')].some((paper) => {
+            const box = paper.getBoundingClientRect();
+            return (
+              left - near < box.right &&
+              right + near > box.left &&
+              above - near < box.bottom &&
+              bottom + near > box.top
+            );
+          }),
+        };
+      });
+      expect(line, name).toBe('solid');
+      expect(onPaper, `${name} at ${String(width)} pixels`).toBe(false);
+      expect(top, name).toBeGreaterThanOrEqual(0);
+    }
+  }
+});
