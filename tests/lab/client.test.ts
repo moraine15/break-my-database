@@ -4,6 +4,7 @@ import {
   judge,
   MOST_FAILED_STARTS,
   onlyTheWorker,
+  PING_EVERY,
   placeBatch,
   SILENCE,
   startLab,
@@ -45,46 +46,57 @@ describe('the policy that makes the worker', () => {
 });
 
 describe('the watchdog', () => {
-  it('gives a worker that has not spoken yet 15 s for its first answer', () => {
+  /** Ticks at these moments, none of which heard the worker, after one that did (or its making) at `from`. */
+  const silentTicks = (spoke: boolean, from: number, ticks: readonly number[]): string[] => {
+    let watch = { spoke, heard: false, silent: 0, tick: from };
+    return ticks.map((now) => {
+      const { call, silent } = judge(watch, now);
+      watch = { spoke, heard: false, silent, tick: now };
+      return call;
+    });
+  };
+  const onTime = (count: number): number[] =>
+    Array.from({ length: count }, (_, tick) => 1_000 + (tick + 1) * PING_EVERY);
+
+  it('gives a worker that has not spoken yet 15 s of ticks on time for its first answer', () => {
     expect(FIRST_ANSWER).toBe(15_000);
-    const waiting = { spoke: false, heard: false, since: 1_000 };
-    expect(judge(waiting, 1_000)).toEqual({ call: 'wait', since: 1_000 });
-    expect(judge(waiting, 15_999)).toEqual({ call: 'wait', since: 1_000 });
-    expect(judge(waiting, 16_000).call).toBe('never-started');
+    const calls = silentTicks(false, 1_000, onTime(15));
+    expect(calls.slice(0, 14).every((call) => call === 'wait')).toBe(true);
+    expect(calls[14]).toBe('never-started');
   });
 
-  it('gives a worker that has spoken 4 s of silence, then calls it stopped', () => {
-    expect(SILENCE).toBe(4_000);
-    const silent = { spoke: true, heard: false, since: 1_000 };
-    expect(judge(silent, 4_999)).toEqual({ call: 'wait', since: 1_000 });
-    expect(judge(silent, 5_000).call).toBe('stopped');
-    expect(judge(silent, 60_000).call).toBe('stopped');
+  it('gives a worker that has spoken 8 s of silence on time, then calls it stopped', () => {
+    expect(SILENCE).toBe(8_000);
+    const calls = silentTicks(true, 1_000, onTime(8));
+    expect(calls.slice(0, 7).every((call) => call === 'wait')).toBe(true);
+    expect(calls[7]).toBe('stopped');
   });
 
-  it('counts the silence from the last tick that heard the worker', () => {
-    expect(judge({ spoke: true, heard: true, since: 1_000 }, 9_000)).toEqual({
+  it('a message sets the silence to nothing', () => {
+    expect(judge({ spoke: true, heard: true, silent: 7_900, tick: 1_000 }, 2_000)).toEqual({
       call: 'wait',
-      since: 9_000,
+      silent: 0,
     });
   });
 
-  // A hidden tab: the browser lets the page's timer run once a minute, while the worker's
-  // answers still arrive at once.
-  it('keeps a healthy worker in a hidden tab whose ticks come a minute apart', () => {
-    let since = 0;
-    for (const now of [60_000, 120_000, 180_000, 240_000]) {
-      // The ping of the tick before was answered long before this tick.
-      const judged = judge({ spoke: true, heard: true, since }, now);
-      expect(judged.call).toBe('wait');
-      since = judged.since;
-    }
+  // A page kept on the slow cores of a laptop: its own timer comes late, and that is not the
+  // worker's silence.
+  it('counts a tick that comes 30 s late as one and a half on time, never as the silence it took', () => {
+    const watch = { spoke: true, heard: false, silent: 0, tick: 1_000 };
+    expect(judge(watch, 32_000)).toEqual({ call: 'wait', silent: 1.5 * PING_EVERY });
+    expect(silentTicks(true, 0, [30_000, 60_000, 90_000, 120_000, 150_000])).toEqual(
+      Array(5).fill('wait'),
+    );
+    expect(judge({ ...watch, spoke: false }, 32_000).call).toBe('wait');
   });
 
-  it('ends a worker that died in a hidden tab at the second tick', () => {
-    // The first tick hears the worker's last answer; the worker then dies.
-    const first = judge({ spoke: true, heard: true, since: 0 }, 60_000);
-    expect(first.call).toBe('wait');
-    expect(judge({ spoke: true, heard: false, since: first.since }, 120_000).call).toBe('stopped');
+  it('ends a worker that died in a hidden tab, whose ticks come a minute apart, after a few', () => {
+    const calls = silentTicks(
+      true,
+      0,
+      [1, 2, 3, 4, 5, 6].map((minute) => minute * 60_000),
+    );
+    expect(calls).toEqual(['wait', 'wait', 'wait', 'wait', 'wait', 'stopped']);
   });
 });
 
@@ -103,7 +115,7 @@ class StandIn implements LabWorker {
     this.behaviour = behaviour;
     if (behaviour === 'error') {
       queueMicrotask(() => {
-        for (const listener of this.failed) listener();
+        this.fail();
       });
     }
   }
@@ -130,6 +142,11 @@ class StandIn implements LabWorker {
   ): void {
     if (type === 'message') this.heard.push(listener);
     else this.failed.push(listener as () => void);
+  }
+
+  /** Fails, as a worker does whose script throws. */
+  fail(): void {
+    for (const listener of this.failed) listener();
   }
 
   /**
@@ -174,12 +191,15 @@ describe('the client', () => {
     return { client, made, restarts, gaveUp, asked: () => asked };
   }
 
-  it('restarts a worker that answered once and then hung, within 5 s of its answer', async () => {
+  it('restarts a worker that answered once and then hung, 8 s after its answer', async () => {
     const { client, made, restarts } = start('hang');
     // The first ping, at 1 s, is the one it answers.
     await vi.advanceTimersByTimeAsync(1_000);
     expect(made).toHaveLength(1);
-    await vi.advanceTimersByTimeAsync(5_000);
+    // The tick after the answer hears it; eight more on time hear nothing.
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(made).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1_000);
     expect(made).toHaveLength(2);
     expect(made[0]?.ended).toBe(true);
     expect(made[1]?.ended).toBe(false);
@@ -188,6 +208,51 @@ describe('the client', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(made).toHaveLength(2);
     expect(restarts).toHaveLength(1);
+    client.stop();
+  });
+
+  it('keeps a worker whose page stood still for half a minute, more than once', async () => {
+    let now = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const { client, made, restarts, gaveUp } = start('hang');
+    const tick = async (after: number): Promise<void> => {
+      now += after;
+      await vi.advanceTimersByTimeAsync(PING_EVERY);
+    };
+    await tick(PING_EVERY);
+    // Late ticks one after another, and nothing heard at them: the answers wait behind them.
+    for (let late = 0; late < 5; late += 1) await tick(30_000);
+    expect(made).toHaveLength(1);
+    // Then the page is itself again: what is left of the 8 s, on time, and no answer.
+    for (let onTime = 0; onTime < 3; onTime += 1) await tick(PING_EVERY);
+    expect(made).toHaveLength(2);
+    expect(restarts).toHaveLength(1);
+    expect(gaveUp).toHaveLength(0);
+    client.stop();
+    clock.mockRestore();
+  });
+
+  it('ends a worker that fails after it has spoken, and starts a fresh one with the notice', async () => {
+    const { client, made, restarts, gaveUp } = start('pong');
+    const heard: FromWorker[] = [];
+    client.onMessage((message) => heard.push(message));
+    await vi.advanceTimersByTimeAsync(3_500);
+    expect(restarts).toHaveLength(0);
+    heard.length = 0;
+    made[0]?.fail();
+    // It is ended at once, and nothing more it says counts.
+    expect(made[0]?.ended).toBe(true);
+    made[0]?.say({ kind: 'replayed', matches: true });
+    client.send({ kind: 'pause' });
+    await vi.advanceTimersByTimeAsync(PING_EVERY);
+    expect(heard).toEqual([]);
+    expect(made).toHaveLength(2);
+    expect(restarts).toHaveLength(1);
+    // What was asked of the run that is gone is not asked of the next.
+    expect(made[1]?.sent).not.toContainEqual({ kind: 'pause' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(made).toHaveLength(2);
+    expect(gaveUp).toHaveLength(0);
     client.stop();
   });
 
