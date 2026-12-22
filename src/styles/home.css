@@ -371,3 +371,10 @@
     display: block;
   }
 }
+
+/* The narrowest phones, where the longest caption takes a line more. */
+@media (max-width: 21.99rem) {
+  .trace-summary {
+    min-height: 5lh;
+  }
+}

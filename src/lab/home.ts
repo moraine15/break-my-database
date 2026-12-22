@@ -152,7 +152,10 @@ if (
   const showControls = (): void => {
     pause.textContent = held === null ? 'Pause' : 'Play';
     const cut = live.cuts().length;
-    toLab.hidden = !shown || cut === 0;
+    const gone = !shown || cut === 0;
+    // Another run took this one's place: the link goes, and hands on the focus if it had it.
+    if (gone && document.activeElement === toLab) breakIt.focus({ preventScroll: true });
+    toLab.hidden = gone;
     if (cut >= NO_MAJORITY) {
       breakIt.setAttribute('aria-disabled', 'true');
       breakIt.setAttribute('aria-describedby', 'trace-caption');
