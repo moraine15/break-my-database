@@ -4,6 +4,7 @@ import { onGitHub } from '../build/repository.ts';
 import CodeLink from '../components/CodeLink.astro';
 import Picture from '../components/Picture.astro';
 import PictureCredit from '../components/PictureCredit.astro';
+import Published from '../components/Published.astro';
 import TracePicture from '../components/TracePicture.astro';
 import TraceKey from '../components/lab/TraceKey.astro';
 import { campaign } from '../content/campaign.ts';
@@ -170,6 +171,8 @@ for (const { names, count } of layers) {
 }
 const all = sums.code + sums.build + sums.browser + sums.live;
 const listed = layers.reduce((sum, { count = 0 }) => sum + count, 0);
+
+const headline = 'How a run is made and checked';
 ---
 
 <Base
@@ -177,10 +180,11 @@ const listed = layers.reduce((sum, { count = 0 }) => sum + count, 0);
   description="How Break My Database makes a run from one seed, how to read its trace, what its five rules and its checker ask, and which bugs random faults miss."
   path="/method"
   kind="article"
+  headline={headline}
   layout="own"
 >
   <header class="page-head page-head--method">
-    <h1>How a run is made and checked</h1>
+    <h1>{headline}</h1>
     <p class="page-lead">
       The database, its network, its disks and its clocks all run inside one simulator. This page
       follows a run from its seed to its verdict and names the file behind each part.
@@ -510,4 +514,6 @@ const listed = layers.reduce((sum, { count = 0 }) => sum + count, 0);
       </p>
     </div>
   </section>
+
+  <Published />
 </Base>

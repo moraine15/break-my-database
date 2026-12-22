@@ -2,33 +2,24 @@ import { describe, expect, it } from 'vitest';
 import { cases } from '../../src/content/cases.ts';
 import { SECTIONS } from '../../src/content/sections.ts';
 import { site } from '../../src/site.config';
+import { meta, metas, read } from '../support/meta-tags';
 import { pages } from '../support/pages';
 
 // What a search engine and a link preview read of every built page.
-
-/** The words of an attribute as a reader gets them. */
-const read = (written: string): string =>
-  written.replaceAll('&#39;', "'").replaceAll('&quot;', '"').replaceAll('&amp;', '&');
-
-/** The contents of every meta tag with this name, or this property. */
-function metas(html: string, key: string): string[] {
-  const tags = html.match(/<meta [^>]*>/g) ?? [];
-  return tags
-    .filter((tag) => tag.includes(`name="${key}"`) || tag.includes(`property="${key}"`))
-    .map((tag) => read(/content="([^"]*)"/.exec(tag)?.[1] ?? ''));
-}
-
-/** The one content of a tag that stands in the page once. */
-function meta(html: string, key: string): string {
-  const [content, ...more] = metas(html, key);
-  if (content === undefined || more.length > 0) throw new Error(`not one tag ${key}`);
-  return content;
-}
 
 const titles = (html: string): string[] =>
   [...html.matchAll(/<title>([^<]*)<\/title>/g)].map((found) => read(found[1] ?? ''));
 const canonicals = (html: string): string[] =>
   [...html.matchAll(/<link rel="canonical" href="([^"]*)">/g)].map((found) => found[1] ?? '');
+
+/** The words between the tags of a piece of a page. */
+const words = (html: string): string =>
+  html
+    .split(/<[^>]*>/)
+    .join('')
+    .replaceAll(/\s+/g, ' ')
+    .trim();
+const headline = (html: string): string => words(/<h1[^>]*>([\s\S]*?)<\/h1>/.exec(html)?.[1] ?? '');
 
 type Item = Record<string, unknown> & { '@type': string };
 
@@ -63,6 +54,21 @@ const shown = pages.filter(({ file }) => file !== '404.html');
 const page = (address: string): string =>
   pages.find((each) => each.address === address)?.html ?? '';
 
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
 const author = {
   '@type': 'Person',
   name: 'Pierce Josse',
@@ -84,9 +90,12 @@ describe('what a page says about itself', () => {
   });
 
   it.each(shown)('$file has the tags of a link preview', ({ address, html }) => {
-    // The name of the site has a tag of its own, so the title goes without it.
+    // The name of the site has a tag of its own, so the title goes without it. The method page's
+    // title is one word: its preview has the page's headline.
     const [title = ''] = titles(html);
-    expect(meta(html, 'og:title')).toBe(title.replace(' · Break My Database', ''));
+    expect(meta(html, 'og:title')).toBe(
+      address === '/method' ? headline(html) : title.replace(' · Break My Database', ''),
+    );
     expect(meta(html, 'og:description')).toBe(meta(html, 'description'));
     expect(meta(html, 'og:type')).toBe(typeOf(address) === 'Article' ? 'article' : 'website');
     expect(meta(html, 'og:url')).toBe(`${site.url}${address}`);
@@ -154,12 +163,24 @@ describe('the structured data', () => {
       expect(article).toMatchObject({
         headline: meta(html, 'og:title'),
         author,
-        datePublished: '2026-12-23',
+        datePublished: site.published,
         image: meta(html, 'og:image'),
       });
       expect(article).not.toHaveProperty('dateModified');
+      // A reader finds the same day and the same author on the page.
+      const [year, month, day] = site.published.split('-').map(Number);
+      const written = `${String(day)} ${MONTHS[(month ?? 0) - 1] ?? ''} ${String(year)}`;
+      const line = /<p class="published">([\s\S]*?)<\/p>/.exec(html)?.[1] ?? '';
+      expect(words(line)).toBe(`Published ${written} by ${site.author.name}`);
+      expect(line).toContain(`<time datetime="${site.published}">`);
     },
   );
+
+  it('is of no article without a day to read, and no other page has one', () => {
+    const dated = shown.filter(({ html }) => html.includes('class="published"'));
+    expect(dated.map(({ address }) => typeOf(address))).toEqual(dated.map(() => 'Article'));
+    expect(dated).toHaveLength(9);
+  });
 
   it.each(shown.filter(({ address }) => address !== '/'))(
     'of $file leads from the home page to it',

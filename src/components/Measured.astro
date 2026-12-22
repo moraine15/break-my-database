@@ -1,4 +1,5 @@
 ---
+import { written } from '../content/day.ts';
 import type { Measured } from '../content/measured.ts';
 
 // What outside tools said of the live site: a table once there is a result, a sentence until then.
@@ -8,15 +9,6 @@ interface Props {
 }
 
 const { rows } = Astro.props;
-
-/** "2026-12-30" as "30 December 2026". */
-const written = (day: string) =>
-  new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC',
-  });
 ---
 
 {rows.length === 0 ? (

@@ -123,6 +123,13 @@
   color: var(--ink);
 }
 
+/* The foot of an article: its day and its author, on the ground, in line with the words above. */
+.published {
+  margin-top: var(--space-6);
+  padding-inline: calc(var(--frame) + var(--pad));
+  font-size: var(--step-small);
+}
+
 /* Arrival: what is on the first screen settles once, as the home page's folders do. Nothing waits
    for it: every word is there from the start. */
 @media (prefers-reduced-motion: no-preference) {

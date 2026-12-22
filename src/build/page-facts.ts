@@ -17,18 +17,29 @@ export type PageFacts = {
       readonly path: '/' | null;
       readonly kind?: undefined;
       readonly name?: undefined;
+      readonly headline?: undefined;
     }
   | {
       readonly path: SectionPath;
-      /** The Lab is an app, a page that explains something is an article, a list is a page. */
-      readonly kind: 'app' | 'article' | 'page';
+      /** The Lab is an app; a list or a colophon is a page. */
+      readonly kind: 'app' | 'page';
       readonly name?: undefined;
+      readonly headline?: undefined;
+    }
+  | {
+      readonly path: SectionPath;
+      /** A page that explains something. */
+      readonly kind: 'article';
+      readonly name?: undefined;
+      /** The page's own headline, where its title is only the word the bar has for it. */
+      readonly headline: string;
     }
   | {
       readonly path: CasePath;
       readonly kind: 'article';
       /** What the page is called in the trail that leads to it, and in its picture's description. */
       readonly name: string;
+      readonly headline?: undefined;
     }
 );
 
@@ -39,8 +50,9 @@ type Item = Readonly<Record<string, unknown>>;
 
 const absolute = (path: string): string => `${site.url}${path}`;
 
-/** The title without the name of the site, which has a place of its own beside it. */
-const ownTitle = (title: string): string => title.replace(` · ${site.name}`, '');
+/** The page's title without the name of the site, which has a place of its own beside it. */
+const ownTitle = ({ title, headline }: PageFacts): string =>
+  headline ?? title.replace(` · ${site.name}`, '');
 
 export interface SocialImage {
   /** From the top of the site. */
@@ -73,7 +85,7 @@ export function previewTags(facts: PageFacts): [property: string, content: strin
   if (facts.path === null) return [];
   const image = socialImage(facts);
   return [
-    ['og:title', ownTitle(facts.title)],
+    ['og:title', ownTitle(facts)],
     ['og:description', facts.description],
     ['og:type', facts.kind === 'article' ? 'article' : 'website'],
     ['og:url', absolute(facts.path)],
@@ -102,7 +114,7 @@ function mainItem(facts: Addressed): Item {
     case 'app':
       return {
         '@type': 'WebApplication',
-        name: ownTitle(facts.title),
+        name: ownTitle(facts),
         url,
         description,
         author,
@@ -114,7 +126,7 @@ function mainItem(facts: Addressed): Item {
     case 'article':
       return {
         '@type': 'Article',
-        headline: ownTitle(facts.title),
+        headline: ownTitle(facts),
         url,
         description,
         author,
@@ -122,7 +134,7 @@ function mainItem(facts: Addressed): Item {
         image: absolute(socialImage(facts).path),
       };
     case 'page':
-      return { '@type': 'WebPage', name: ownTitle(facts.title), url, description };
+      return { '@type': 'WebPage', name: ownTitle(facts), url, description };
   }
 }
 

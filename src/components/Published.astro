@@ -1,0 +1,10 @@
+---
+import { written } from '../content/day.ts';
+import { site } from '../site.config';
+
+// The foot of an article: the day and the author that its structured data names, for a reader too.
+---
+
+<p class="published">
+  Published <time datetime={site.published}>{written(site.published)}</time> by {site.author.name}
+</p>

@@ -1,6 +1,7 @@
 ---
 import { casePages } from '../../build/cases.ts';
 import CodeExcerpt from '../../components/CodeExcerpt.astro';
+import Published from '../../components/Published.astro';
 import TracePicture from '../../components/TracePicture.astro';
 import Base from '../../layouts/Base.astro';
 import '../../styles/cases.css';
@@ -133,4 +134,6 @@ const marked = { from: detail.from, to: detail.to };
       <span>{next.told.line}</span>
     </p>
   </nav>
+
+  <Published />
 </Base>
