@@ -23,6 +23,9 @@ import type { Failure } from '../engine/search/hunt.ts';
 //   the last slice posts its `trace-batch`, `replayed`, and then `state` and `cluster` at the link's
 //   moment; then comes the `verdict`. A `cancel` stops the replay where it is: `state` and
 //   `cluster` there, then `verdict`, and no `replayed`.
+// - A start some way into the run (`events` over 0) goes there as a link does, and in the same order,
+//   with `started` (opened 'fresh') and no `replayed`: there is no fingerprint to compare. What acts
+//   on the run waits until it is there, so the page may send `play` at once.
 // - The end of a run: the slice that reaches it posts its `trace-batch`, a `state` with `ending` set
 //   (still playing) and a `cluster`; then come `state` (playing: false, `ending` set), `cluster` and
 //   `verdict` in one call. Every later `state` at that moment has `ending` set too.
@@ -46,7 +49,8 @@ import type { Failure } from '../engine/search/hunt.ts';
 export type Speed = 'fiftieth' | 'twentieth' | 'fifth' | 'real' | 'full';
 
 export type ToWorker =
-  | { readonly kind: 'start'; readonly description: RunDescription }
+  /** `events`: the moment to begin at, after that many events; the run's start when it is left out. */
+  | { readonly kind: 'start'; readonly description: RunDescription; readonly events?: number }
   /** The run known to fail with this bug (KNOWN_RUNS). */
   | { readonly kind: 'known'; readonly plantedBug: PlantedBug }
   /** The text after "#r=". */
@@ -69,7 +73,7 @@ export type ToWorker =
       readonly from: number;
       readonly seeds: number;
     }
-  /** Stops the hunt under way, or a link's replay. */
+  /** Stops the hunt under way, or a new run on the way to its moment: a link's replay, or a start's. */
   | { readonly kind: 'cancel' }
   | { readonly kind: 'ping'; readonly id: number };
 

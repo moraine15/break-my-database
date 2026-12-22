@@ -3,7 +3,6 @@ import type { Fault } from '../engine/kernel/faults.ts';
 import { MAX_EVENTS, MAX_RUN_MICROS } from '../engine/kernel/sim.ts';
 import type { Micros, NodeId } from '../engine/kernel/units.ts';
 import { decodeRunLink, encodeRunLink } from '../engine/record/link.ts';
-import type { RunLink } from '../engine/record/link.ts';
 import {
   CALM,
   CHAOS,
@@ -94,8 +93,16 @@ const FALLBACK: RunDescription = {
 const NO_LEADER = 'no server leads right now';
 const NOT_A_FAULT = 'that is not a fault this database knows';
 const NOT_A_MOMENT = 'a moment is a whole number of events from 0';
+const NOT_A_BEGINNING = 'a run begins at a whole number of events, from 0 to 60,000';
 const NOT_REACHED = 'the run has not reached that moment';
 const HUNTING = 'a hunt is under way';
+
+/** A moment a new run is brought to before anything acts on it: a link's, or where a start asked it to begin. */
+interface Goal {
+  readonly events: number;
+  /** What the run must give there; null when there is nothing to compare. */
+  readonly fingerprint: number | null;
+}
 
 /** A fault the session injected, and the event count it went in at. */
 interface Injected {
@@ -151,7 +158,7 @@ const nothingTried = (outcome: Outcome): FromWorker => ({
 type Opened = Extract<FromWorker, { kind: 'started' }>['opened'];
 type Kind = ToWorker['kind'];
 
-/** Messages that act on the run, and wait while a link is replayed or a failure is reached. */
+/** Messages that act on the run, and wait while it is brought to its moment or a failure is reached. */
 const ACTS_ON_RUN: ReadonlySet<string> = new Set<Kind>([
   'play',
   'pause',
@@ -232,8 +239,8 @@ export function createSession(): Session {
   // Real time since the last verdict, in milliseconds, and how many rules it said were broken.
   let sinceVerdict = 0;
   let shownViolations = 0;
-  // A link being replayed to its moment, a slice at a time.
-  let opening: RunLink | null = null;
+  // A new run being brought to its moment, a slice at a time.
+  let opening: Goal | null = null;
   // A failure being come to rest at.
   let rest: Rest | null = null;
   // A hunt under way, and the real time since its progress was last said, in milliseconds.
@@ -458,8 +465,8 @@ export function createSession(): Session {
     }
   }
 
-  /** A new run of this description, paused at 0 events or, for a link, on its way to its moment. */
-  function begin(description: RunDescription, toLink: RunLink | null): void {
+  /** A new run of this description, paused at 0 events or on its way to its moment. */
+  function begin(description: RunDescription, goal: Goal | null): void {
     run = createRun(description);
     snapshots = [];
     injected = [];
@@ -472,7 +479,7 @@ export function createSession(): Session {
     verdictDue = false;
     sinceVerdict = 0;
     shownViolations = 0;
-    opening = toLink;
+    opening = goal;
     rest = null;
     search = null;
     keep();
@@ -489,7 +496,7 @@ export function createSession(): Session {
     verdictDue = true;
   }
 
-  function start(asked: unknown): void {
+  function start(asked: unknown, events: unknown = 0): void {
     const description = cleanDescription(asked);
     if (description === null) {
       startFresh(FALLBACK, 'fresh', 'that is not a run this database knows');
@@ -500,14 +507,22 @@ export function createSession(): Session {
       startFresh(FALLBACK, 'fresh', checked.reason);
       return;
     }
+    if (!isWhole(events) || events > MAX_EVENTS) {
+      startFresh(description, 'fresh', NOT_A_BEGINNING);
+      return;
+    }
     const version = description.engineVersion;
-    startFresh(
-      description,
-      'fresh',
+    const reason =
       version === ENGINE_VERSION
         ? null
-        : `this run was described for engine version ${String(version)}; it runs on version ${String(ENGINE_VERSION)}`,
-    );
+        : `this run was described for engine version ${String(version)}; it runs on version ${String(ENGINE_VERSION)}`;
+    if (events === 0) {
+      startFresh(description, 'fresh', reason);
+      return;
+    }
+    begin(description, { events, fingerprint: null });
+    post({ kind: 'started', description: run.description(), opened: 'fresh', reason });
+    postTrace(0);
   }
 
   function known(plantedBug: unknown): void {
@@ -540,8 +555,8 @@ export function createSession(): Session {
     postTrace(0);
   }
 
-  /** A slice of the replay to a link's moment, posted as it goes; at the moment, says how it went. */
-  function continueOpening(goal: RunLink, most: number): void {
+  /** A slice of the way to a new run's moment, posted as it goes; at a link's moment, says how it went. */
+  function continueOpening(goal: Goal, most: number): void {
     const first = run.trace().length;
     for (let turn = 0; turn < most && run.events() < goal.events; turn += 1) {
       if (!stepOne()) {
@@ -554,9 +569,11 @@ export function createSession(): Session {
       return;
     }
     opening = null;
-    const matches = run.events() === goal.events && run.fingerprint() === goal.fingerprint;
-    post({ kind: 'replayed', matches });
-    // The link says where to stop, so nothing paused on the way. The timeline begins here: a
+    if (goal.fingerprint !== null) {
+      const matches = run.events() === goal.events && run.fingerprint() === goal.fingerprint;
+      post({ kind: 'replayed', matches });
+    }
+    // The page said where to stop, so nothing paused on the way. The timeline begins here: a
     // failure the run shows already has been seen.
     beginTimeline();
     report(null);
@@ -573,7 +590,7 @@ export function createSession(): Session {
     }
   }
 
-  /** Stops the hunt, or the replay of a link and any hunt that waits for it. */
+  /** Stops the hunt, or a new run on the way to its moment and any hunt that waits for it. */
   function cancel(): void {
     if (search !== null) {
       endHunt(search, 'cancelled');
@@ -852,7 +869,7 @@ export function createSession(): Session {
     }
     switch (message.kind) {
       case 'start':
-        start(message.description);
+        start(message.description, message.events);
         return 0;
       case 'known':
         known(message.plantedBug);
@@ -891,10 +908,10 @@ export function createSession(): Session {
 
   /**
    * Does the messages taken since the last call, in order, and says how many events they stepped:
-   * SLICE_EVENTS at most, since one message steps at most SNAPSHOT_EVERY. While a link is replayed
-   * or a failure is reached, or when another message could step past a slice, a message that acts
-   * on the run waits, and so does every one of its kind after it, so they are still done in the
-   * order they came. A turn for each message kept.
+   * SLICE_EVENTS at most, since one message steps at most SNAPSHOT_EVERY. While a new run is
+   * brought to its moment or a failure is reached, or when another message could step past a slice,
+   * a message that acts on the run waits, and so does every one of its kind after it, so they are
+   * still done in the order they came. A turn for each message kept.
    */
   function takeInbox(): number {
     const taken = inbox;
@@ -960,9 +977,9 @@ export function createSession(): Session {
         sinceVerdict += gap;
       }
       sinceProgress += gap;
-      // One of these at most: a step of coming to rest, the checker, or a slice (of a link's replay,
-      // a hunt or play). The checker and the rest's steps each have a call of their own; a single
-      // step leaves room for the checker.
+      // One of these at most: a step of coming to rest, the checker, or a slice (of the way to a new
+      // run's moment, a hunt or play). The checker and the rest's steps each have a call of their
+      // own; a single step leaves room for the checker.
       if (rest !== null) {
         if (stepped === 0) {
           restStep(rest);

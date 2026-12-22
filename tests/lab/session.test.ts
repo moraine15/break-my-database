@@ -541,6 +541,110 @@ describe('the session that drives a run', { timeout: 60_000 }, () => {
     });
   });
 
+  describe('a start some way into the run', () => {
+    const at = (events: number): RunLink => {
+      const run = createRun(calm(1));
+      for (let turn = 0; turn < events; turn += 1) {
+        run.step();
+      }
+      return { description: calm(1), events, fingerprint: run.fingerprint() };
+    };
+
+    it('comes to rest at exactly that moment, as a run stepped there', () => {
+      const page = open();
+      take(page, { kind: 'start', description: calm(1), events: 1_000 });
+      expect(work(page)[0]).toEqual({
+        kind: 'started',
+        description: calm(1),
+        opened: 'fresh',
+        reason: null,
+      });
+      settle(page);
+      const reference = createRun(calm(1));
+      for (let turn = 0; turn < 1_000; turn += 1) {
+        reference.step();
+      }
+      const state = lastState(page);
+      expect(state).toMatchObject({ events: 1_000, playing: false, pausedBy: null });
+      expect(state.now).toBe(reference.now());
+      expect(state.link).toBe(encodeRunLink(at(1_000)));
+      expect(page.trace).toEqual(reference.trace());
+      // There is no fingerprint to compare with, so nothing says how a replay went.
+      expect(ofKind(page.all, 'replayed')).toEqual([]);
+      expect(lastVerdict(page).violations).toEqual([]);
+      expect(page.session.busy()).toBe(false);
+    });
+
+    it('goes there a slice at a time, and what acts on the run waits', () => {
+      const page = open();
+      take(page, { kind: 'start', description: calm(1), events: 4_500 });
+      take(page, { kind: 'play', speed: 'twentieth' }, { kind: 'ping', id: 1 });
+      expect(work(page)).toContainEqual({ kind: 'pong', id: 1 });
+      expect(lastState(page)).toMatchObject({ events: SLICE_EVENTS, playing: false });
+      work(page);
+      expect(lastState(page)).toMatchObject({ events: 2 * SLICE_EVENTS, playing: false });
+      work(page);
+      expect(lastState(page)).toMatchObject({ events: 4_500, playing: false });
+      // The play begins at that moment: this call steps nothing, since the checker runs in it.
+      const out = work(page);
+      expect(ofKind(out, 'state')).toHaveLength(1);
+      expect(lastState(page)).toMatchObject({
+        events: 4_500,
+        playing: true,
+        link: encodeRunLink(at(4_500)),
+      });
+      const { now } = lastState(page);
+      for (let call = 0; call < 20; call += 1) {
+        work(page);
+      }
+      // 21 frames of 16 ms at 50 microseconds of the run per millisecond, the first of them with
+      // the checker: the run stops after its first event at or past that time.
+      const reference = createRun(calm(1));
+      reference.runUntil(micros(now + 21 * FRAME * 50));
+      expect(lastState(page).events).toBe(reference.events());
+      expect(page.trace).toEqual(reference.trace());
+    });
+
+    it('is the same as today from 0, and with no number', () => {
+      const fresh = started(calm(1));
+      const page = open();
+      take(page, { kind: 'start', description: calm(1), events: 0 });
+      work(page);
+      expect(page.all).toEqual(fresh.all);
+    });
+
+    it('goes back before that moment, and rests at the end of a run that ends before it', () => {
+      const page = open();
+      take(page, { kind: 'start', description: calm(1), events: 1_000 });
+      settle(page);
+      take(page, { kind: 'seek', events: 400 });
+      settle(page);
+      expect(lastState(page).link).toBe(encodeRunLink(at(400)));
+
+      const ended = open();
+      take(ended, { kind: 'start', description: calm(1), events: MAX_EVENTS });
+      settle(ended);
+      expect(lastState(ended).ending).not.toBeNull();
+      expect(lastState(ended).playing).toBe(false);
+      expect(ofKind(ended.all, 'replayed')).toEqual([]);
+    });
+
+    it('starts the run at its start, and says why, for a number that is no moment', () => {
+      for (const events of [-1, 1.5, Number.NaN, '7', null, MAX_EVENTS + 1]) {
+        const page = open();
+        take(page, { kind: 'start', description: calm(2), events } as unknown as ToWorker);
+        settle(page);
+        expect(last(ofKind(page.all, 'started'))).toEqual({
+          kind: 'started',
+          description: calm(2),
+          opened: 'fresh',
+          reason: 'a run begins at a whole number of events, from 0 to 60,000',
+        });
+        expect(lastState(page).events).toBe(0);
+      }
+    });
+  });
+
   it('starts fresh on a damaged link', () => {
     const whole = encodeRunLink(twoFaultLink());
     for (const link of ['!!!', whole.slice(0, whole.length / 2)]) {
