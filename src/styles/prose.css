@@ -408,7 +408,9 @@ figcaption {
     display: block;
   }
 
-  [data-ui].timetable-tall {
+  /* The turned drawing, and the sentence that says how it is turned. */
+  [data-ui].timetable-tall,
+  .timetable-turned {
     display: none;
   }
 

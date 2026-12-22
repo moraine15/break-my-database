@@ -266,11 +266,14 @@ const listed = layers.reduce((sum, { count = 0 }) => sum + count, 0);
         line: steeper when it is faster, flat while it stands in a station.
       </p>
       <p>
-        On a narrow screen the trace is turned: servers across the top, time down, clients to the
-        right. The trace has servers where the graph has stations. A message is a line from the
-        server that sent it, at the moment it left, to the server that received it, at the moment it
-        arrived. Slope means less than on the railway: a message from n1 to n5 takes no longer than
-        one from n1 to n2.
+        <span class="timetable-turned">
+          On a narrow screen the trace is turned: servers across the top, time down, clients to the
+          right.
+        </span>
+        The trace has servers where the graph has stations. A message is a line from the server that
+        sent it, at the moment it left, to the server that received it, at the moment it arrived.
+        Slope means less than on the railway: a message from n1 to n5 takes no longer than one from
+        n1 to n2.
       </p>
       <p>
         A heavy server line is a leader, a thin one a follower and a dashed one a candidate. A

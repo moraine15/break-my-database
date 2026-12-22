@@ -180,6 +180,22 @@ test.describe('on a phone', () => {
     expect(trace.height).toBeGreaterThan(trace.width);
   });
 
+  test('/method says that the trace is turned where it is, and only there', async ({ page }) => {
+    await page.goto('/method');
+    const turned = page.getByText('On a narrow screen the trace is turned');
+    const tall = page.locator('.timetable-tall');
+    for (const [width, shown] of [
+      [390, true],
+      [767, true],
+      [768, false],
+      [1440, false],
+    ] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(turned).toBeVisible({ visible: shown });
+      await expect(tall).toBeVisible({ visible: shown });
+    }
+  });
+
   test('/method keeps its table of tests a table where each row is drawn as an item', async ({
     page,
   }) => {
