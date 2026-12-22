@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { credits } from '../../src/content/credits.ts';
+import { creditParts, credits } from '../../src/content/credits.ts';
 import type { Credit } from '../../src/content/credits.ts';
 import { rendered } from '../support/component.ts';
 import { wordsOf } from '../support/words.ts';
@@ -9,6 +9,22 @@ const entries: [string, Credit][] = Object.entries(credits);
 /** The links of a piece of HTML, as [words, address]. */
 const links = (html: string): [string | undefined, string | undefined][] =>
   [...html.matchAll(/<a href="([^"]+)">([^<]+)<\/a>/g)].map((link) => [link[2], link[1]]);
+
+it(
+  'marks the words of a credit line that are in another language',
+  { timeout: 60_000 },
+  async () => {
+    const html = await rendered('/src/components/PictureCredit.astro', { name: 'trainSchedule' });
+    expect(
+      [...html.matchAll(/<span lang="([^"]+)">([^<]+)<\/span>/g)].map((each) => each.slice(1)),
+    ).toEqual([['fr', 'La méthode graphique']]);
+  },
+);
+
+it('refuses a credit line that does not hold the words it says are foreign', () => {
+  const credit: Credit = { ...credits.switchboard, foreign: { words: 'Le standard', lang: 'fr' } };
+  expect(() => creditParts(credit)).toThrow('does not name "Le standard"');
+});
 
 describe('the credit line of an archive picture', { timeout: 60_000 }, () => {
   it.each(entries)(

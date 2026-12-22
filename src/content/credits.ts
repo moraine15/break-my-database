@@ -28,6 +28,8 @@ export interface Credit {
    * both links.
    */
   credit: string;
+  /** The words of that line in another language than the page's, there once: a screen reader has to know. */
+  foreign?: { words: string; lang: string };
   /** What the picture shows, for someone who cannot see it. */
   alt: string;
 }
@@ -52,6 +54,7 @@ export const credits = {
     // Who drew the sheet is not known: only whose method it follows, and who printed it.
     credit:
       'Train schedule drawn by Ibry’s method, printed in Étienne-Jules Marey’s “La méthode graphique”, 1878, public domain, via Wikimedia Commons',
+    foreign: { words: 'La méthode graphique', lang: 'fr' },
     alt: 'Graph of a day’s trains between Paris and Lyon, with the stations down the side, the hours across, and each train a slanting line.',
   },
   cardDivision: {
@@ -93,31 +96,34 @@ export type PictureName = keyof typeof credits;
 /** The archive every picture comes from, as each credit line names it. */
 const ARCHIVE = 'Wikimedia Commons';
 
-/** A piece of a credit line; `href` is where its words lead, or null for plain words. */
+/**
+ * A piece of a credit line: `href` is where its words lead, and `lang` their language where it is
+ * not the page's. Both are null for plain words.
+ */
 export interface CreditPart {
   readonly text: string;
   readonly href: string | null;
+  readonly lang: string | null;
 }
 
 /** A credit line in pieces, in order, with nothing added and nothing left out. */
-export function creditParts({ credit, source, licence }: Credit): CreditPart[] {
-  const links = new Map([
-    [ARCHIVE, source],
-    [licence.name, licence.url],
-  ]);
+export function creditParts({ credit, source, licence, foreign }: Credit): CreditPart[] {
+  const marked: CreditPart[] = [
+    { text: ARCHIVE, href: source, lang: null },
+    { text: licence.name, href: licence.url, lang: null },
+    ...(foreign === undefined ? [] : [{ text: foreign.words, href: null, lang: foreign.lang }]),
+  ];
   const parts: CreditPart[] = [];
   let rest = credit;
-  // One turn per link, the one that comes first in the line first.
-  for (const [words, href] of [...links].sort(
-    ([a], [b]) => credit.indexOf(a) - credit.indexOf(b),
-  )) {
-    const at = rest.indexOf(words);
+  // One turn per marked piece, the one that comes first in the line first.
+  for (const piece of marked.sort((a, b) => credit.indexOf(a.text) - credit.indexOf(b.text))) {
+    const at = rest.indexOf(piece.text);
     if (at < 0) {
-      throw new Error(`the credit line "${credit}" does not name "${words}"`);
+      throw new Error(`the credit line "${credit}" does not name "${piece.text}"`);
     }
-    parts.push({ text: rest.slice(0, at), href: null }, { text: words, href });
-    rest = rest.slice(at + words.length);
+    parts.push({ text: rest.slice(0, at), href: null, lang: null }, piece);
+    rest = rest.slice(at + piece.text.length);
   }
-  parts.push({ text: rest, href: null });
+  parts.push({ text: rest, href: null, lang: null });
   return parts.filter(({ text }) => text !== '');
 }

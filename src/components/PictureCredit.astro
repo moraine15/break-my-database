@@ -3,7 +3,8 @@ import { creditParts, credits } from '../content/credits.ts';
 import type { PictureName } from '../content/credits.ts';
 
 // The credit line of one archive picture, word for word as credits.ts gives it, with its two links:
-// the archive's name to the picture's page there, and the licence's name to the licence. It brings
+// the archive's name to the picture's page there, and the licence's name to the licence, and
+// words of another language marked as such. It brings
 // no element of its own around the line: the page puts it in a paragraph or an item of a list.
 
 interface Props {
@@ -13,4 +14,12 @@ interface Props {
 const parts = creditParts(credits[Astro.props.name]);
 ---
 
-{parts.map(({ text, href }) => (href === null ? text : <a href={href}>{text}</a>))}
+{parts.map(({ text, href, lang }) =>
+  href !== null ? (
+    <a href={href}>{text}</a>
+  ) : lang !== null ? (
+    <span lang={lang}>{text}</span>
+  ) : (
+    text
+  ),
+)}
