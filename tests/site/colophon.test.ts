@@ -121,7 +121,7 @@ describe('the results measured at launch', { timeout: 60_000 }, () => {
 it('the live check asks for every header of the table but Cache-Control, as the page says', () => {
   const asked = [...Object.keys(EXPECTED_HEADERS), 'content-security-policy'];
   const live = readFileSync('tests/live/site.live.test.ts', 'utf8');
-  expect(live).toContain('Object.entries(EXPECTED_HEADERS)');
+  expect(live).toContain('Object.entries(expectedHeaders(path))');
   expect(live).toContain("'content-security-policy'");
   expect(live.toLowerCase()).not.toContain('cache-control');
   expect(

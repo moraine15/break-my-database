@@ -28,7 +28,9 @@ export function linksOf(html: string): string[] {
 /**
  * The links that lead nowhere, each with its page: to a page or a file the site does not serve
  * under that very address, or to a part of a page that no element there is named for. A link to
- * another site is not followed. `isFile` says whether the build made a file at a path.
+ * another site is not followed. `isFile` says whether the build made a file at a path. Left out: a
+ * link that a script writes, an address in a stylesheet, and what stands after a "?", which a page
+ * of this site does not read.
  */
 export function brokenLinks(
   pages: readonly Built[],
