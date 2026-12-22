@@ -38,7 +38,7 @@ const SECOND = 1_000_000;
 const MILLISECOND = 1_000;
 
 /** A server is n1, n2, ...; a client, whose id comes after the servers', is c1, c2, .... */
-const name = (node: NodeId): string =>
+export const name = (node: NodeId): string =>
   node < SERVERS ? `n${String(node + 1)}` : `c${String(node - SERVERS + 1)}`;
 
 /**

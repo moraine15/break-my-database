@@ -60,6 +60,9 @@ export interface CasePage {
   readonly failure: Failure;
   /** Of the whole run, at its end. */
   readonly fingerprint: number;
+  readonly events: number;
+  /** Its operations that got an answer, all read by the checker. */
+  readonly answered: number;
 }
 
 const SECOND = 1_000_000;
@@ -223,6 +226,8 @@ export function casePage(bug: PlantedBug, known: KnownRun = KNOWN_RUNS[bug]): Ca
     rest: told.rest === undefined ? null : { text: told.rest.text, href: onGitHub(told.rest.file) },
     failure,
     fingerprint: run.fingerprint(),
+    events: run.events(),
+    answered: run.operations().filter(({ result }) => result !== null).length,
   };
 }
 
