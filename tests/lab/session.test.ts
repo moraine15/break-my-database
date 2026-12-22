@@ -12,7 +12,12 @@ import type { RunDescription, Verdict } from '../../src/engine/run.ts';
 import { createTrial, failureOf } from '../../src/engine/search/hunt.ts';
 import { KNOWN_RUNS } from '../../src/engine/search/known.ts';
 import type { FromWorker, ToWorker } from '../../src/lab/protocol.ts';
-import { createSession, PROGRESS_EVERY, SLICE_EVENTS } from '../../src/lab/session.ts';
+import {
+  createSession,
+  MOST_WAITING,
+  PROGRESS_EVERY,
+  SLICE_EVENTS,
+} from '../../src/lab/session.ts';
 import type { Session } from '../../src/lab/session.ts';
 
 const n = nodeId;
@@ -1198,5 +1203,103 @@ describe('the session that drives a run', { timeout: 60_000 }, () => {
     expect(page.session.busy()).toBe(true);
     expect(ofKind(work(page), 'verdict')).toHaveLength(1);
     expect(page.session.busy()).toBe(false);
+  });
+
+  describe('more messages than it keeps', () => {
+    const steps = (count: number): ToWorker[] =>
+      Array.from({ length: count }, () => ({ kind: 'step' }));
+
+    it('keeps what answers the page or replaces the run, and lets the oldest that acts on the run go', () => {
+      const page = started(calm(1));
+      take(page, ...steps(MOST_WAITING));
+      // The play, the ping and the cancel each take the place of the oldest step.
+      take(page, { kind: 'play', speed: 'real' }, { kind: 'ping', id: 11 }, { kind: 'cancel' });
+      const out = work(page);
+      expect(ofKind(out, 'pong')).toEqual([{ kind: 'pong', id: 11 }]);
+      const states = ofKind(out, 'state');
+      // The steps that were left, and then the play.
+      expect(states.filter(({ playing }) => !playing).at(-1)?.events).toBe(MOST_WAITING - 3);
+      expect(states.some(({ playing }) => playing)).toBe(true);
+
+      for (const [message, opened] of [
+        [{ kind: 'start', description: calm(5) }, 'fresh'],
+        [{ kind: 'known', plantedBug: 'forget-the-vote' }, 'known'],
+        [{ kind: 'open', link: '!!!' }, 'link-damaged'],
+      ] as const satisfies readonly (readonly [ToWorker, string])[]) {
+        const full = started(calm(1));
+        take(full, ...steps(MOST_WAITING), message);
+        expect(ofKind(work(full), 'started').map((said) => said.opened)).toEqual([opened]);
+      }
+    });
+
+    it('keeps every ping of a flood of them, and lets a step go when only pings wait', () => {
+      const page = started(calm(1));
+      for (let id = 0; id < MOST_WAITING + 10; id += 1) {
+        take(page, { kind: 'ping', id });
+      }
+      take(page, { kind: 'step' });
+      const out = work(page);
+      expect(ofKind(out, 'pong').map(({ id }) => id)).toEqual(
+        Array.from({ length: MOST_WAITING + 10 }, (_, id) => id),
+      );
+      expect(ofKind(out, 'state')).toEqual([]);
+    });
+  });
+
+  it('steps no more than a slice for the messages of one call, and does the rest in later ones, in order', () => {
+    const page = started(calm(1));
+    playTo(page, 4_000);
+    settle(page);
+    const from = page.all.length;
+    // Each pair goes to 499 events past a snapshot, and one more; the pairs go up and down.
+    const pairs = Array.from({ length: 60 }, (_, pair): readonly ToWorker[] => [
+      { kind: 'seek', events: (pair % 7) * 500 + 499 },
+      { kind: 'step' },
+    ]).flat();
+    take(page, ...pairs, { kind: 'ping', id: 4 });
+    const wanted = Array.from({ length: 60 }, (_, pair) => [
+      (pair % 7) * 500 + 499,
+      (pair % 7) * 500 + 500,
+    ]).flat();
+    const first = work(page);
+    // The ping does not wait behind them.
+    expect(ofKind(first, 'pong')).toEqual([{ kind: 'pong', id: 4 }]);
+    // Four pairs of at most 500 events are a slice.
+    expect(ofKind(first, 'state').length).toBeLessThanOrEqual(8);
+    let most = 0;
+    for (let call = 0; call < MOST_CALLS && page.session.busy(); call += 1) {
+      most = Math.max(most, ofKind(work(page), 'state').length);
+    }
+    expect(most).toBeLessThanOrEqual(8);
+    expect(ofKind(page.all.slice(from), 'state').map(({ events }) => events)).toEqual(wanted);
+    expect(lastState(page).events).toBe(wanted.at(-1));
+  });
+
+  it('posts in the order protocol.ts says: the end of a replay, and the end of a run', () => {
+    const kindsOf = (out: readonly FromWorker[]) => out.map(({ kind }) => kind);
+    const page = open();
+    take(page, { kind: 'open', link: encodeRunLink(twoFaultLink()) });
+    expect(kindsOf(work(page))).toEqual([
+      'started',
+      'trace-batch',
+      'trace-batch',
+      'state',
+      'cluster',
+    ]);
+    expect(kindsOf(work(page))).toEqual(['trace-batch', 'replayed', 'state', 'cluster']);
+    expect(kindsOf(work(page))).toEqual(['verdict']);
+
+    take(page, { kind: 'play', speed: 'full' });
+    const calls: (readonly FromWorker[])[] = [];
+    for (let call = 0; call < MOST_CALLS && page.session.busy(); call += 1) {
+      calls.push(work(page));
+    }
+    const [slice = [], end = []] = calls.slice(-2);
+    expect(kindsOf(slice)).toEqual(['trace-batch', 'state', 'cluster']);
+    expect(last(ofKind(slice, 'state'))).toMatchObject({ playing: true });
+    expect(last(ofKind(slice, 'state')).ending).not.toBeNull();
+    expect(kindsOf(end)).toEqual(['state', 'cluster', 'verdict']);
+    expect(last(ofKind(end, 'state'))).toMatchObject({ playing: false });
+    expect(last(ofKind(end, 'state')).ending).not.toBeNull();
   });
 });

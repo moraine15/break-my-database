@@ -17,11 +17,15 @@ import type { Failure } from '../engine/search/hunt.ts';
 //   past the page's end, and never holds more than one slice's worth of the run.
 // - `kept`: the run's past changed: forget the trace entries from this index on.
 //
-// The order of what comes, for the three things that take more than one call:
+// The order of what comes, for what takes more than one call:
 // - Opening a link: `started` (opened 'link'), with the run's first entries as a batch; then, for
-//   each slice of the replay, a `trace-batch`, a `state` (not playing) and a `cluster`; then
-//   `replayed`; then `state` and `cluster` at the link's moment; then `verdict`. A `cancel` stops
-//   the replay where it is: `state` and `cluster` there, then `verdict`, and no `replayed`.
+//   each slice of the replay but the last, a `trace-batch`, a `state` (not playing) and a `cluster`;
+//   the last slice posts its `trace-batch`, `replayed`, and then `state` and `cluster` at the link's
+//   moment; then comes the `verdict`. A `cancel` stops the replay where it is: `state` and
+//   `cluster` there, then `verdict`, and no `replayed`.
+// - The end of a run: the slice that reaches it posts its `trace-batch`, a `state` with `ending` set
+//   (still playing) and a `cluster`; then come `state` (playing: false, `ending` set), `cluster` and
+//   `verdict` in one call. Every later `state` at that moment has `ending` set too.
 // - A failure's pause: the slice that ends at the failure, or that notices it, posts its
 //   `trace-batch`, `state` (still playing) and `cluster`; the calls after it may post nothing while
 //   the session goes back to the failure's own moment; then come `state` (playing: false,
@@ -34,8 +38,8 @@ import type { Failure } from '../engine/search/hunt.ts';
 //   and a `cluster`, and a `verdict` before the hunt goes on. `cancel` ends the hunt with
 //   `hunt-done` ('cancelled') and nothing else: the run is where it was, paused. `start`, `known`
 //   and `open` end it the same way, and then `started` comes, in the same call. Until a hunt ends,
-//   what would move or change the run is `refused`, and `play`, `pause`, `step` and another `hunt`
-//   do nothing.
+//   `seek`, `inject` and `cut-off-the-leader` are `refused`, and `play`, `pause`, `step` and another
+//   `hunt` do nothing.
 
 /** How fast a run plays: 1/50, 1/20 or 1/5 of real time, real time, or as fast as it goes. */
 export type Speed = 'fiftieth' | 'twentieth' | 'fifth' | 'real' | 'full';

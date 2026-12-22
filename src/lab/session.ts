@@ -56,7 +56,10 @@ export const LONGEST_GAP = 250;
 export const PROGRESS_EVERY = 250;
 /** The most runs a hunt shrinks its failing run with. */
 export const SHRINK_RUNS = 300;
-/** The most messages kept for the next `work`; a page that sends more in between loses the rest. */
+/**
+ * The most messages kept for the next `work`. A page that sends more in between loses the oldest
+ * that only acts on the run; what replaces the run, ends its work or asks for an answer is kept.
+ */
 export const MOST_WAITING = 256;
 
 export interface Session {
@@ -160,6 +163,14 @@ const ACTS_ON_RUN: ReadonlySet<string> = new Set<Kind>([
 ]);
 /** Messages that replace the run at once, whatever it is doing. */
 const REPLACES_RUN: ReadonlySet<string> = new Set<Kind>(['start', 'known', 'open']);
+/** Messages a full inbox keeps all the same. */
+const NEVER_DROPPED: ReadonlySet<string> = new Set<Kind>([
+  'cancel',
+  'ping',
+  'start',
+  'known',
+  'open',
+]);
 
 function isSpeed(value: unknown): value is Speed {
   return typeof value === 'string' && Object.hasOwn(RATES, value);
@@ -808,8 +819,8 @@ export function createSession(): Session {
   }
 
   /**
-   * What a message that acts on the run gets while a hunt is under way: a refusal for one that
-   * would move or change the run, nothing for the rest.
+   * What a message that acts on the run gets while a hunt is under way: a refusal for a seek and a
+   * fault, whose asker waits for an answer, and nothing for the rest.
    */
   function whileHunting(kind: Kind): void {
     if (kind === 'seek') {
@@ -870,10 +881,11 @@ export function createSession(): Session {
   }
 
   /**
-   * Does the messages taken since the last call, in order, and says how many events they stepped.
-   * While a link is replayed or a failure is reached, a message that acts on the run waits, and so
-   * does every one of its kind after it, so they are still done in the order they came. At most
-   * MOST_WAITING turns.
+   * Does the messages taken since the last call, in order, and says how many events they stepped:
+   * SLICE_EVENTS at most, since one message steps at most SNAPSHOT_EVERY. While a link is replayed
+   * or a failure is reached, or when another message could step past a slice, a message that acts
+   * on the run waits, and so does every one of its kind after it, so they are still done in the
+   * order they came. A turn for each message kept.
    */
   function takeInbox(): number {
     const taken = inbox;
@@ -881,7 +893,8 @@ export function createSession(): Session {
     let stepped = 0;
     let waiting = false;
     for (const message of taken) {
-      if (ACTS_ON_RUN.has(message.kind) && (waiting || opening !== null || rest !== null)) {
+      const full = stepped > SLICE_EVENTS - SNAPSHOT_EVERY;
+      if (ACTS_ON_RUN.has(message.kind) && (waiting || full || opening !== null || rest !== null)) {
         inbox.push(message);
         waiting = true;
         continue;
@@ -901,13 +914,21 @@ export function createSession(): Session {
 
   return {
     take(message) {
-      if (!isRecord(message) || inbox.length >= MOST_WAITING) {
+      if (!isRecord(message)) {
         return;
       }
       // Seeks in a row, as from a dragged slider, come to the last one.
       if (message.kind === 'seek' && inbox.at(-1)?.kind === 'seek') {
         inbox[inbox.length - 1] = message;
         return;
+      }
+      if (inbox.length >= MOST_WAITING) {
+        const oldest = inbox.findIndex(({ kind }) => !NEVER_DROPPED.has(kind));
+        if (oldest !== -1) {
+          inbox.splice(oldest, 1);
+        } else if (!NEVER_DROPPED.has(message.kind)) {
+          return;
+        }
       }
       inbox.push(message);
     },
