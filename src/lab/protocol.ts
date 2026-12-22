@@ -2,6 +2,7 @@ import type { Fault } from '../engine/kernel/faults.ts';
 import type { Micros, NodeId } from '../engine/kernel/units.ts';
 import type { TraceEvent } from '../engine/record/trace.ts';
 import type { ClusterView, PlantedBug, RunDescription, Verdict } from '../engine/run.ts';
+import type { Failure } from '../engine/search/hunt.ts';
 
 // The messages between the Lab's page and the worker that runs the database. Plain data only:
 // everything here can be posted from one to the other.
@@ -16,7 +17,7 @@ import type { ClusterView, PlantedBug, RunDescription, Verdict } from '../engine
 //   past the page's end, and never holds more than one slice's worth of the run.
 // - `kept`: the run's past changed: forget the trace entries from this index on.
 //
-// The order of what comes, for the two things that take more than one call:
+// The order of what comes, for the three things that take more than one call:
 // - Opening a link: `started` (opened 'link'), with the run's first entries as a batch; then, for
 //   each slice of the replay, a `trace-batch`, a `state` (not playing) and a `cluster`; then
 //   `replayed`; then `state` and `cluster` at the link's moment; then `verdict`. A `cancel` stops
@@ -25,6 +26,16 @@ import type { ClusterView, PlantedBug, RunDescription, Verdict } from '../engine
 //   `trace-batch`, `state` (still playing) and `cluster`; the calls after it may post nothing while
 //   the session goes back to the failure's own moment; then come `state` (playing: false,
 //   pausedBy: 'failure'), `cluster` and `verdict`, all three at that moment, in one call.
+// - A hunt: `hunt-progress` (hunting), said when it begins and again as it goes; when a seed fails,
+//   `hunt-progress` (shrinking), said the same way; then, in one call, the smallest run as any new
+//   run: `started` (opened 'hunt'), its first `trace-batch`, `state` and `cluster`; then `hunt-done`
+//   ('found'), and the run's `verdict` in a later call. A hunt that finds nothing ends with
+//   `hunt-done` ('nothing') alone. A hunt that comes while the run plays pauses it first: a `state`
+//   and a `cluster`, and a `verdict` before the hunt goes on. `cancel` ends the hunt with
+//   `hunt-done` ('cancelled') and nothing else: the run is where it was, paused. `start`, `known`
+//   and `open` end it the same way, and then `started` comes, in the same call. Until a hunt ends,
+//   what would move or change the run is `refused`, and `play`, `pause`, `step` and another `hunt`
+//   do nothing.
 
 /** How fast a run plays: 1/50, 1/20 or 1/5 of real time, real time, or as fast as it goes. */
 export type Speed = 'fiftieth' | 'twentieth' | 'fifth' | 'real' | 'full';
@@ -43,7 +54,17 @@ export type ToWorker =
   /** `atEvents` null: now; a number: go there first. */
   | { readonly kind: 'inject'; readonly fault: Fault; readonly atEvents: number | null }
   | { readonly kind: 'cut-off-the-leader' }
-  | { readonly kind: 'hunt'; readonly plantedBug: PlantedBug | null; readonly seeds: number }
+  /**
+   * Runs `seeds` seeds at most, from `from` (a seed's low half; the last must be a seed too), with
+   * chaos on, until one fails; then shrinks it.
+   */
+  | {
+      readonly kind: 'hunt';
+      readonly plantedBug: PlantedBug | null;
+      readonly from: number;
+      readonly seeds: number;
+    }
+  /** Stops the hunt under way, or a link's replay. */
   | { readonly kind: 'cancel' }
   | { readonly kind: 'ping'; readonly id: number };
 
@@ -51,7 +72,7 @@ export type FromWorker =
   | {
       readonly kind: 'started';
       readonly description: RunDescription;
-      readonly opened: 'fresh' | 'known' | 'link' | 'link-damaged';
+      readonly opened: 'fresh' | 'known' | 'link' | 'link-damaged' | 'hunt';
       /** Why a link or a description was not used as asked, in words. */
       readonly reason: string | null;
     }
@@ -84,14 +105,25 @@ export type FromWorker =
   | {
       readonly kind: 'hunt-progress';
       readonly phase: 'hunting' | 'shrinking';
+      /** Seeds run to their end, and those of them whose history the checker could not decide. */
       readonly tried: number;
+      readonly undecided: number;
+      /** Runs the shrinking has taken so far. */
       readonly runs: number;
+      /** The faults of the smallest failing run so far; null while hunting. */
+      readonly faults: number | null;
     }
   | {
       readonly kind: 'hunt-done';
-      readonly found: boolean;
+      readonly outcome: 'found' | 'nothing' | 'cancelled';
       readonly tried: number;
-      readonly faults: number;
-      readonly sentence: string | null;
+      readonly undecided: number;
+      /**
+       * How many faults the smallest failing run has, and how it fails. Null when no seed failed;
+       * for a hunt cancelled while shrinking, the smallest run found until then, which is not loaded.
+       * The seed that failed is the last one tried: `from` + `tried` - 1.
+       */
+      readonly faults: number | null;
+      readonly failure: Failure | null;
     }
   | { readonly kind: 'pong'; readonly id: number };

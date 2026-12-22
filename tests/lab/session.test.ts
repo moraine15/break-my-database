@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { describe, expect, it } from 'vitest';
+import { chaosSchedule } from '../../src/engine/kernel/chaos.ts';
 import type { Fault } from '../../src/engine/kernel/faults.ts';
 import { MAX_EVENTS, MAX_RUN_MICROS } from '../../src/engine/kernel/sim.ts';
 import { micros, nodeId } from '../../src/engine/kernel/units.ts';
@@ -8,9 +9,10 @@ import type { RunLink } from '../../src/engine/record/link.ts';
 import type { TraceEvent } from '../../src/engine/record/trace.ts';
 import { CALM, CHAOS, createRun, ENGINE_VERSION } from '../../src/engine/run.ts';
 import type { RunDescription, Verdict } from '../../src/engine/run.ts';
+import { createTrial, failureOf } from '../../src/engine/search/hunt.ts';
 import { KNOWN_RUNS } from '../../src/engine/search/known.ts';
 import type { FromWorker, ToWorker } from '../../src/lab/protocol.ts';
-import { createSession, SLICE_EVENTS } from '../../src/lab/session.ts';
+import { createSession, PROGRESS_EVERY, SLICE_EVENTS } from '../../src/lab/session.ts';
 import type { Session } from '../../src/lab/session.ts';
 
 const n = nodeId;
@@ -793,6 +795,296 @@ describe('the session that drives a run', { timeout: 60_000 }, () => {
     });
   });
 
+  describe('a hunt', () => {
+    // More calls than a hunt of a few seeds and a whole shrink take, 31 a run at most.
+    const MOST_HUNTING = 20_000;
+
+    /** The calls of `work` a hunt takes for a seed: its slices, and the judging. */
+    function callsFor(low: number): number {
+      const trial = createTrial({ ...calm(low), chaos: CHAOS });
+      let calls = 0;
+      while (!trial.done()) {
+        trial.advance(SLICE_EVENTS);
+        calls += 1;
+      }
+      return calls;
+    }
+
+    const done = (outcome: string, more: object = {}) => ({
+      kind: 'hunt-done',
+      outcome,
+      tried: 0,
+      undecided: 0,
+      faults: null,
+      failure: null,
+      ...more,
+    });
+
+    /** `work` until the hunt has tried this many seeds, as its progress says. */
+    function untilTried(page: Page, tried: number): void {
+      for (let call = 0; call < MOST_HUNTING; call += 1) {
+        if (work(page).some((said) => said.kind === 'hunt-progress' && said.tried >= tried)) {
+          return;
+        }
+      }
+      throw new Error(`the hunt did not try ${String(tried)} seeds`);
+    }
+
+    it('finds a failing seed, shrinks its run and loads the smallest', { timeout: 120_000 }, () => {
+      const page = started(calm(9));
+      take(page, { kind: 'hunt', plantedBug: 'vote-for-anyone', from: 1, seeds: 5 });
+      expect(work(page)[0]).toEqual({
+        kind: 'hunt-progress',
+        phase: 'hunting',
+        tried: 0,
+        undecided: 0,
+        runs: 0,
+        faults: null,
+      });
+      const from = page.all.length;
+      expect(page.session.hurried()).toBe(true);
+      settle(page, MOST_HUNTING);
+      expect(page.session.hurried()).toBe(false);
+      const out = page.all.slice(from);
+
+      // Shrinking begins with the first failing run's faults, and they only go down.
+      const shrinking = ofKind(out, 'hunt-progress').filter(({ phase }) => phase === 'shrinking');
+      const failing = failureOf({ ...calm(1), plantedBug: 'vote-for-anyone', chaos: CHAOS });
+      const schedule = chaosSchedule({ high: 0, low: 1 }, 5, micros(MAX_RUN_MICROS));
+      expect(shrinking[0]).toEqual({
+        kind: 'hunt-progress',
+        phase: 'shrinking',
+        tried: 1,
+        undecided: 0,
+        runs: 0,
+        faults: schedule.length,
+      });
+      expect(shrinking.length).toBeGreaterThan(2);
+      for (const [place, progress] of shrinking.entries()) {
+        const before = shrinking[place - 1];
+        expect(progress.faults).toBeLessThanOrEqual(before?.faults ?? Infinity);
+        expect(progress.runs).toBeGreaterThanOrEqual(before?.runs ?? 0);
+      }
+
+      // In one call: the smallest run started and told as any new run is, then the hunt's end;
+      // its verdict comes in a later call.
+      const kinds = out.map(({ kind }) => kind);
+      const at = kinds.indexOf('started');
+      expect(kinds.slice(at)).toEqual([
+        'started',
+        'trace-batch',
+        'state',
+        'cluster',
+        'hunt-done',
+        'verdict',
+      ]);
+      const { description } = KNOWN_RUNS['vote-for-anyone'];
+      expect(out[at]).toEqual({ kind: 'started', description, opened: 'hunt', reason: null });
+      const failure = failureOf(description);
+      expect(failure?.kind).toBe('rule');
+      expect(failing?.kind).toBe('rule');
+      expect(ofKind(out, 'hunt-done')).toEqual([
+        done('found', { tried: 1, faults: description.interventions.length, failure }),
+      ]);
+      const state = lastState(page);
+      expect(state.events).toBe(0);
+      expect(state.playing).toBe(false);
+
+      // It is a run like any other: played, it pauses at its failure.
+      take(page, { kind: 'play', speed: 'full' });
+      settle(page);
+      expect(lastState(page).pausedBy).toBe('failure');
+      expect(lastState(page).now).toBe(failure?.at);
+    });
+
+    it('ends with nothing after its seeds, a slice or a judging a call', () => {
+      const page = started(calm(1));
+      const before = lastState(page);
+      const from = page.all.length;
+      take(page, { kind: 'hunt', plantedBug: null, from: 1, seeds: 3 });
+      let calls = 0;
+      do {
+        work(page);
+        calls += 1;
+      } while (page.session.busy() && calls < MOST_HUNTING);
+      // Every slice is whole and every judging has its own call, so the count is exact.
+      expect(calls).toBe(callsFor(1) + callsFor(2) + callsFor(3));
+      const out = page.all.slice(from);
+      expect(out.at(-1)).toEqual(done('nothing', { tried: 3 }));
+      // Nothing is said of the run, which is where it was.
+      expect(new Set(out.map(({ kind }) => kind))).toEqual(new Set(['hunt-progress', 'hunt-done']));
+      take(page, { kind: 'step' });
+      work(page);
+      expect(lastState(page).events).toBe(before.events + 1);
+    });
+
+    it('says how far it is at most every 250 ms', () => {
+      const page = started(calm(1));
+      take(page, { kind: 'hunt', plantedBug: null, from: 1, seeds: 100 });
+      work(page, 0);
+      let since = 0;
+      let said = 0;
+      let tried = 0;
+      for (let call = 0; call < 200; call += 1) {
+        since += 20;
+        for (const message of work(page, 20)) {
+          expect(message.kind).toBe('hunt-progress');
+          expect(since).toBeGreaterThanOrEqual(PROGRESS_EVERY);
+          since = 0;
+          said += 1;
+          tried = message.kind === 'hunt-progress' ? message.tried : -1;
+        }
+      }
+      // 4 s of 20 ms calls: one in every 13 of them.
+      expect(said).toBe(15);
+      expect(tried).toBeGreaterThan(3);
+    });
+
+    it('stops at once on cancel, with the run as it was and paused', () => {
+      const page = started(calm(1));
+      take(page, { kind: 'play', speed: 'full' });
+      work(page);
+      work(page);
+      const from = page.all.length;
+      take(page, { kind: 'hunt', plantedBug: null, from: 1, seeds: 100 });
+      work(page);
+      // Paused first, and its state said.
+      const paused = lastState(page);
+      expect(ofKind(page.all.slice(from), 'state')).toEqual([paused]);
+      expect(paused.playing).toBe(false);
+      untilTried(page, 2);
+      const asked = page.all.length;
+      take(page, { kind: 'cancel' });
+      const [answer, ...others] = work(page);
+      expect(others).toEqual([]);
+      const { tried } = last(ofKind(page.all.slice(from, asked), 'hunt-progress'));
+      expect(answer).toEqual(
+        done('cancelled', { tried: answer?.kind === 'hunt-done' ? answer.tried : -1 }),
+      );
+      expect(answer?.kind === 'hunt-done' ? answer.tried : -1).toBeGreaterThanOrEqual(tried);
+      expect(page.session.busy()).toBe(false);
+      take(page, { kind: 'step' });
+      settle(page);
+      // One event on from where it was.
+      const reference = createRun(calm(1));
+      for (let event = 0; event <= paused.events; event += 1) {
+        reference.step();
+      }
+      expect(lastState(page).events).toBe(paused.events + 1);
+      expect(decoded(lastState(page).link).fingerprint).toBe(reference.fingerprint());
+      expect(page.trace).toEqual(reference.trace());
+    });
+
+    it('says what it had found when it is cancelled while shrinking', () => {
+      const page = started(calm(1));
+      take(page, { kind: 'hunt', plantedBug: 'vote-for-anyone', from: 1, seeds: 5 });
+      for (let call = 0; call < MOST_HUNTING; call += 1) {
+        if (ofKind(work(page), 'hunt-progress').some(({ phase }) => phase === 'shrinking')) {
+          break;
+        }
+      }
+      work(page);
+      take(page, { kind: 'cancel' });
+      const out = work(page);
+      expect(out).toEqual([
+        done('cancelled', {
+          tried: 1,
+          faults: last(ofKind(page.all, 'hunt-progress')).faults,
+          failure: failureOf({ ...calm(1), plantedBug: 'vote-for-anyone', chaos: CHAOS }),
+        }),
+      ]);
+      expect(ofKind(page.all, 'started')).toHaveLength(1);
+      expect(page.session.busy()).toBe(false);
+    });
+
+    it('answers what comes while it is under way, and goes on', () => {
+      const page = started(calm(1));
+      playTo(page, 1_000);
+      settle(page);
+      const { link } = lastState(page);
+      take(page, { kind: 'hunt', plantedBug: null, from: 1, seeds: 100 });
+      work(page);
+      const reason = 'a hunt is under way';
+      take(
+        page,
+        { kind: 'seek', events: 10 },
+        { kind: 'inject', fault: { kind: 'heal-all' }, atEvents: null },
+        { kind: 'cut-off-the-leader' },
+        { kind: 'play', speed: 'full' },
+        { kind: 'pause' },
+        { kind: 'step' },
+        { kind: 'hunt', plantedBug: 'apply-twice', from: 5, seeds: 1 },
+        { kind: 'ping', id: 3 },
+      );
+      expect(work(page)).toEqual([
+        { kind: 'refused', what: 'seek', reason },
+        { kind: 'refused', what: 'fault', reason },
+        { kind: 'refused', what: 'fault', reason },
+        { kind: 'pong', id: 3 },
+      ]);
+      expect(page.session.hurried()).toBe(true);
+      untilTried(page, 1);
+      take(page, { kind: 'cancel' });
+      work(page);
+      take(page, { kind: 'pause' }, { kind: 'cancel' }, { kind: 'seek', events: 1_000 });
+      work(page);
+      expect(lastState(page).link).toBe(link);
+    });
+
+    it('ends when another run replaces the one there, which starts at once', () => {
+      const other = calm(7);
+      const link = encodeRunLink({
+        description: other,
+        events: 0,
+        fingerprint: createRun(other).fingerprint(),
+      });
+      for (const message of [
+        { kind: 'start', description: other },
+        { kind: 'known', plantedBug: 'forget-the-vote' },
+        { kind: 'open', link },
+      ] as const satisfies readonly ToWorker[]) {
+        const page = started(calm(1));
+        take(page, { kind: 'hunt', plantedBug: null, from: 1, seeds: 100 });
+        work(page);
+        take(page, message);
+        expect(
+          work(page)
+            .slice(0, 2)
+            .map((said) => (said.kind === 'hunt-done' ? said.outcome : said.kind)),
+        ).toEqual(['cancelled', 'started']);
+        settle(page);
+        expect(page.session.hurried()).toBe(false);
+        expect(ofKind(page.all, 'hunt-done')).toHaveLength(1);
+      }
+    });
+
+    it('waits for the replay of a link, and a cancel then ends both', () => {
+      const run = createRun(calm(1));
+      run.runUntil(micros(20_000_000));
+      const link = encodeRunLink({
+        description: calm(1),
+        events: run.events(),
+        fingerprint: run.fingerprint(),
+      });
+      const hunt = { kind: 'hunt', plantedBug: null, from: 1, seeds: 1 } as const;
+      const page = open();
+      take(page, { kind: 'open', link }, hunt);
+      settle(page, MOST_HUNTING);
+      const kinds = page.all.map(({ kind }) => kind);
+      expect(kinds.indexOf('hunt-progress')).toBeGreaterThan(kinds.indexOf('replayed'));
+      expect(page.all.at(-1)).toEqual(done('nothing', { tried: 1 }));
+
+      const stopped = open();
+      take(stopped, { kind: 'open', link }, hunt);
+      work(stopped);
+      take(stopped, { kind: 'cancel' });
+      settle(stopped);
+      expect(ofKind(stopped.all, 'replayed')).toEqual([]);
+      expect(ofKind(stopped.all, 'hunt-progress')).toEqual([]);
+      expect(ofKind(stopped.all, 'hunt-done')).toEqual([done('cancelled')]);
+    });
+  });
+
   it('answers what makes no sense without throwing', () => {
     const page = started(calm(1));
     const before = lastState(page).link;
@@ -822,10 +1114,32 @@ describe('the session that drives a run', { timeout: 60_000 }, () => {
     expect(ofKind(out, 'state')).toEqual([]);
     expect(page.session.busy()).toBe(false);
 
-    take(page, { kind: 'hunt', plantedBug: null, seeds: 100 });
-    expect(work(page)).toEqual([
-      { kind: 'hunt-done', found: false, tried: 0, faults: 0, sentence: null },
-    ]);
+    // A hunt for no bug there is, from no seed there is, or past the last seed: nothing is tried.
+    const last32 = 0xffff_ffff;
+    for (const asked of [
+      { plantedBug: 'no-such-bug', from: 1, seeds: 10 },
+      { from: 1, seeds: 10 },
+      { plantedBug: null, from: -1, seeds: 10 },
+      { plantedBug: null, from: 1.5, seeds: 10 },
+      { plantedBug: null, from: '1', seeds: 10 },
+      { plantedBug: null, from: 1 },
+      { plantedBug: null, from: 1, seeds: Number.NaN },
+      { plantedBug: null, from: 1, seeds: 0 },
+      { plantedBug: null, from: last32, seeds: 2 },
+    ]) {
+      take(page, { kind: 'hunt', ...asked } as unknown as ToWorker);
+      expect(work(page)).toEqual([
+        {
+          kind: 'hunt-done',
+          outcome: 'nothing',
+          tried: 0,
+          undecided: 0,
+          faults: null,
+          failure: null,
+        },
+      ]);
+      expect(page.session.busy()).toBe(false);
+    }
 
     // A structured clone keeps holes: a side or a list of faults with one is refused, not run.
     const side = [n(1), n(2), n(3)];

@@ -4,9 +4,20 @@ import { MAX_EVENTS, MAX_RUN_MICROS } from '../engine/kernel/sim.ts';
 import type { Micros, NodeId } from '../engine/kernel/units.ts';
 import { decodeRunLink, encodeRunLink } from '../engine/record/link.ts';
 import type { RunLink } from '../engine/record/link.ts';
-import { CALM, checkDescription, createRun, ENGINE_VERSION, PLANTED_BUGS } from '../engine/run.ts';
+import {
+  CALM,
+  CHAOS,
+  checkDescription,
+  createRun,
+  ENGINE_VERSION,
+  PLANTED_BUGS,
+} from '../engine/run.ts';
 import type { ClusterView, RunDescription, RunSnapshot, Verdict } from '../engine/run.ts';
+import { createHunt, LAST_SEED } from '../engine/search/hunt.ts';
+import type { Hunt } from '../engine/search/hunt.ts';
 import { KNOWN_RUNS } from '../engine/search/known.ts';
+import { createShrink } from '../engine/search/shrink.ts';
+import type { Shrink } from '../engine/search/shrink.ts';
 import { cleanDescription, cleanFault, isRecord, isWhole } from './incoming.ts';
 import type { FromWorker, Speed, ToWorker } from './protocol.ts';
 
@@ -29,6 +40,10 @@ import type { FromWorker, Speed, ToWorker } from './protocol.ts';
 // A failure pauses a playing run at the failure's own moment: a slice stops on the event that
 // breaks a rule, and a failure only the checker sees, noticed up to VERDICT_EVERY later, makes the
 // session go back to the answer the checker's explanation ends with.
+//
+// A hunt runs beside the Lab's run, which stays as it was until the hunt has a smaller failing run
+// to put in its place: each call of `work` is one slice of a seed or of a candidate of the shrink,
+// or one judging of it.
 
 export const SNAPSHOT_EVERY = 500;
 export const SLICE_EVENTS = 2_000; // the most events one call to `work` steps
@@ -37,6 +52,10 @@ export const SLICE_EVENTS = 2_000; // the most events one call to `work` steps
 export const VERDICT_EVERY = 250;
 /** The most real time one call to `work` counts, in milliseconds: a long gap does not make the run leap. */
 export const LONGEST_GAP = 250;
+/** The least real time between two reports of a hunt's progress, in milliseconds. */
+export const PROGRESS_EVERY = 250;
+/** The most runs a hunt shrinks its failing run with. */
+export const SHRINK_RUNS = 300;
 /** The most messages kept for the next `work`; a page that sends more in between loses the rest. */
 export const MOST_WAITING = 256;
 
@@ -47,6 +66,8 @@ export interface Session {
   work(elapsed: number): readonly FromWorker[];
   /** True while there is something to do without a new message (playing, hunting, shrinking). */
   busy(): boolean;
+  /** True while that work should not wait for the clock: hunting or shrinking, as fast as it goes. */
+  hurried(): boolean;
 }
 
 /** Microseconds of the run per millisecond of real time. */
@@ -71,6 +92,7 @@ const NO_LEADER = 'no server leads right now';
 const NOT_A_FAULT = 'that is not a fault this database knows';
 const NOT_A_MOMENT = 'a moment is a whole number of events from 0';
 const NOT_REACHED = 'the run has not reached that moment';
+const HUNTING = 'a hunt is under way';
 
 /** A fault the session injected, and the event count it went in at. */
 interface Injected {
@@ -103,6 +125,25 @@ interface Rest {
   readonly noticed: number;
   readonly verdict: Verdict;
 }
+
+/** A hunt under way: its seeds, then the shrinking of the one that failed. */
+interface Search {
+  readonly hunt: Hunt;
+  /** Null until a seed fails. */
+  readonly shrink: Shrink | null;
+}
+
+type Outcome = Extract<FromWorker, { kind: 'hunt-done' }>['outcome'];
+
+/** The end of a hunt that ran nothing: it was not one, or it was cancelled before it began. */
+const nothingTried = (outcome: Outcome): FromWorker => ({
+  kind: 'hunt-done',
+  outcome,
+  tried: 0,
+  undecided: 0,
+  faults: null,
+  failure: null,
+});
 
 type Opened = Extract<FromWorker, { kind: 'started' }>['opened'];
 type Kind = ToWorker['kind'];
@@ -184,6 +225,9 @@ export function createSession(): Session {
   let opening: RunLink | null = null;
   // A failure being come to rest at.
   let rest: Rest | null = null;
+  // A hunt under way, and the real time since its progress was last said, in milliseconds.
+  let search: Search | null = null;
+  let sinceProgress = 0;
 
   /** A timeline begins at the run's moment now: it pauses for a failure that comes after it. */
   function beginTimeline(): void {
@@ -419,6 +463,7 @@ export function createSession(): Session {
     shownViolations = 0;
     opening = toLink;
     rest = null;
+    search = null;
     keep();
   }
 
@@ -507,9 +552,18 @@ export function createSession(): Session {
     verdictDue = true;
   }
 
+  /** Stops the hunt, or the replay of a link and any hunt that waits for it. */
   function cancel(): void {
+    if (search !== null) {
+      endHunt(search, 'cancelled');
+      return;
+    }
+    const waiting = inbox.some((message) => message.kind === 'hunt');
+    if (waiting) {
+      inbox = inbox.filter((message) => message.kind !== 'hunt');
+      post(nothingTried('cancelled'));
+    }
     if (opening === null) {
-      // Nothing else to cancel until there is a hunt.
       return;
     }
     // A replay that was stopped is not a mismatch: no `replayed` is posted for it. The run stays
@@ -518,6 +572,81 @@ export function createSession(): Session {
     beginTimeline();
     report(null);
     verdictDue = true;
+  }
+
+  function postProgress(going: Search): void {
+    sinceProgress = 0;
+    const best = going.shrink?.best() ?? null;
+    post({
+      kind: 'hunt-progress',
+      phase: best === null ? 'hunting' : 'shrinking',
+      tried: going.hunt.tried(),
+      undecided: going.hunt.undecided(),
+      runs: best?.runs ?? 0,
+      faults: best?.faults ?? null,
+    });
+  }
+
+  /** Ends the hunt and says how; with a run found, how many faults it has and how it fails. */
+  function endHunt({ hunt, shrink }: Search, outcome: Outcome): void {
+    search = null;
+    const best = shrink?.best() ?? null;
+    post({
+      kind: 'hunt-done',
+      outcome,
+      tried: hunt.tried(),
+      undecided: hunt.undecided(),
+      faults: best?.faults ?? null,
+      failure: best?.failure ?? null,
+    });
+  }
+
+  function startHunt(asked: { bug: unknown; from: unknown; seeds: unknown }): void {
+    const { from, seeds } = asked;
+    const bug = asked.bug === null ? null : PLANTED_BUGS.find((name) => name === asked.bug);
+    if (
+      bug === undefined ||
+      !isWhole(from) ||
+      !isWhole(seeds) ||
+      seeds < 1 ||
+      from > LAST_SEED ||
+      seeds > LAST_SEED - from + 1
+    ) {
+      post(nothingTried('nothing'));
+      return;
+    }
+    pause();
+    search = { hunt: createHunt({ plantedBug: bug, chaos: CHAOS, from, seeds }), shrink: null };
+    postProgress(search);
+  }
+
+  /** One slice of the hunt or one judging; or its next phase, or its end. */
+  function searchSlice(going: Search, most: number): void {
+    const { hunt, shrink } = going;
+    if (shrink === null) {
+      hunt.advance(most);
+      const found = hunt.found();
+      if (found !== undefined) {
+        const { description, failure } = found;
+        search = { hunt, shrink: createShrink(description, failure, SHRINK_RUNS) };
+        postProgress(search);
+        return;
+      }
+      if (hunt.done()) {
+        endHunt(going, 'nothing');
+        return;
+      }
+    } else if (shrink.done()) {
+      // In a call of its own: the smallest run takes the place of the Lab's, and the hunt is over.
+      startFresh(shrink.best().description, 'hunt', null);
+      endHunt(going, 'found');
+      return;
+    } else {
+      shrink.advance(most);
+    }
+    if (sinceProgress >= PROGRESS_EVERY) {
+      postProgress(going);
+    }
   }
 
   function play(asked: unknown): void {
@@ -678,8 +807,29 @@ export function createSession(): Session {
     return false;
   }
 
+  /**
+   * What a message that acts on the run gets while a hunt is under way: a refusal for one that
+   * would move or change the run, nothing for the rest.
+   */
+  function whileHunting(kind: Kind): void {
+    if (kind === 'seek') {
+      post({ kind: 'refused', what: 'seek', reason: HUNTING });
+    } else if (kind === 'inject' || kind === 'cut-off-the-leader') {
+      post({ kind: 'refused', what: 'fault', reason: HUNTING });
+    }
+  }
+
   /** Does what one message asks; says how many events that stepped. */
   function handle(message: ToWorker): number {
+    if (search !== null) {
+      if (ACTS_ON_RUN.has(message.kind)) {
+        whileHunting(message.kind);
+        return 0;
+      }
+      if (REPLACES_RUN.has(message.kind)) {
+        endHunt(search, 'cancelled');
+      }
+    }
     switch (message.kind) {
       case 'start':
         start(message.description);
@@ -711,8 +861,7 @@ export function createSession(): Session {
       case 'cut-off-the-leader':
         return cutOffTheLeader();
       case 'hunt':
-        // Task 8 replaces this with the hunt and the shrink.
-        post({ kind: 'hunt-done', found: false, tried: 0, faults: 0, sentence: null });
+        startHunt({ bug: message.plantedBug, from: message.from, seeds: message.seeds });
         return 0;
       default:
         // Anything else is not a message.
@@ -774,7 +923,9 @@ export function createSession(): Session {
             : Math.min(target + gap * rate, MAX_RUN_MICROS);
         sinceVerdict += gap;
       }
-      // One of these at most: a step of coming to rest, the checker, or a slice. The checker and
+      sinceProgress += gap;
+      // One of these at most: a step of coming to rest, the checker, or a slice (of a
+      // link's replay, a hunt or play). The checker and
       // the rest's steps each have a call of their own; a single step leaves room for the checker.
       if (rest !== null) {
         if (stepped === 0) {
@@ -786,6 +937,8 @@ export function createSession(): Session {
         }
       } else if (opening !== null) {
         continueOpening(opening, SLICE_EVENTS - stepped);
+      } else if (search !== null) {
+        searchSlice(search, SLICE_EVENTS - stepped);
       } else if (playing) {
         playSlice(SLICE_EVENTS - stepped);
       }
@@ -793,6 +946,13 @@ export function createSession(): Session {
       outbox = [];
       return out;
     },
-    busy: () => playing || verdictDue || opening !== null || rest !== null || inbox.length > 0,
+    busy: () =>
+      playing ||
+      verdictDue ||
+      opening !== null ||
+      rest !== null ||
+      search !== null ||
+      inbox.length > 0,
+    hurried: () => search !== null,
   };
 }
