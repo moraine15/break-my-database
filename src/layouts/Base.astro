@@ -5,6 +5,7 @@ import SiteFooter from '../components/SiteFooter.astro';
 import StructuredData from '../components/StructuredData.astro';
 import { previewTags, structuredData } from '../build/page-facts.ts';
 import type { PageFacts } from '../build/page-facts.ts';
+import type { PictureName } from '../content/credits.ts';
 import { site } from '../site.config';
 
 type Props = PageFacts & {
@@ -13,9 +14,11 @@ type Props = PageFacts & {
    * laid out by the page itself.
    */
   layout?: 'sheet' | 'own';
+  /** The archive pictures the page shows, for the credits at its foot. */
+  pictures?: readonly PictureName[];
 };
 
-const { layout = 'sheet', ...facts } = Astro.props;
+const { layout = 'sheet', pictures, ...facts } = Astro.props;
 const { title, description, path } = facts;
 const data = structuredData(facts);
 ---
@@ -42,6 +45,6 @@ const data = structuredData(facts);
     <main class={layout === 'sheet' ? 'sheet paper' : undefined}>
       <slot />
     </main>
-    <SiteFooter />
+    <SiteFooter pictures={pictures} />
   </body>
 </html>

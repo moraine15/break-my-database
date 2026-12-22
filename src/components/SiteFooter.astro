@@ -1,10 +1,61 @@
 ---
+import type { PictureName } from '../content/credits.ts';
 import { site } from '../site.config';
+import Picture from './Picture.astro';
+import PictureCredit from './PictureCredit.astro';
+
+// The foot of every page: the back of the card. A message at the left, the address at the right
+// under a stamp, and along the lower edge what a printer would put there: whose the pictures are,
+// and the imprint. The stamp is a cut of the train schedule, so that picture is always credited.
+
+interface Props {
+  /** The archive pictures the page itself shows. A test holds that none is left out. */
+  pictures?: readonly PictureName[];
+}
+
+const { pictures = [] } = Astro.props;
+const credited = [...new Set<PictureName>([...pictures, 'trainSchedule'])];
+/** An address as people write it: without its scheme, or a slash at its end. */
+const written = (url: string): string => url.replace(/^https:\/\//, '').replace(/\/$/, '');
 ---
 
-<footer class="site-footer">
-  <p>
-    Made by <a href={site.author.url}>{site.author.name}</a>. Code on
-    <a href={site.author.github}>GitHub</a>. <a href="/colophon">Colophon</a>
-  </p>
+<footer class="card-back">
+  <div class="card-message">
+    <h2>Report what breaks</h2>
+    <p>If a run fails with no planted bug switched on, that is a real bug in the database.</p>
+    <p>The Lab says so, and links to a report form with the run’s address filled in.</p>
+  </div>
+  <div class="card-address">
+    <Picture name="trainSchedule" stamp ornament class="card-stamp" />
+    <address>
+      <p>Made by {site.author.name}</p>
+      <ul>
+        <li>
+          <a href={site.author.url}>{written(site.author.url)}</a>
+        </li>
+        <li>
+          <a href={site.author.github}>{written(site.author.github)}</a>
+        </li>
+        <li>
+          <a href={site.repository}>Source code of this site</a>
+        </li>
+        <li>
+          <a href="/colophon">Colophon</a>
+        </li>
+      </ul>
+    </address>
+  </div>
+  <div class="card-print">
+    <div class="card-credits">
+      <p>{credited.length === 1 ? 'Picture:' : 'Pictures:'}</p>
+      <ul>
+        {credited.map((name) => (
+          <li>
+            <PictureCredit name={name} />
+          </li>
+        ))}
+      </ul>
+    </div>
+    <p>© 2026 {site.author.name}. Code under the MIT licence.</p>
+  </div>
 </footer>
