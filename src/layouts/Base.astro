@@ -2,21 +2,22 @@
 import '../styles/base.css';
 import SiteBar from '../components/SiteBar.astro';
 import SiteFooter from '../components/SiteFooter.astro';
+import StructuredData from '../components/StructuredData.astro';
+import { previewTags, structuredData } from '../build/page-facts.ts';
+import type { PageFacts } from '../build/page-facts.ts';
 import { site } from '../site.config';
 
-interface Props {
-  title: string;
-  description: string;
-  /** The page's address, starting with "/". `null` for a page with no address of its own. */
-  path: string | null;
+type Props = PageFacts & {
   /**
    * How the page's content sits on the cobalt ground: on one paper sheet (a reading page), or
    * laid out by the page itself.
    */
   layout?: 'sheet' | 'own';
-}
+};
 
-const { title, description, path, layout = 'sheet' } = Astro.props;
+const { layout = 'sheet', ...facts } = Astro.props;
+const { title, description, path } = facts;
+const data = structuredData(facts);
 ---
 
 <!doctype html>
@@ -28,6 +29,11 @@ const { title, description, path, layout = 'sheet' } = Astro.props;
     <meta name="description" content={description} />
     {path !== null && <link rel="canonical" href={`${site.url}${path}`} />}
     {(!site.indexable || path === null) && <meta name="robots" content="noindex" />}
+    {previewTags(facts).map(([property, content]) => (
+      <meta property={property} content={content} />
+    ))}
+    {path !== null && <meta name="twitter:card" content="summary_large_image" />}
+    {data !== null && <StructuredData data={data} />}
     <meta name="theme-color" content="#062b8a" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   </head>

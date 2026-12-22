@@ -1,0 +1,13 @@
+---
+// One block of data for search engines. It is not code: a browser does not run it, and the content
+// policy does not ask about it. No "<" stands in it as it is, so no word of a page can end it.
+
+interface Props {
+  data: Readonly<Record<string, unknown>>;
+}
+
+const { data } = Astro.props;
+const text = JSON.stringify(data).replaceAll('<', '\\u003c');
+---
+
+<script type="application/ld+json" is:inline set:html={text} />

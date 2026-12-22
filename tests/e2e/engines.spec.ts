@@ -9,7 +9,8 @@ import { verdictRows, verdictSaid } from '../../src/lab/tables.ts';
 
 // The one file that runs in Chromium, Firefox and WebKit (playwright.config.ts): the same
 // description gives the same run in each of them as in Node, to the last event, with the same
-// verdict, and the Lab starts its worker under the real content policy in each.
+// verdict, and the Lab starts its worker under the real content policy in each. A page with a block
+// of structured data keeps to that policy in each of them too.
 
 const ANOTHER_VERSION =
   'This link was made by another version of the engine. The replay below is what this version computes.';
@@ -150,6 +151,22 @@ test('the Lab starts its worker under the content policy, with Trusted Types or 
     policies === null ? 'no Trusted Types, by the rule alone' : 'Trusted Types, by the policy';
   console.log(`${browserName} ${browser.version()}: ${way}`);
   if (policies !== null) expect(policies).toEqual(['lab-worker']);
+  expect(watched.problems).toEqual([]);
+});
+
+test('a page with structured data, code and pictures breaks no rule of the content policy', async ({
+  page,
+}) => {
+  const watched = await watch(page);
+  await page.goto('/cases/trust-the-clock');
+  await expect(page.locator('pre').first()).toBeVisible();
+  await expect(page.getByRole('img', { name: /^The trace of run/ }).first()).toBeVisible();
+  // The block is data: it is there to be read, whole, and the policy that stops every script
+  // written into a page has nothing to say about it.
+  const block = page.locator('script[type="application/ld+json"]');
+  await expect(block).toHaveCount(1);
+  const data = JSON.parse((await block.textContent()) ?? '') as { '@graph': { '@type': string }[] };
+  expect(data['@graph'].map((item) => item['@type'])).toEqual(['Article', 'BreadcrumbList']);
   expect(watched.problems).toEqual([]);
 });
 
