@@ -5,6 +5,7 @@ import { caption, finding } from '../../src/picture/model.ts';
 import { recordedRun } from '../../src/build/recorded-run.ts';
 import { micros } from '../../src/engine/kernel/units.ts';
 import { EXPECTED_CSP, EXPECTED_HEADERS, parseCsp } from '../support/expected-headers';
+import { metas } from '../support/meta-tags';
 import { pages } from '../support/pages';
 
 // The preview server speaks plain HTTP, so it leaves this one directive out.
@@ -80,7 +81,7 @@ test('only the social images may be shown by other sites', async ({ request }) =
     return response.headers()['cross-origin-resource-policy'];
   };
   for (const { html } of pages) {
-    const image = /<meta property="og:image" content="([^"]+)">/.exec(html)?.[1];
+    const [image] = metas(html, 'og:image');
     if (image !== undefined) expect(await policy(new URL(image).pathname)).toBe('cross-origin');
   }
   for (const path of ['/', '/lab', '/favicon.svg']) expect(await policy(path)).toBe('same-origin');

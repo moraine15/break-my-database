@@ -6,6 +6,7 @@
 // stand on it, so that a test can tell when a picture has grown old.
 // With `--repository <folder>` it draws the site's card once more, 1280 by 640 as GitHub asks, into
 // that folder and nowhere else.
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';
@@ -36,9 +37,31 @@ export interface Card {
 }
 
 /** What run.json keeps of a card. */
-export type Drawn = Pick<Card, 'seed' | 'fingerprint' | 'line'> & { readonly title: string };
+export type Drawn = Pick<Card, 'seed' | 'fingerprint' | 'line'> & {
+  readonly title: string;
+  /** The digest of the trace as it stood in the page. */
+  readonly trace: string;
+};
 
 const inHex = (fingerprint: number): string => fingerprint.toString(16).padStart(8, '0');
+
+/**
+ * A digest of the wide trace of a built page, the one a card shows: it changes with every word and
+ * every line of the drawing. The names a build gives, which no eye sees, are left out: the ids, what
+ * points to them, and the marks of a component's own styles.
+ */
+export function traceDigest(html: string): string {
+  const drawings = html.split(/(?=<svg\b)/);
+  const wide = drawings.find((drawing) =>
+    /^<svg\b[^>]*\bclass="[^"]*\btrace-picture--wide\b/.test(drawing),
+  );
+  if (wide === undefined) throw new Error('the page has no wide trace');
+  const drawn = (wide.split('</svg>')[0] ?? '')
+    .replaceAll(/\s(?:id|aria-labelledby|aria-describedby)="[^"]*"/g, '')
+    .replaceAll(/\sdata-astro-[\w-]+(?:="[^"]*")?/g, '')
+    .replaceAll(/url\(#[^)]*\)/g, 'url()');
+  return createHash('sha256').update(drawn).digest('hex').slice(0, 16);
+}
 
 /** The site's own card, then one for each case. */
 export function cards(): Card[] {
@@ -66,23 +89,30 @@ export function cards(): Card[] {
   ];
 }
 
-/** Draws one card, and gives the picture and the title that stands on it. */
+/** Draws one card, and gives the picture, the title that stands on it and the digest of its trace. */
 async function draw(
   browser: Browser,
   card: Card,
   viewport: { width: number; height: number },
-): Promise<{ picture: Buffer; title: string }> {
+): Promise<{ picture: Buffer; title: string; trace: string }> {
   // Without script the page keeps the trace it was built with. The policy would refuse the card's
   // own stylesheet, which is no part of the site.
   const page = await browser.newPage({ viewport, javaScriptEnabled: false, bypassCSP: true });
+  const missing: string[] = [];
   try {
     await page.route('**/*', async (route) => {
       const { pathname } = new URL(route.request().url());
       const path = pathname === '/' ? '/index.html' : pathname;
       const file = [path, `${path}.html`].find((name) => existsSync(join('dist', name)));
-      await (file === undefined ? route.abort() : route.fulfill({ path: join('dist', file) }));
+      if (file === undefined) {
+        missing.push(pathname);
+        await route.abort();
+      } else {
+        await route.fulfill({ path: join('dist', file) });
+      }
     });
-    await page.goto(`${ORIGIN}${card.page}`);
+    const answer = await page.goto(`${ORIGIN}${card.page}`);
+    const trace = traceDigest((await answer?.text()) ?? '');
     const title = await page.evaluate(
       ({ line, tab, seed }) => {
         const heading = document.querySelector('h1');
@@ -124,7 +154,12 @@ async function draw(
       return heading === null ? 0 : heading.scrollWidth - heading.clientWidth;
     });
     if (over > 0) throw new Error(`the name "${title}" is wider than its card`);
-    return { picture: await page.screenshot(), title };
+    const picture = await page.screenshot();
+    // A card without its stylesheet or a typeface would be drawn all the same, and badly.
+    if (missing.length > 0) {
+      throw new Error(`${card.page} asks for ${missing.join(', ')}, which is not in dist/`);
+    }
+    return { picture, title, trace };
   } finally {
     await page.close();
   }
@@ -170,11 +205,11 @@ async function main(args: string[]): Promise<void> {
     mkdirSync(FOLDER, { recursive: true });
     const drawn: Record<string, Drawn> = {};
     for (const card of [own, ...ofCases]) {
-      const { picture, title } = await draw(browser, card, SOCIAL_SIZE);
+      const { picture, title, trace } = await draw(browser, card, SOCIAL_SIZE);
       const file = `${FOLDER}/${card.name}.png`;
       writeFileSync(file, picture);
       const { seed, fingerprint, line } = card;
-      drawn[card.name] = { seed, fingerprint, title, line };
+      drawn[card.name] = { seed, fingerprint, title, line, trace };
       console.log(`${file}: ${String(Math.ceil(picture.length / 1024))} KB`);
     }
     writeFileSync(`${FOLDER}/run.json`, `${JSON.stringify(drawn, null, 2)}\n`);

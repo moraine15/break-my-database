@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { site } from '../../src/site.config';
 import { EXPECTED_CSP, expectedHeaders, parseCsp } from '../support/expected-headers';
+import { metas } from '../support/meta-tags';
 import { ask } from './ask';
 
 const get = (path: string): Promise<Response> => ask(`${site.url}${path}`);
@@ -19,9 +20,7 @@ const named = (text: string): string[] =>
 
 /** The path of the social image a page names, by its whole address. */
 const social = (html: string): string[] =>
-  [...html.matchAll(/<meta property="og:image" content="([^"]+)">/g)].map(
-    (match) => new URL(match[1] ?? '').pathname,
-  );
+  metas(html, 'og:image').map((address) => new URL(address).pathname);
 
 // These ask the live site for its real responses, so they run only with
 // LIVE=1: after a production deployment, once a week, and by hand. The time limit leaves room for

@@ -1,12 +1,15 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { site } from '../../src/site.config';
-import { cards } from '../../tools/social-image.ts';
+import { cards, traceDigest } from '../../tools/social-image.ts';
 import type { Drawn } from '../../tools/social-image.ts';
+import { meta } from '../support/meta-tags';
 import { pages } from '../support/pages';
 
 // The pictures a link is shown with. `pnpm social` draws them from the built site, and a person
-// commits them: these tests say when that has to be done again.
+// commits them: these tests say when that has to be done again. They read the pictures in dist, which
+// a build copies there, so the site is built once more after it.
+const AGAIN = 'draw the social images again: pnpm build && pnpm social && pnpm build';
 
 const FOLDER = 'dist/social';
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -18,20 +21,17 @@ function sizeOf(file: Buffer): { width: number; height: number } {
   return { width: file.readUInt32BE(16), height: file.readUInt32BE(20) };
 }
 
-const content = (html: string, property: string): string =>
-  new RegExp(`<meta property="${property}" content="([^"]*)">`).exec(html)?.[1] ?? '';
-
 const shown = pages.filter(({ file }) => file !== '404.html');
 
 describe('the social images', { timeout: 60_000 }, () => {
   it.each(shown)('$file names one that is there, in its real size', ({ html }) => {
-    const address = content(html, 'og:image');
+    const address = meta(html, 'og:image');
     expect(address.startsWith(`${site.url}/social/`), address).toBe(true);
     const file = `dist${address.slice(site.url.length)}`;
     expect(existsSync(file), file).toBe(true);
     expect(sizeOf(readFileSync(file))).toEqual({
-      width: Number(content(html, 'og:image:width')),
-      height: Number(content(html, 'og:image:height')),
+      width: Number(meta(html, 'og:image:width')),
+      height: Number(meta(html, 'og:image:height')),
     });
   });
 
@@ -41,7 +41,7 @@ describe('the social images', { timeout: 60_000 }, () => {
     );
     for (const { name, page } of cards()) {
       const html = pages.find(({ address }) => address === page)?.html ?? '';
-      expect(content(html, 'og:image'), page).toBe(`${site.url}/social/${name}.png`);
+      expect(meta(html, 'og:image'), page).toBe(`${site.url}/social/${name}.png`);
     }
   });
 
@@ -51,17 +51,21 @@ describe('the social images', { timeout: 60_000 }, () => {
     expect(weights.reduce((sum, weight) => sum + weight, 0)).toBeLessThan(1024 * 1024);
   });
 
-  it('show the runs of today, under the words of today: else run `pnpm build && pnpm social`', () => {
+  it('show the traces of today, under the words of today', () => {
     const drawn = JSON.parse(readFileSync(`${FOLDER}/run.json`, 'utf8')) as Record<string, Drawn>;
-    const today = cards().map(({ name, page, seed, fingerprint, line }) => {
+    expect(Object.keys(drawn), AGAIN).toEqual(cards().map(({ name }) => name));
+    const old = cards().flatMap(({ name, page, seed, fingerprint, line }) => {
       const html = pages.find(({ address }) => address === page)?.html ?? '';
       const heading = /<h1[^>]*>([\s\S]*?)<\/h1>/.exec(html)?.[1] ?? '';
       const title = heading
         .split(/<[^>]*>/)
         .join('')
         .trim();
-      return [name, { seed, fingerprint, title, line }];
+      const today: Drawn = { seed, fingerprint, title, line, trace: traceDigest(html) };
+      return Object.entries(today)
+        .filter(([key, value]) => drawn[name]?.[key as keyof Drawn] !== value)
+        .map(([key]) => `the picture of ${page} has an old ${key}`);
     });
-    expect(drawn).toEqual(Object.fromEntries(today));
+    expect(old, AGAIN).toEqual([]);
   });
 });
