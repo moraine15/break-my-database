@@ -1,6 +1,8 @@
 import { defineConfig } from '@playwright/test';
 
-const port = 4322;
+// A second checkout on the same machine sets PREVIEW_PORT to a port of its own. On the shared one,
+// reuseExistingServer below would find the first checkout's server and test that site instead.
+const port = Number(process.env.PREVIEW_PORT ?? 4322);
 const onCi = Boolean(process.env.CI);
 
 export default defineConfig({
