@@ -73,6 +73,19 @@ test.describe('accessibility', () => {
   }
 });
 
+test('only the social images may be shown by other sites', async ({ request }) => {
+  const policy = async (path: string) => {
+    const response = await request.get(path);
+    expect(response.status(), path).toBe(200);
+    return response.headers()['cross-origin-resource-policy'];
+  };
+  for (const { html } of pages) {
+    const image = /<meta property="og:image" content="([^"]+)">/.exec(html)?.[1];
+    if (image !== undefined) expect(await policy(new URL(image).pathname)).toBe('cross-origin');
+  }
+  for (const path of ['/', '/lab', '/favicon.svg']) expect(await policy(path)).toBe('same-origin');
+});
+
 test('an unknown address answers 404 with the not-found page', async ({ page }) => {
   const response = await page.goto('/no-such-page');
   expect(response?.status()).toBe(404);

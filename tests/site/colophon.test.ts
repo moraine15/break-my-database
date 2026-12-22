@@ -19,7 +19,10 @@ describe('the table of the response headers', () => {
     const { headers } = JSON.parse(vercel) as {
       headers: { headers: { key: string; value: string }[] }[];
     };
-    const sent = headers.flatMap((rule) => rule.headers);
+    // A name sent again by a later rule has one row, with the value of the rule for every address.
+    const sent = headers
+      .flatMap((rule) => rule.headers)
+      .filter(({ key }, place, all) => all.findIndex((other) => other.key === key) === place);
     expect(headerRows(vercel).map(({ name, value }) => ({ key: name, value }))).toEqual(sent);
     for (const { does } of headerRows(vercel)) expect(does).toMatch(/^[A-Z].+\.$/);
   });
@@ -46,8 +49,12 @@ describe('the table of the response headers', () => {
   it('names the exception once a second rule makes it true, and not before', () => {
     const line = (text: string) =>
       headerRows(text).find(({ name }) => name === 'Cross-Origin-Resource-Policy');
-    expect(line(vercel)?.does).toBe('Stops other sites loading these files into their own pages.');
-    expect(line(again('Cross-Origin-Resource-Policy'))).toEqual({
+    const { headers } = JSON.parse(vercel) as { headers: { source: string }[] };
+    const before = headers.filter(({ source }) => source !== '/social/(.*)');
+    expect(line(JSON.stringify({ headers: before }))?.does).toBe(
+      'Stops other sites loading these files into their own pages.',
+    );
+    expect(line(vercel)).toEqual({
       name: 'Cross-Origin-Resource-Policy',
       value: 'same-origin',
       does: 'Stops other sites loading these files into their own pages. The social preview images are the exception.',

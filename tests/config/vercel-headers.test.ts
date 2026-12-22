@@ -40,10 +40,19 @@ describe('vercel.json', () => {
   });
 
   // A further rule could quietly replace a header for some addresses, so a
-  // new one has to be named here first.
-  it('has one rule for every address, one for fingerprinted files, and no other', () => {
-    expect(config.headers.map((rule) => rule.source)).toEqual(['/(.*)', '/_astro/(.*)']);
+  // new one has to be named here first. Where two rules match, the later one's value is sent, so
+  // the rule for every address stands first.
+  it('has one rule for every address, two for some files, and no other', () => {
+    expect(config.headers.map((rule) => rule.source)).toEqual([
+      '/(.*)',
+      '/_astro/(.*)',
+      '/social/(.*)',
+    ]);
     expect(Object.keys(headersFor('/_astro/(.*)'))).toEqual(['cache-control']);
+  });
+
+  it('lets other sites show the social images, and changes nothing else for them', () => {
+    expect(headersFor('/social/(.*)')).toEqual({ 'cross-origin-resource-policy': 'cross-origin' });
   });
 
   it('caches fingerprinted files for a year', () => {

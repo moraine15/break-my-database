@@ -47,9 +47,17 @@ describe('the colophon', () => {
     const { headers } = JSON.parse(readFileSync('vercel.json', 'utf8')) as {
       headers: { headers: { key: string; value: string }[] }[];
     };
-    expect(rows('Headers sent').map(([name, value]) => [name, value])).toEqual(
-      headers.flatMap((rule) => rule.headers).map(({ key, value }) => [key, value]),
+    // A name sent again by a later rule has one row, with the value of the rule for every address.
+    const sent = new Map(
+      headers
+        .toReversed()
+        .flatMap((rule) => rule.headers)
+        .map(({ key, value }) => [key, value]),
     );
+    const printed = rows('Headers sent').map(([name, value]) => [name, value]);
+    expect(printed).toHaveLength(sent.size);
+    expect(new Map(printed as [string, string][])).toEqual(sent);
+    expect(words).toContain('The social preview images are the exception.');
   });
 
   it('credits every picture, with its two links', () => {

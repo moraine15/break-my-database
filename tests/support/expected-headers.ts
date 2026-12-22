@@ -28,8 +28,18 @@ export const EXPECTED_HEADERS: Readonly<Record<string, string>> = {
   'cross-origin-resource-policy': 'same-origin',
   'x-frame-options': 'DENY',
   'permissions-policy':
-    'accelerometer=(), autoplay=(), camera=(), display-capture=(), encrypted-media=(), fullscreen=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), midi=(), payment=(), picture-in-picture=(), publickey-credentials-get=(), screen-wake-lock=(), usb=(), xr-spatial-tracking=()',
+    'accelerometer=(), autoplay=(), bluetooth=(), camera=(), display-capture=(), encrypted-media=(), fullscreen=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), picture-in-picture=(), publickey-credentials-get=(), screen-wake-lock=(), serial=(), usb=(), xr-spatial-tracking=()',
 };
+
+/**
+ * What one address is served with: the same for all, but for the social images, which other sites
+ * are meant to show.
+ */
+export function expectedHeaders(path: string): Readonly<Record<string, string>> {
+  return path.startsWith('/social/')
+    ? { ...EXPECTED_HEADERS, 'cross-origin-resource-policy': 'cross-origin' }
+    : EXPECTED_HEADERS;
+}
 
 /** Splits a policy into directive name and value. A directive with no value maps to ''. */
 export function parseCsp(policy: string): Record<string, string> {

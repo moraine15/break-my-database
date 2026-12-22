@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { site } from '../../src/site.config';
-import { EXPECTED_CSP, EXPECTED_HEADERS, parseCsp } from '../support/expected-headers';
+import { EXPECTED_CSP, expectedHeaders, parseCsp } from '../support/expected-headers';
 import { ask } from './ask';
 
 const get = (path: string): Promise<Response> => ask(`${site.url}${path}`);
@@ -17,13 +17,20 @@ const named = (text: string): string[] =>
     (match) => match[1] ?? match[2] ?? '',
   );
 
+/** The path of the social image a page names, by its whole address. */
+const social = (html: string): string[] =>
+  [...html.matchAll(/<meta property="og:image" content="([^"]+)">/g)].map(
+    (match) => new URL(match[1] ?? '').pathname,
+  );
+
 // These ask the live site for its real responses, so they run only with
 // LIVE=1: after a production deployment, once a week, and by hand. The time limit leaves room for
 // three connections that each take ten seconds to fail.
 describe.skipIf(process.env.LIVE !== '1')('the live site', { timeout: 60_000 }, () => {
   // The colophon says every page and file comes with these headers. This is
-  // the proof: the pages the sitemap lists, the files they load, the files for
-  // crawlers and researchers, and the not-found page.
+  // the proof: the pages the sitemap lists, the files they load, the social
+  // images they name, the files for crawlers and researchers, and the
+  // not-found page.
   it('sends every security header with every page and file', async () => {
     const sitemaps = listed(await read('/sitemap-index.xml'));
     const pages = (await Promise.all(sitemaps.map(read))).flatMap(listed);
@@ -36,7 +43,7 @@ describe.skipIf(process.env.LIVE !== '1')('the live site', { timeout: 60_000 }, 
       '/no-such-page',
     ]);
     for (const text of await Promise.all(pages.map(read))) {
-      for (const path of named(text)) paths.add(path);
+      for (const path of [...named(text), ...social(text)]) paths.add(path);
     }
     const sheets = [...paths].filter((path) => path.endsWith('.css'));
     for (const text of await Promise.all(sheets.map(read))) {
@@ -45,10 +52,11 @@ describe.skipIf(process.env.LIVE !== '1')('the live site', { timeout: 60_000 }, 
     expect(pages).toContain('/');
     expect(sheets.length).toBeGreaterThan(0);
     expect([...paths].some((path) => path.endsWith('.woff2'))).toBe(true);
+    expect([...paths].some((path) => path.startsWith('/social/'))).toBe(true);
 
     for (const path of paths) {
       const response = await get(path);
-      for (const [name, value] of Object.entries(EXPECTED_HEADERS)) {
+      for (const [name, value] of Object.entries(expectedHeaders(path))) {
         expect(response.headers.get(name), `${path} ${name}`).toBe(value);
       }
       const policy = parseCsp(response.headers.get('content-security-policy') ?? '');
