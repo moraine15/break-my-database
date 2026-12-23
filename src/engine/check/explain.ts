@@ -17,15 +17,20 @@ import type { Blocked } from './linearizable.ts';
 // happened, a value that cannot be, a lost write, a stale read. Anything else gets the plain one.
 // A sentence says only what the history shows: a read is "after" a write only if the write was
 // acknowledged before the read was asked for, and a value is older than another only if the
-// history shows it was set first (`shownSet`). A write is called lost only once the run is over
-// and only if a later read bears it out (`wasLost`): while the run goes on, a read of an old value
-// is a stale read and no more. When in doubt the plain sentence, which is always true, is the
+// history shows it was set first (`shownSet`). That no later read saw a write is said only once the
+// run is over, and only where it means something (`wasLost`): while the run goes on, a read of an
+// old value is a stale read and no more. No sentence says that a write was lost: a server that is
+// cut off can hide one from every later reader, and the clients cannot tell the two apart. When in doubt the plain sentence, which is always true, is the
 // answer. Every time is when the client heard its answer, as the trace prints it ("c2 hears ..."),
 // and an explanation carries the latest of them as its own.
 //
 // Bounds: each loop below is one turn per operation of the history or of the order, and a
 // history holds at most 60,000 operations.
 
+/**
+ * The forms a sentence takes. 'lost-write' is a write that was lost as far as the clients can tell:
+ * its sentence gives the facts and not the word.
+ */
 export type Shape =
   'stale-read' | 'lost-write' | 'failed-change-happened' | 'impossible-value' | 'unexplained';
 export interface Explanation {
@@ -193,9 +198,9 @@ function shownSet(history: readonly Operation[], key: Key): ReadonlyMap<number, 
 }
 
 /**
- * Whether the history shows that a write or change which had taken effect, and which the witness
- * at `first` did not see, was lost. The run must be over: until then a later read may still see
- * it. A later answer is one to an operation asked for after the witness, or answered after it,
+ * Whether a write or change which had taken effect, and which the witness at `first` did not see,
+ * was lost as far as the clients can tell: nobody was shown it again, though somebody who asked
+ * should have been. The run must be over: until then a later read may still see it. A later answer is one to an operation asked for after the witness, or answered after it,
  * since the sentence gives answer times. Then two things are needed:
  * (a) every later answer that shows what the key held, a read's value or the value a change found
  *     and replaced, shows nothing or a value set before this one. Any other may be this value, or
@@ -251,8 +256,8 @@ interface TookEffect {
   readonly setter: Operation;
   /** "after c1's write of x = 37 had been acknowledged at 3.101200 s" */
   readonly after: string;
-  /** "c1's write of x = 37 was acknowledged at 3.101200 s and then lost" */
-  readonly lost: string;
+  /** "c1's write of x = 37 was acknowledged at 3.101200 s" */
+  readonly effect: string;
   /** The answers the words name: the setter's, if it was answered. */
   readonly named: readonly Operation[];
 }
@@ -263,7 +268,7 @@ function acknowledgedEffect(setter: Operation, servers: number): TookEffect {
   return {
     setter,
     after: `after ${writer} had been acknowledged at ${heard(setter)}`,
-    lost: `${writer} was acknowledged at ${heard(setter)} and then lost`,
+    effect: `${writer} was acknowledged at ${heard(setter)}`,
     named: [setter],
   };
 }
@@ -274,7 +279,7 @@ function unansweredEffect(setter: Operation, servers: number): TookEffect {
   return {
     setter,
     after: `after ${writer}, which was never answered, had taken effect`,
-    lost: `${writer}, which was never answered, took effect and was then lost`,
+    effect: `${writer}, which was never answered, had taken effect`,
     named: [],
   };
 }
@@ -423,7 +428,7 @@ export function explain(
   if (over && wasLost(history, first, setter, (value) => older(value, setter))) {
     return {
       shape: 'lost-write',
-      sentence: `${shown.lost}: ${who} read ${key} = ${String(seen)} at ${heard(witness)}, and no later read saw ${String(written(setter.op))}.`,
+      sentence: `${shown.effect}, but ${who} read ${key} = ${String(seen)} at ${heard(witness)}, and no later read saw ${String(written(setter.op))}.`,
       at: lastHeard(witness, ...shown.named),
     };
   }

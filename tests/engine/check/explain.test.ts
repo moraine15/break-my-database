@@ -80,7 +80,7 @@ describe('a linearizability violation in one sentence', () => {
     expect(explained([...history, old])).toEqual({
       shape: 'lost-write',
       sentence:
-        "c1's write of x = 37, which was never answered, took effect and was then lost: c2 read x = 21 at 3.204500 s, and no later read saw 37.",
+        "c1's write of x = 37, which was never answered, had taken effect, but c2 read x = 21 at 3.204500 s, and no later read saw 37.",
       at: micros(3_204_500),
     });
     const seenLater = [...history, op(C3, 2, read('x'), 3_300_000, 3_400_000, saw(37))];
@@ -156,7 +156,7 @@ describe('a linearizability violation in one sentence', () => {
     const LOST: Explanation = {
       shape: 'lost-write',
       sentence:
-        "c1's write of x = 37 was acknowledged at 3.101200 s and then lost: c2 read x = 21 at 3.204500 s, and no later read saw 37.",
+        "c1's write of x = 37 was acknowledged at 3.101200 s, but c2 read x = 21 at 3.204500 s, and no later read saw 37.",
       at: micros(3_204_500),
     };
     const STALE: Explanation = {
@@ -248,7 +248,7 @@ describe('a linearizability violation in one sentence', () => {
     expect(explained(history)).toEqual({
       shape: 'lost-write',
       sentence:
-        "c1's change of x to 37 was acknowledged at 3.101200 s and then lost: c2 read x = 21 at 3.204500 s, and no later read saw 37.",
+        "c1's change of x to 37 was acknowledged at 3.101200 s, but c2 read x = 21 at 3.204500 s, and no later read saw 37.",
       at: micros(3_204_500),
     });
   });
@@ -379,7 +379,7 @@ describe('a linearizability violation in one sentence', () => {
     const LOST: Explanation = {
       shape: 'lost-write',
       sentence:
-        "c4's write of x = 37 was acknowledged at 3.101200 s and then lost: c2 read x = 21 at 3.204500 s, and no later read saw 37.",
+        "c4's write of x = 37 was acknowledged at 3.101200 s, but c2 read x = 21 at 3.204500 s, and no later read saw 37.",
       at: micros(3_204_500),
     };
     const acknowledgedFirst = [
@@ -504,7 +504,7 @@ function setsTo(what: Op): number | null {
  * acknowledged before the newer one was asked for, or a read of that value was answered by then.
  */
 function shownByHistory(history: readonly Operation[], sentence: string): boolean {
-  const reader = /(?:^|: )c(\d+) read (\w) = (\d+) at (\d+)\.(\d{6}) s/.exec(sentence);
+  const reader = /(?:^|, but )c(\d+) read (\w) = (\d+) at (\d+)\.(\d{6}) s/.exec(sentence);
   const setter = /(?:write of \w = |change of \w to )(\d+)/.exec(sentence);
   if (reader === null || setter === null) {
     return false;
@@ -557,9 +557,8 @@ function shownByHistory(history: readonly Operation[], sentence: string): boolea
  * after that read was heard, or had set a value someone had seen before this one was asked for.
  */
 function lostByHistory(history: readonly Operation[], sentence: string): boolean {
-  const named = /: c\d+ read (\w) = \d+ at (\d+)\.(\d{6}) s, and no later read saw (\d+)\.$/.exec(
-    sentence,
-  );
+  const named =
+    /, but c\d+ read (\w) = \d+ at (\d+)\.(\d{6}) s, and no later read saw (\d+)\.$/.exec(sentence);
   if (named === null) {
     return false;
   }
@@ -649,6 +648,8 @@ describe('the explanations of drawn violations', { timeout: 60_000 }, () => {
       shapes[shape] = (shapes[shape] ?? 0) + 1;
       if (shape === 'lost-write') {
         const words = `round ${String(round)}: ${sentence}`;
+        // The word is not said: the clients cannot tell a lost write from one hidden from them.
+        expect(sentence).not.toMatch(/\blost\b/);
         expect(shownByHistory(history, sentence), words).toBe(true);
         expect(lostByHistory(history, sentence), words).toBe(true);
       }

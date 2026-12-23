@@ -100,7 +100,7 @@ const rules = (Object.keys(RULES) as InvariantName[]).map((rule) => {
 });
 // After the rules, the checker's answer: whether one order of the operations explains every
 // answer the clients heard, with how many it checked, or why not in one sentence. The recording
-// stops before its run is over, so the sentence calls no write lost.
+// stops before its run is over, so the sentence says nothing of what no later read saw.
 const { linearizable } = run;
 const answers =
   linearizable.kind === 'linearizable'

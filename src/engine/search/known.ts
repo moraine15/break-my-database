@@ -12,10 +12,18 @@ import type { Chaos, PlantedBug, RunDescription } from '../run.ts';
 // Five were found by the hunt (`node tools/hunt.ts --bug <name> --seeds 5000`, seeds from 1, chaos
 // on) and then shrunk with its default budget of 300 runs: the description is the shrunk one, the
 // schedule off and the faults still needed listed. read-from-memory and apply-twice were hunted
-// and shrunk again once a smaller run had to keep the shape of the checker's explanation. The hunt found none for the other three in
-// 5,000 seeds, because each needs a fault inside a window a few milliseconds wide: those are
-// directed runs, a seed and a few faults at exact times, placed by a script that steps the run and
-// looks at it (tests/engine/bugs/directed.ts). Engine version 1.
+// and shrunk again once a smaller run had to keep the shape of the checker's explanation.
+//
+// For four of the five the same command gives the run below today. For read-from-memory it does
+// not: that run was shrunk while the checker still called more reads a lost write than it does now
+// (explain.ts), and which smaller runs keep the shape decides the way the shrinking goes. Today the
+// same seed 1 shrinks to four faults (a crash, a cut link, a restart and a split) and fails by
+// 85.947761 s. The run below has one fault and still fails with the same shape, so it stays.
+//
+// The hunt found none for the other three in 5,000 seeds, because each needs a fault inside a
+// window a few milliseconds wide: those are directed runs, a seed and a few faults at exact times,
+// placed by a script that steps the run and looks at it (tests/engine/bugs/directed.ts).
+// Engine version 1.
 
 /** How a known run fails: the rule it breaks, or the shape of the checker's explanation. */
 export type KnownFailure =
@@ -105,7 +113,7 @@ export const KNOWN_RUNS: Readonly<Record<PlantedBug, KnownRun>> = {
     found: { by: 'directed' },
   },
 
-  // Seed 2. Three crashes leave an acknowledged write on two disks: the followers had answered for
+  // Seed 2. Three crashes leave an acknowledged write on two servers: the followers had answered for
   // it before it was safe on theirs.
   'answer-before-saving': {
     description: described('answer-before-saving', CALM, 2, [
