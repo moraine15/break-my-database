@@ -455,12 +455,24 @@ if (
   };
 
   /**
+   * Focuses a control that may be far from what the visitor pressed, and brings it into sight: the
+   * page glides there, so that the visitor sees where it goes, or goes at once where less motion is
+   * asked for. Said here and not in the stylesheet, which would slow the keyboard's own moves too.
+   */
+  const goTo = (control: HTMLElement): void => {
+    control.focus({ preventScroll: true });
+    const { top, bottom } = control.getBoundingClientRect();
+    if (top >= 0 && bottom <= innerHeight) return;
+    control.scrollIntoView({ block: 'center', behavior: reduced.matches ? 'auto' : 'smooth' });
+  };
+
+  /**
    * The focus of a transport button that has nothing left to do goes to Play, or at the run's end
    * to Back.
    */
   const handOn = (): void => {
-    if (!play.disabled) play.focus();
-    else if (!back.disabled) back.focus();
+    if (!play.disabled) goTo(play);
+    else if (!back.disabled) goTo(back);
     else focusHeading(play);
   };
 

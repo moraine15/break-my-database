@@ -1823,6 +1823,66 @@ test('"Run to the failure" stops at the failure every time it is pressed', async
   }
 });
 
+for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+  const glides = reducedMotion === 'no-preference';
+  test(`"Run to the failure" pressed far down hands the focus to Play, and the page ${glides ? 'glides' : 'goes at once'} there with motion set to "${reducedMotion}"`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion });
+    await page.setViewportSize({ width: 1440, height: 600 });
+    await liveLab(page);
+    await chooseBug(page, 'forget-the-vote');
+    const play = page.locator('#lab-play');
+    const toFailure = page.getByRole('button', { name: 'Run to the failure' });
+    await tabTo(page, toFailure);
+    await toFailure.evaluate((button) => {
+      button.scrollIntoView({ block: 'start' });
+    });
+    await expect(play).not.toBeInViewport();
+    // Where the page stands at every frame from the press on.
+    await page.evaluate(() => {
+      const places: number[] = [];
+      Object.assign(window, { __places: places });
+      const look = (): void => {
+        if (places.at(-1) !== scrollY) places.push(scrollY);
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#lab-note')).toHaveText('Paused: the run has just failed.', {
+      timeout: 60_000,
+    });
+    await expect(play).toBeFocused();
+    await expect(play).toBeInViewport({ ratio: 1 });
+    const settled = async () => {
+      const before = await page.evaluate(() => scrollY);
+      await page.waitForTimeout(150);
+      return (await page.evaluate(() => scrollY)) === before;
+    };
+    await expect.poll(settled).toBe(true);
+    const places = await page.evaluate(
+      () => (window as unknown as { __places: number[] }).__places,
+    );
+    // Not counted: the few pixels by which a panel above changes its height at the failure.
+    const moves = places
+      .slice(1)
+      .map((place, turn) => Math.abs(place - (places[turn] ?? place)))
+      .filter((move) => move > 5);
+    if (glides) expect(moves.length).toBeGreaterThan(5);
+    else expect(moves).toHaveLength(1);
+
+    // No other move of the page has become slow: one that is asked for is made at once.
+    const moved = await page.evaluate(() => {
+      const from = scrollY;
+      scrollTo(0, 0);
+      return from - scrollY;
+    });
+    expect(moved).toBeGreaterThan(100);
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+  });
+}
+
 test('after a failure reached at full speed, the page follows the slider and Back at the next frame', async ({
   page,
 }) => {
