@@ -272,6 +272,8 @@ test.describe('the preview on /cases', () => {
     page,
   }) => {
     await page.goto('/cases');
+    // The list is as long as its letters are wide: it is measured once they are there.
+    await page.evaluate(() => document.fonts.ready);
     const link = page.getByRole('link', { name: 'Apply twice', exact: true });
     await link.hover();
     await expect.poll(() => seen(page)).toEqual(['Apply twice']);
