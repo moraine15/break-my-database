@@ -21,7 +21,8 @@ import type { Blocked } from './linearizable.ts';
 // run is over, and only where it means something (`wasLost`): while the run goes on, a read of an
 // old value is a stale read and no more. No sentence says that a write was lost: a server that is
 // cut off can hide one from every later reader, and the clients cannot tell the two apart. When in doubt the plain sentence, which is always true, is the
-// answer. Every time is when the client heard its answer, as the trace prints it ("c2 hears ..."),
+// answer. No sentence says anything of the time to come: what is said of an answer that has not
+// come, or of later reads, depends on whether the run is over. Every time is when the client heard its answer, as the trace prints it ("c2 hears ..."),
 // and an explanation carries the latest of them as its own.
 //
 // Bounds: each loop below is one turn per operation of the history or of the order, and a
@@ -273,13 +274,17 @@ function acknowledgedEffect(setter: Operation, servers: number): TookEffect {
   };
 }
 
-/** A write or change never answered, whose value a read had seen when the witness was asked for. */
-function unansweredEffect(setter: Operation, servers: number): TookEffect {
-  const writer = `${clientName(setter.client, servers)}'s ${setting(setter.op)}`;
+/**
+ * A write or change without an answer, whose value a read had seen when the witness was asked for.
+ * Until the run is over its answer may still come: only then was it never answered.
+ */
+function unansweredEffect(setter: Operation, servers: number, over: boolean): TookEffect {
+  const answer = over ? 'was never answered' : 'is not answered yet';
+  const writer = `${clientName(setter.client, servers)}'s ${setting(setter.op)}, which ${answer},`;
   return {
     setter,
-    after: `after ${writer}, which was never answered, had taken effect`,
-    effect: `${writer}, which was never answered, had taken effect`,
+    after: `after ${writer} had taken effect`,
+    effect: `${writer} had taken effect`,
     named: [],
   };
 }
@@ -366,8 +371,8 @@ export function explain(
   }
 
   // The newest write along the order, if the history shows it had taken effect before the witness
-  // was asked for: it was acknowledged by then, or it was never answered (the order may hold such
-  // an operation) and a read answered by then saw its value.
+  // was asked for: it was acknowledged by then, or it has no answer (the order may hold such an
+  // operation) and a read answered by then saw its value.
   const { held, setters } = played(history, key, order);
   const newestAt = setters.at(-1);
   const newest = newestAt === undefined ? undefined : at(history, newestAt);
@@ -377,7 +382,7 @@ export function explain(
       : acknowledgedBy(newest, witness.invokedAt)
         ? acknowledgedEffect(newest, servers)
         : newest.completedAt === null && seenBy(history, key, value, witness.invokedAt)
-          ? unansweredEffect(newest, servers)
+          ? unansweredEffect(newest, servers, over)
           : undefined;
 
   // Nothing, after a write had taken effect: the last one along the order acknowledged by the

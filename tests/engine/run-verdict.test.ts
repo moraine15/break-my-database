@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { explain } from '../../src/engine/check/explain.ts';
 import { checkLinearizable } from '../../src/engine/check/linearizable.ts';
-import { CHAOS, createRun, ENGINE_VERSION } from '../../src/engine/run.ts';
+import { CHAOS, createRun, ENGINE_VERSION, SERVERS } from '../../src/engine/run.ts';
 import type { Run, RunDescription } from '../../src/engine/run.ts';
+import { chaosSchedule } from '../../src/engine/kernel/chaos.ts';
+import { MAX_RUN_MICROS } from '../../src/engine/kernel/sim.ts';
+import { micros, nodeId } from '../../src/engine/kernel/units.ts';
 import { KNOWN_RUNS } from '../../src/engine/search/known.ts';
 
 // What a run's verdict says of a failure at the moment it happens, and after. Both are the real
@@ -66,6 +69,69 @@ describe('the verdict of a run at its failure and after it', { timeout: 60_000 }
       }
     },
   );
+
+  // c1 reads an old value 0.1 s before c3 hears that its write of the newer one is done.
+  describe('of a write whose answer has not come', () => {
+    const seed = { high: 0, low: 21 };
+    const chaotic: RunDescription = {
+      engineVersion: ENGINE_VERSION,
+      plantedBug: 'vote-for-anyone',
+      chaos: CHAOS,
+      seed,
+      interventions: [],
+    };
+    const read = "c1 read z = 423 at 7.137699 s, after c3's write of z = 1095";
+    const AT = 7_150_000;
+
+    it('says that it is not answered yet while the run goes on, and nothing of it once it is', () => {
+      const run = createRun(chaotic, { trace: false });
+      run.runUntil(micros(AT));
+      expect(run.verdict().explanation?.sentence).toBe(
+        `${read}, which is not answered yet, had taken effect.`,
+      );
+      run.runUntil(micros(7_240_132));
+      const answered = run
+        .operations()
+        .find(({ op }) => op.kind === 'write' && op.key === 'z' && op.value === 1_095);
+      expect(answered).toMatchObject({ completedAt: 7_240_132, result: { kind: 'written' } });
+      const later = run.verdict().explanation?.sentence;
+      expect(later).toMatch(
+        /^c4 read z = 423 at 7\.209964 s, after c4's write of z = 1128 had been /,
+      );
+    });
+
+    it('says that it was never answered once the run is over, though the answers are the same', () => {
+      // The same run up to there, with its schedule listed; then every server crashes for good.
+      const before = chaosSchedule(seed, SERVERS, micros(MAX_RUN_MICROS)).filter(
+        ({ at }) => at < AT,
+      );
+      const crashes = Array.from({ length: SERVERS }, (_, server) => ({
+        at: micros(AT),
+        fault: { kind: 'crash' as const, node: nodeId(server) },
+      }));
+      const run = createRun(
+        {
+          ...chaotic,
+          chaos: { messages: true, schedule: false },
+          interventions: [...before, ...crashes],
+        },
+        { trace: false },
+      );
+      run.runUntil(micros(MAX_RUN_MICROS - 1_000_000));
+      const answers = run.operations();
+      // An answer that was on its way when they crashed.
+      const lastRead = "c4 read z = 423 at 7.209964 s, after c3's write of z = 1095";
+      expect(run.verdict().explanation?.sentence).toBe(
+        `${lastRead}, which is not answered yet, had taken effect.`,
+      );
+      while (run.step());
+      expect(run.finished()).toBe(true);
+      expect(run.operations()).toEqual(answers);
+      expect(run.verdict().explanation?.sentence).toBe(
+        `${lastRead}, which was never answered, had taken effect.`,
+      );
+    });
+  });
 
   it('explains the same answers anew once the run is over, and does not check them again', () => {
     const { description } = KNOWN_RUNS['trust-the-clock'];

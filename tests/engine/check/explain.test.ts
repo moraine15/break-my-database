@@ -90,6 +90,18 @@ describe('a linearizability violation in one sentence', () => {
         "c2 read x = 21 at 3.204500 s, after c1's write of x = 37, which was never answered, had taken effect.",
       at: micros(3_204_500),
     });
+    // While the run goes on its answer may still come: nothing is said of the time to come.
+    expect(explained(history, false).sentence).toBe(
+      "c2 read x = 21 at 3.204500 s, after c1's write of x = 37, which is not answered yet, had taken effect.",
+    );
+    const nothing = [
+      ...history.slice(0, -1),
+      op(C2, 1, read('x'), 3_200_000, 3_204_500, saw(null)),
+    ];
+    nothing.shift();
+    expect(explained(nothing, false).sentence).toBe(
+      "c2 read x as never written at 3.204500 s, after c1's write of x = 37, which is not answered yet, had taken effect.",
+    );
   });
 
   it('calls a read stale, not the write lost, when a later read sees a write that could have overwritten it', () => {
