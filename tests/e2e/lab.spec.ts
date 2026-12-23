@@ -280,7 +280,7 @@ test('by keyboard: pause, step, speed, cut off the leader, go back and change th
   await tabTo(page, page.getByRole('button', { name: 'Cut off the leader' }));
   await page.keyboard.press('Enter');
   await expect(page.locator('#lab-note')).toHaveText(
-    /^The run continues from \d+\.\d\d s on a new timeline\.$/,
+    /^n[1-5] is cut off\. The run continues from \d+\.\d\d s on a new timeline\.$/,
   );
   // Asked for while the run rests, the fault is listed at once, a microsecond on, as it will happen.
   await expect(faults.locator('.num')).toHaveCount(1);
@@ -414,6 +414,7 @@ test('a worker that stops answering is replaced, and the page is the new run’s
   page.on('pageerror', (error) => problems.push(error.message));
   await page.addInitScript(WRAP_WORKER);
   await page.addInitScript(KEEP_WORDS);
+  await page.addInitScript(KEEP_ANNOUNCED);
   await liveLab(page);
   await expect.poll(() => inked(page)).toBeGreaterThan(500);
   const first = (await page.locator('#lab-seed').textContent()) ?? '';
@@ -450,6 +451,12 @@ test('a worker that stops answering is replaced, and the page is the new run’s
   );
   await expect.poll(() => inked(page), { timeout: 5_000 }).toBeGreaterThan(500);
 
+  // The loss is announced, once, and the start of the new run does not take it back.
+  expect(await announcedIn(page)).toEqual(['The simulation stopped answering and was restarted.']);
+  await expect(page.locator('#lab-announce')).toHaveText(
+    'The simulation stopped answering and was restarted.',
+  );
+
   // Between the two runs, the page named neither and its panels waited.
   const seen = await page.evaluate(() => (window as unknown as { __seen: Seen[] }).__seen);
   expect(
@@ -471,14 +478,24 @@ test('a worker that stops answering is replaced, and the page is the new run’s
   expect(problems).toEqual([]);
 });
 
-test('when no worker will start again, the page is the still page', async ({ page }) => {
+test('when no worker will start again, the page is the still page', async ({ page, browser }) => {
   test.setTimeout(60_000);
+  // The tables as the site serves them, read where no script runs.
+  const tables = ['#lab-cluster-rows', '#lab-events-rows', '#lab-faults-list', '#lab-verdict-list'];
+  const served = await browser.newContext({ javaScriptEnabled: false });
+  const asServed = await served.newPage();
+  await asServed.goto(new URL('/lab', test.info().project.use.baseURL).href);
+  const rows = await Promise.all(tables.map((table) => asServed.locator(table).textContent()));
+  await served.close();
   const problems: string[] = [];
   page.on('console', (message) => problems.push(message.text()));
   page.on('pageerror', (error) => problems.push(error.message));
   await page.addInitScript(WRAP_WORKER);
   await liveLab(page);
   await expect.poll(() => inked(page)).toBeGreaterThan(500);
+  // The live run's rows are in the tables.
+  await expect(page.locator('#lab-cluster-rows')).not.toHaveText(rows[0] ?? '');
+  await expect(page.locator('#lab-events-rows')).not.toHaveText(rows[1] ?? '');
   await page.evaluate(() => {
     (window as unknown as { __refuse: boolean }).__refuse = true;
   });
@@ -498,6 +515,14 @@ test('when no worker will start again, the page is the still page', async ({ pag
   await expect(page.locator('#lab-events-note')).toHaveText(/before the recording stops/);
   await expect(page.locator('#lab-events-rows tr')).toHaveCount(12);
   await expect(page.locator('#lab-faults-list li .num').first()).toBeVisible();
+  // Every table is the recorded run's again, to the letter.
+  for (const [index, table] of tables.entries()) {
+    expect(await page.locator(table).textContent(), table).toBe(rows[index]);
+  }
+  // The visitor's run is gone: the page says what stands there now.
+  await expect(page.locator('#lab-announce')).toHaveText(
+    'This is a recorded run, held still. The live Lab needs JavaScript and a web worker.',
+  );
   expect(problems).toEqual([]);
 });
 
@@ -1454,6 +1479,28 @@ test.describe('the hunt', () => {
     await expect(page.locator('#lab-real-bug')).toBeHidden();
   });
 
+  test('a found run that fails earlier than its sentence says: the panel says where it stops first', async ({
+    page,
+  }) => {
+    test.setTimeout(150_000);
+    await page.addInitScript(FIX_THE_SEEDS);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await liveLab(page);
+    await chooseBug(page, 'apply-twice');
+    await startHunt(page);
+    const said = page.locator('#lab-hunt-said');
+    await expect(said).toHaveText(/^Seed 0000-0002 fails with no fault by 24\.69 s, /, {
+      timeout: 60_000,
+    });
+    const sentence = (await said.textContent()) ?? '';
+    await page.getByRole('button', { name: 'Run to the failure' }).click();
+    await expect(page.locator('#lab-note')).toHaveText('Paused: the run has just failed.', {
+      timeout: 60_000,
+    });
+    await expect(page.locator('#lab-status')).toContainText('paused at 5.36 s');
+    await expect(said).toHaveText(`${sentence} It first fails at 5.36 s.`);
+  });
+
   test('a hunt that finds nothing says so, and that the run loaded is aimed at the bug', async ({
     page,
   }) => {
@@ -1658,20 +1705,24 @@ test.describe('the hunt', () => {
 
 /**
  * Wraps `Worker` so that a test can bend what passes: with `__hangs` a worker says one thing after
- * it is asked to open a link and then nothing; with `__drop` the next batch of the trace is lost;
- * with `__fails` every verdict holds that broken rule. What the page asks for is kept in `__asked`.
+ * it is asked to open a link and then nothing; with `__drop` the next batch of the trace is lost,
+ * and with `__dropAgain` the first batch of a link opened after it too; with `__fails` every verdict
+ * holds that broken rule. What the page asks for is kept in `__asked`, and the workers in `__made`.
  */
 const BEND_WORKER = `
 (() => {
   const Real = window.Worker;
   window.__asked = [];
+  window.__made = [];
   window.Worker = function (url, options) {
     const worker = new Real(url, options);
+    window.__made.push(worker);
     let heard = null;
     const post = worker.postMessage.bind(worker);
     worker.postMessage = (message) => {
       if (message.kind !== 'ping') window.__asked.push(message.kind);
       if (message.kind === 'open' && window.__hangs) heard = 0;
+      if (message.kind === 'open' && window.__dropAgain) window.__drop = true;
       post(message);
     };
     const add = worker.addEventListener.bind(worker);
@@ -1696,6 +1747,8 @@ const BEND_WORKER = `
 
 interface Bent {
   __asked: string[];
+  __made: Worker[];
+  __dropAgain?: boolean;
   __hangs?: boolean;
   __drop?: boolean;
   __fails?: { invariant: string; at: number; detail: string };
@@ -1769,16 +1822,91 @@ test('"Run to the failure" stops at the failure every time it is pressed', async
   }
 });
 
+test('after a failure reached at full speed, the page follows the slider and Back at the next frame', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await liveLab(page);
+  await chooseBug(page, 'read-from-memory');
+  await runToTheFailure(page);
+  await expect(page.locator('#lab-time-said')).toHaveText('76.44 s');
+  // The run went on past its failure before that was noticed, so the slider may reach further.
+  /** Does this, and says what the page shows at the next frame, before the worker can answer. */
+  const next = (does: 'half way' | 'back') =>
+    page.evaluate(async (asked) => {
+      const slider = document.getElementById('lab-time') as HTMLInputElement;
+      if (asked === 'half way') {
+        // One event past the half: the half itself may be a moment the page has heard of.
+        slider.value = String(Math.floor(Number(slider.max) / 2) + 1);
+        slider.dispatchEvent(new Event('input'));
+      } else {
+        document.getElementById('lab-back')?.click();
+      }
+      await new Promise(requestAnimationFrame);
+      const text = (id: string) => document.getElementById(id)?.textContent ?? '';
+      return {
+        time: Number.parseFloat(text('lab-time-said')),
+        value: slider.getAttribute('aria-valuetext') ?? '',
+        events: Number(slider.value),
+        furthest: Number(slider.max),
+        note: text('lab-events-note'),
+        rows: [
+          ...document.querySelectorAll('#lab-events-rows tr th, #lab-events-rows tr td.num'),
+        ].map((cell) => Number(cell.textContent)),
+        faults: text('lab-faults-list'),
+        window: text('trace-window'),
+      };
+    }, does);
+
+  const back = await next('back');
+  expect(back.time).toBeGreaterThan(70);
+  expect(back.time).toBeLessThanOrEqual(76.44);
+  expect(back.rows).toHaveLength(12);
+  expect(back.faults).toContain('split');
+  await expect.poll(() => shownEvents(page)).toBe(37_302);
+
+  const half = await next('half way');
+  expect(half.time).toBeGreaterThan(20);
+  expect(half.time).toBeLessThan(70);
+  // Every part of the page tells of that moment: its events end at it, and the split is to come.
+  expect(half.rows).toHaveLength(12);
+  expect(Math.floor((half.rows.at(-1) ?? 0) * 100) / 100).toBe(half.time);
+  expect(half.note).toBe(`The last 12 up to ${half.time.toFixed(2)} s`);
+  expect(half.faults).toBe('None so far');
+  expect(half.window).not.toContain(' 0.00–');
+  // The time is worked out: the slider's own words name only what is known.
+  const after = `after ${half.events.toLocaleString('en')} of ${half.furthest.toLocaleString('en')} events`;
+  expect(half.value).toBe(after);
+  // Then the worker is there, and the time is exact.
+  await expect.poll(() => shownEvents(page), { timeout: 15_000 }).toBe(half.events);
+  await expect(page.getByRole('slider', { name: 'Time' })).toHaveAttribute(
+    'aria-valuetext',
+    new RegExp(`^\\d+\\.\\d\\d s, ${after}$`),
+  );
+  expect(Math.abs((await shownTime(page)) - half.time)).toBeLessThan(5);
+});
+
 test('when no worker starts, the still page says the run in the link is not the one shown', async ({
   page,
 }) => {
   await page.route(/\/_astro\/worker-[\w-]+\.js$/, (route) => route.abort());
   await page.goto(`/lab#r=${linkTo(CALM_RUN, 100)}`);
-  await expect(page.locator('#lab-status')).toHaveText(
-    'The run in this link cannot be shown here: the Lab’s worker did not start. This is a recorded run, held still.',
-    { timeout: LIVE_WITHIN },
-  );
+  const status = page.locator('#lab-status');
+  const notShown =
+    'The run in this link cannot be shown here: the Lab’s worker did not start. This is a recorded run, held still.';
+  await expect(status).toHaveText(notShown, { timeout: LIVE_WITHIN });
+  await expect(page.locator('#lab-announce')).toHaveText(notShown);
   await expect(page.locator('#lab-seed')).toHaveText('9C41-07E2');
+  // The sentence follows the address: with no link in it, the page is what it was built as.
+  await page.evaluate(() => {
+    location.hash = '';
+  });
+  await expect(status).toHaveText(
+    'This is a recorded run, held still. The live Lab needs JavaScript and a web worker.',
+  );
+  await putLink(page, linkTo(CALM_RUN, 200));
+  await expect(status).toHaveText(notShown);
 });
 
 /** Makes the page believe its tab is hidden, or seen again. */
@@ -1820,7 +1948,11 @@ test('reduced motion switched on while the run plays pauses it, and Play still g
 }) => {
   await liveLab(page);
   const status = page.locator('#lab-status');
-  await expect(status).toContainText('playing');
+  // At real speed for two seconds first: the longer and faster a run has played, the more often the
+  // browser says nothing of the change, though the page would read it.
+  await page.getByRole('combobox', { name: 'Speed' }).selectOption('real');
+  await expect(status).toContainText('playing at real time');
+  await page.waitForTimeout(2_000);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(status).toContainText('paused at');
   await expect(status).toContainText('reduced motion');
@@ -1836,13 +1968,61 @@ test('"Cut off the leader" pressed again before the next election says why it do
   await liveLab(page, `/lab#r=${linkTo(CALM_RUN, 5_000)}`);
   await expect(page.locator('#lab-status')).toContainText('5,000 events', { timeout: 15_000 });
   const leader = await tableLeader(page);
+  const note = page.locator('#lab-note');
+  await note.evaluate((element) => {
+    const said: string[] = [];
+    (window as unknown as { __noted: string[] }).__noted = said;
+    new MutationObserver(() => {
+      if (element.textContent !== '') said.push(element.textContent);
+    }).observe(element, { childList: true, characterData: true, subtree: true });
+  });
   await tabTo(page, page.getByRole('button', { name: 'Cut off the leader' }));
   await page.keyboard.press('Enter');
   await expect(page.locator('#lab-faults-list li .num')).toHaveCount(1);
+  // The press that works is said as well, once.
+  await expect(note).toHaveText(`${leader} is cut off.`);
+  await expect(note).toHaveAttribute('aria-live', 'polite');
+  expect(await page.evaluate(() => (window as unknown as { __noted: string[] }).__noted)).toEqual([
+    `${leader} is cut off.`,
+  ]);
+  await expect(page.locator('#lab-announce')).toHaveText('');
   await page.keyboard.press('Enter');
-  const note = page.locator('#lab-note');
   await expect(note).toHaveText(`${leader} is cut off already, and no other server leads yet.`);
   await expect(page.locator('#lab-faults-list li .num')).toHaveCount(1);
+});
+
+test('right after a cut the status line says who is cut off, where the table still calls it the leader', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await liveLab(page, `/lab#r=${linkTo(CALM_RUN, 5_000)}`);
+  const status = page.locator('#lab-status');
+  await expect(status).toContainText('5,000 events', { timeout: 15_000 });
+  const leader = await tableLeader(page);
+  await expect(status).toContainText(`, ${leader} leads term `);
+  // Paused: the cut comes with the next event.
+  await tabTo(page, page.getByRole('button', { name: 'Cut off the leader' }));
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#lab-note')).toHaveText(`${leader} is cut off.`);
+  await leaveControls(page);
+  await page.keyboard.press('ArrowRight');
+  const cutOff = new RegExp(
+    `s, ${leader} is cut off, and no other server leads yet, [\\d,]+ events\\.`,
+  );
+  await expect(status).toHaveText(cutOff);
+  await expect(status).toContainText('paused at');
+  expect(await tableLeader(page)).toBe(leader);
+
+  // Playing: at 1/50 speed the next election is seconds away. Then the next leader takes its place.
+  const speed = page.getByRole('combobox', { name: 'Speed' });
+  await speed.selectOption('fiftieth');
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(status).toContainText('playing at 1/50 speed');
+  await expect(status).toHaveText(cutOff);
+  await speed.selectOption('real');
+  await expect(status).toHaveText(/ s, n[1-5] leads term \d+, /, { timeout: 15_000 });
+  await expect(status).not.toContainText('cut off');
 });
 
 test('what a press led to is announced once: in the note, or by the verdict', async ({ page }) => {
@@ -2136,6 +2316,9 @@ test('a lost stretch of the trace opens the run again from its own link, and say
     ),
   );
   expect((await askedOf(page)).filter((kind) => kind === 'open')).toHaveLength(1);
+  await expect(page.locator('#lab-announce')).toHaveText(
+    'Part of the trace was lost on its way to the page, so the run was opened again from its link.',
+  );
   await expect(page.locator('#lab-seed')).toHaveText(seed);
   // The trace is whole again: its rows are there, and the run goes on.
   await expect(page.locator('#lab-events-rows tr').first()).toBeVisible();
@@ -2164,4 +2347,62 @@ test('a link that stops the worker twice is opened once more, and then a fresh r
   await expect(page.locator('#lab-seed')).not.toHaveText('5EED-0B0E');
   expect(page.url()).not.toContain('#r=');
   await expect(page.locator('#lab-step')).toBeEnabled();
+});
+
+test('a stretch of the trace lost twice leaves the still page, which says it is not the link’s run', async ({
+  page,
+}) => {
+  await page.addInitScript(BEND_WORKER);
+  await page.addInitScript(() => {
+    (window as unknown as Bent).__dropAgain = true;
+  });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(`/lab#r=${linkTo(CALM_RUN, 9_000)}`);
+  const said =
+    'The run in this link cannot be shown here: part of the trace was lost on its way to the page, twice. This is a recorded run, held still.';
+  await expect(page.locator('#lab-status')).toHaveText(said, { timeout: LIVE_WITHIN });
+  await expect(page.locator('#lab-announce')).toHaveText(said);
+  await expect(page.locator('#lab-seed')).toHaveText('9C41-07E2');
+  expect((await askedOf(page)).filter((kind) => kind === 'open')).toHaveLength(2);
+});
+
+test('an engine that fails is said to have failed, and after three times in a row the page is still', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.addInitScript(BEND_WORKER);
+  await page.addInitScript(KEEP_ANNOUNCED);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await liveLab(page, `/lab#r=${linkTo(CALM_RUN, 100)}`);
+  const status = page.locator('#lab-status');
+  const fail = async (times: number): Promise<void> => {
+    await expect(page.locator('#lab-step')).toBeEnabled({ timeout: LIVE_WITHIN });
+    await page.evaluate(() => {
+      (window as unknown as Bent).__made.at(-1)?.dispatchEvent(new Event('error'));
+    });
+    expect(await page.evaluate(() => (window as unknown as Bent).__made.length)).toBe(times);
+  };
+  const failed = [
+    'The simulation failed and was restarted.',
+    'The simulation failed, so a fresh run was started in place of the link’s.',
+    'This is a recorded run, held still. The live Lab needs JavaScript and a web worker.',
+  ];
+  await expect(status).toContainText('100 events');
+  await fail(1);
+  await expect(status).toHaveText(new RegExp(`^${failed[0] ?? ''} Run 5EED-0B0E, paused at `));
+  await fail(2);
+  await expect(status).toHaveText(new RegExp(`^${failed[1] ?? ''} Run `));
+  await fail(3);
+  await expect(status).toHaveText(failed[2] ?? '');
+  await expect(page.locator('#lab-seed')).toHaveText('9C41-07E2');
+  await expect(page.locator('canvas')).toHaveCount(0);
+  // Each loss was announced, once.
+  expect(await announcedIn(page)).toEqual(failed);
+  // No worker is made again, and a link put into the address now is said not to be shown.
+  await page.waitForTimeout(2_500);
+  expect(await page.evaluate(() => (window as unknown as Bent).__made.length)).toBe(3);
+  await putLink(page, linkTo(CALM_RUN, 200));
+  await expect(status).toHaveText(
+    'The run in this link cannot be shown here: the simulation stopped three times in a row. This is a recorded run, held still.',
+  );
 });

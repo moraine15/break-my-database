@@ -27,12 +27,18 @@ export interface Moment {
   readonly events: number;
   readonly now: Micros;
   readonly traced: number;
+  /** The page has not heard of it: its time and its place in the trace are worked out. */
+  readonly about?: true;
 }
 
 /** The moments of this timeline the page has heard of, by event count. */
 export interface Moments {
   remember(moment: Moment): void;
-  /** The last moment heard of at or before this many events; the start when there is none. */
+  /**
+   * The moment after this many events: as it was heard of, or worked out in proportion between the
+   * two heard of around it, the first of which may be the run's start. After the last, the last. At
+   * full speed the page hears of few, and what it shows still follows the slider at once.
+   */
   at(events: number): Moment;
   /** The most events of any moment heard of: as far as the slider reaches. */
   furthest(): number;
@@ -75,7 +81,21 @@ export function createMoments(): Moments {
       }
     },
     at(events) {
-      return list[lastAtOrBefore(list, events)] ?? START;
+      const place = lastAtOrBefore(list, events);
+      const before = list[place] ?? START;
+      const after = list[place + 1];
+      if (before.events === events || after === undefined) return before;
+      /** As far from the one to the other as `events` is, cut to a whole number. */
+      const between = (from: number, to: number): number =>
+        Math.floor(
+          from + ((to - from) * (events - before.events)) / (after.events - before.events),
+        );
+      return {
+        events,
+        now: between(before.now, after.now) as Micros,
+        traced: between(before.traced, after.traced),
+        about: true,
+      };
     },
     furthest: () => list.at(-1)?.events ?? 0,
     forgetAfter(events) {

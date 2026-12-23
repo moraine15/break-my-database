@@ -1,3 +1,4 @@
+import type { Micros } from '../engine/kernel/units.ts';
 import type { PlantedBug } from '../engine/run.ts';
 import { invariantWords, seedText } from '../engine/record/print.ts';
 import type { Failure } from '../engine/search/hunt.ts';
@@ -125,6 +126,17 @@ export function endSaid(done: HuntDone, hunted: Hunted): string {
   return said.join(' ');
 }
 
+/**
+ * What is added once the found run has stopped at its first failure, if that is earlier than the
+ * failure the sentence tells of: the hunt judges finished runs, and names one of their failures.
+ */
+export function firstFailsSaid(failure: Failure, stoppedAt: Micros): string | null {
+  const first = hundredths(stoppedAt);
+  return stoppedAt < failure.at && first !== hundredths(failure.at)
+    ? `It first fails at ${first} s.`
+    : null;
+}
+
 export interface HuntPanel {
   readonly panel: HTMLElement;
   /**
@@ -142,6 +154,8 @@ export interface HuntPanel {
   progress(message: HuntProgress): void;
   /** The hunt's end, shown; gives back what it says. */
   end(message: HuntDone, loaded: Omit<Hunted, 'from' | 'bug'>): string;
+  /** The run the hunt found, as it found it, has stopped at its first failure. */
+  stoppedAt(now: Micros): void;
   /** The panel as it was at the start: no hunt, and nothing said of one. */
   reset(): void;
   /**
@@ -228,6 +242,13 @@ export function findHuntPanel(): HuntPanel | null {
       start.hidden = false;
       swap(cancel, message.outcome === 'found' ? toFailure : start);
       return words;
+    },
+    stoppedAt(now) {
+      const failure = ended?.message.failure ?? null;
+      // A hunt cancelled over an earlier find says nothing of how the run that is loaded fails.
+      if (ended?.message.outcome !== 'found' || failure === null) return;
+      const more = firstFailsSaid(failure, now);
+      if (more !== null) say(`${endSaid(ended.message, ended.hunted)} ${more}`);
     },
     reset() {
       hunt = null;

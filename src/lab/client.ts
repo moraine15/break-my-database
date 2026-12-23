@@ -7,16 +7,27 @@ import type { FromWorker, ToWorker } from './protocol.ts';
 // place, and the page is told. A worker that never comes up (its file is slow or missing, it fails as it
 // starts, or it cannot be made) is a failed start: the page is not told, and what it sent is sent
 // again to the next worker. After MOST_FAILED_STARTS in a row the client gives up, so that a
-// worker that cannot load is not fetched again for as long as the tab is open.
+// worker that cannot load is not fetched again for as long as the tab is open. It gives up too
+// after MOST_SHORT_LIVES workers in a row that spoke and were ended within SHORT_LIFE.
+
+/** Why a worker that had spoken was ended: it stayed silent, or an error came from it. */
+export type Ended = 'stopped' | 'failed';
+/** Why no worker runs any more: none would start, or one after another was ended soon after it spoke. */
+export type GaveUp = 'not-started' | 'kept-failing';
+/** What a page says of a restart. */
+export const RESTARTED: Record<Ended, string> = {
+  stopped: 'The simulation stopped answering and was restarted.',
+  failed: 'The simulation failed and was restarted.',
+};
 
 export interface LabClient {
   send(message: ToWorker): void;
   /** Called for every message from the worker, in order. */
   onMessage(listener: (message: FromWorker) => void): void;
-  /** Called when the worker was ended because it stopped answering or failed; a fresh one is already running. */
-  onRestart(listener: () => void): void;
-  /** Called once when no worker would start and the client stopped trying; nothing more comes. */
-  onGaveUp(listener: () => void): void;
+  /** Called when a worker that had spoken was ended, and why; a fresh one is already running. */
+  onRestart(listener: (why: Ended) => void): void;
+  /** Called once when the client stopped trying, and why; nothing more comes. */
+  onGaveUp(listener: (why: GaveUp) => void): void;
   stop(): void;
 }
 
@@ -38,6 +49,10 @@ export const SILENCE = 8_000;
 export const FIRST_ANSWER = 15_000;
 /** How many workers in a row may fail to start before the client stops trying. */
 export const MOST_FAILED_STARTS = 3;
+/** A worker that spoke and was ended before it was this old, in milliseconds, had a short life. */
+export const SHORT_LIFE = 10_000;
+/** How many workers in a row may have a short life before the client stops trying. */
+export const MOST_SHORT_LIVES = 3;
 /**
  * The most a tick adds to a worker's silence, in milliseconds. A tick that comes later than that was
  * late itself: the page's own timer stood still, in a hidden tab or on a busy machine, and the
@@ -144,8 +159,8 @@ export function startLab(
   makeWorker: (workerUrl: string) => LabWorker = moduleWorker,
 ): LabClient {
   const heard: ((message: FromWorker) => void)[] = [];
-  const restarted: (() => void)[] = [];
-  const gaveUp: (() => void)[] = [];
+  const restarted: ((why: Ended) => void)[] = [];
+  const gaveUp: ((why: GaveUp) => void)[] = [];
   // What the page sent since the last worker that spoke, for a worker that replaces a failed start.
   let kept: ToWorker[] = [];
   let worker: LabWorker | null = null;
@@ -153,12 +168,16 @@ export function startLab(
   // The worker failed after it had spoken: it is ended, and the next tick starts a fresh one.
   let failed = false;
   let failedStarts = 0;
+  // When the worker was made, and how many that had spoken had a short life, in a row.
+  let madeAt = 0;
+  let shortLives = 0;
   let pings = 0;
   let stopped = false;
 
   /** Makes a worker and gives it what the page sent. A throw is a failed start. */
   function begin(): void {
-    watch = { spoke: false, heard: false, silent: 0, tick: performance.now() };
+    madeAt = performance.now();
+    watch = { spoke: false, heard: false, silent: 0, tick: madeAt };
     let made: LabWorker;
     try {
       made = makeWorker(workerUrl);
@@ -188,6 +207,7 @@ export function startLab(
       made.terminate();
       worker = null;
       failed = true;
+      countLife();
     });
     for (const message of kept) made.postMessage(message);
   }
@@ -200,17 +220,22 @@ export function startLab(
     tryAgain();
   }
 
+  /** A worker that had spoken ends now: one more short life in a row, or none. */
+  function countLife(): void {
+    shortLives = performance.now() - madeAt < SHORT_LIFE ? shortLives + 1 : 0;
+  }
+
   function tryAgain(): void {
     if (failedStarts >= MOST_FAILED_STARTS) {
-      giveUp();
+      giveUp('not-started');
       return;
     }
     begin();
   }
 
-  function giveUp(): void {
+  function giveUp(why: GaveUp): void {
     end();
-    for (const listener of gaveUp) listener();
+    for (const listener of gaveUp) listener(why);
   }
 
   function end(): void {
@@ -220,19 +245,23 @@ export function startLab(
     worker = null;
   }
 
-  /** A fresh worker in place of one that had spoken, and the page is told. */
-  function restart(): void {
+  /** A fresh worker in place of one that had spoken, and the page is told; none after too many. */
+  function restart(why: Ended): void {
+    if (shortLives >= MOST_SHORT_LIVES) {
+      giveUp('kept-failing');
+      return;
+    }
     worker?.terminate();
     failed = false;
     failedStarts = 0;
     kept = [];
     begin();
-    for (const listener of restarted) listener();
+    for (const listener of restarted) listener(why);
   }
 
   const watchdog = setInterval(() => {
     if (failed) {
-      restart();
+      restart('failed');
       return;
     }
     if (worker === null) {
@@ -249,7 +278,8 @@ export function startLab(
       return;
     }
     if (judged.call === 'stopped') {
-      restart();
+      countLife();
+      restart('stopped');
       return;
     }
     pings += 1;

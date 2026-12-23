@@ -3,9 +3,11 @@ import {
   FIRST_ANSWER,
   judge,
   MOST_FAILED_STARTS,
+  MOST_SHORT_LIVES,
   onlyTheWorker,
   PING_EVERY,
   placeBatch,
+  SHORT_LIFE,
   SILENCE,
   startLab,
 } from '../../src/lab/client.ts';
@@ -184,10 +186,11 @@ describe('the client', () => {
       made.push(worker);
       return worker;
     });
-    const restarts: number[] = [];
-    const gaveUp: number[] = [];
-    client.onRestart(() => restarts.push(Date.now()));
-    client.onGaveUp(() => gaveUp.push(Date.now()));
+    // Why, each time.
+    const restarts: string[] = [];
+    const gaveUp: string[] = [];
+    client.onRestart((why) => restarts.push(why));
+    client.onGaveUp((why) => gaveUp.push(why));
     return { client, made, restarts, gaveUp, asked: () => asked };
   }
 
@@ -203,7 +206,7 @@ describe('the client', () => {
     expect(made).toHaveLength(2);
     expect(made[0]?.ended).toBe(true);
     expect(made[1]?.ended).toBe(false);
-    expect(restarts).toHaveLength(1);
+    expect(restarts).toEqual(['stopped']);
     // The fresh worker answers, so it is kept.
     await vi.advanceTimersByTimeAsync(60_000);
     expect(made).toHaveLength(2);
@@ -247,7 +250,7 @@ describe('the client', () => {
     await vi.advanceTimersByTimeAsync(PING_EVERY);
     expect(heard).toEqual([]);
     expect(made).toHaveLength(2);
-    expect(restarts).toHaveLength(1);
+    expect(restarts).toEqual(['failed']);
     // What was asked of the run that is gone is not asked of the next.
     expect(made[1]?.sent).not.toContainEqual({ kind: 'pause' });
     await vi.advanceTimersByTimeAsync(60_000);
@@ -286,7 +289,7 @@ describe('the client', () => {
     await vi.advanceTimersByTimeAsync(5 * 60_000);
     expect(made).toHaveLength(3);
     expect(made.every((worker) => worker.ended)).toBe(true);
-    expect(gaveUp).toHaveLength(1);
+    expect(gaveUp).toEqual(['not-started']);
     expect(restarts).toHaveLength(0);
     // Nothing more is asked or sent once the client has given up.
     const sent = made.map((worker) => worker.sent.length);
@@ -325,6 +328,45 @@ describe('the client', () => {
     await vi.advanceTimersByTimeAsync(5 * 60_000);
     expect(made).toHaveLength(5);
     expect(restarts).toHaveLength(4);
+    expect(gaveUp).toHaveLength(0);
+    client.stop();
+  });
+
+  /** Each worker in turn speaks as it is made, and fails when it has lived this long, in milliseconds. */
+  async function liveAndFail(
+    { made }: { readonly made: readonly StandIn[] },
+    lives: readonly number[],
+  ): Promise<void> {
+    for (const [index, life] of lives.entries()) {
+      // A worker that failed is replaced at the next tick.
+      while (made.length <= index) await vi.advanceTimersByTimeAsync(100);
+      made[index]?.say({ kind: 'pong', id: 0 });
+      await vi.advanceTimersByTimeAsync(life);
+      made[index]?.fail();
+    }
+  }
+
+  it('gives up after 3 workers in a row that spoke and failed within 10 s', async () => {
+    expect([MOST_SHORT_LIVES, SHORT_LIFE]).toEqual([3, 10_000]);
+    const started = start();
+    const { client, made, restarts, gaveUp } = started;
+    await liveAndFail(started, [300, 4_000, 9_000]);
+    expect(restarts).toEqual(['failed', 'failed']);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(made).toHaveLength(3);
+    expect(made.every((worker) => worker.ended)).toBe(true);
+    expect(gaveUp).toEqual(['kept-failing']);
+    expect(restarts).toHaveLength(2);
+    client.stop();
+  });
+
+  it('counts afresh after a worker that lived 10 s', async () => {
+    const started = start();
+    const { client, made, restarts, gaveUp } = started;
+    await liveAndFail(started, [300, 300, 10_000, 300, 300, 10_000]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(restarts).toHaveLength(6);
+    expect(made).toHaveLength(7);
     expect(gaveUp).toHaveLength(0);
     client.stop();
   });

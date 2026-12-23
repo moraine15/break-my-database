@@ -5,6 +5,7 @@ import type { Failure } from '../../src/engine/search/hunt.ts';
 import {
   aimedRunOffered,
   endSaid,
+  firstFailsSaid,
   HUNT_SEEDS,
   huntMessage,
   progressSaid,
@@ -115,6 +116,14 @@ describe('what the panel says at the end', () => {
     expect(said({ outcome: 'found', faults: 0, failure: ANSWERS })).toBe(
       `Seed 5E21-0A7C fails with no fault by 3.20 s: ${ANSWERS_SAID}`,
     );
+  });
+
+  it('says where the run stops first, when its sentence names a later failure', () => {
+    expect(firstFailsSaid(ANSWERS, micros(2_999_999))).toBe('It first fails at 2.99 s.');
+    // At the failure the sentence names there is nothing to add.
+    expect(firstFailsSaid(ANSWERS, ANSWERS.at)).toBeNull();
+    expect(firstFailsSaid(ANSWERS, micros(3_200_001))).toBeNull();
+    expect(firstFailsSaid(RULE, micros(940_321))).toBeNull();
   });
 
   it('says so when the smallest run still loses and repeats messages', () => {

@@ -8,8 +8,8 @@ import { createLiveCaption, NO_MAJORITY } from '../picture/live-caption.ts';
 import { createPictureModel } from '../picture/model.ts';
 import { drawOn, readLook } from './canvas.ts';
 import type { Look } from './canvas.ts';
-import { placeBatch, startLab } from './client.ts';
-import type { LabClient } from './client.ts';
+import { placeBatch, RESTARTED, startLab } from './client.ts';
+import type { Ended, LabClient } from './client.ts';
 import { newRun, randomLow } from './controls.ts';
 import { BEGINS_AT, shareSeen, stopsAt, stretchAt } from './first-screen.ts';
 import type { FromWorker } from './protocol.ts';
@@ -30,7 +30,6 @@ type State = Extract<FromWorker, { kind: 'state' }>;
 const LINK_EVERY = 250;
 /** A stretch of the trace lost this many times in a row ends the live picture. */
 const MOST_GAPS = 2;
-const RESTARTED = 'The simulation stopped answering and was restarted.';
 const PLAY_AGAIN = 'Play starts a new run.';
 
 /** The still picture's own measures, which the live one takes over: its size and its time axis, in its units. */
@@ -120,7 +119,7 @@ if (
   let linkAt = -Infinity;
   // The worker was restarted: said at the head of the caption, for as long as the caption says
   // what it said first of the fresh run (null until it speaks).
-  let restarted: { said: string | null } | null = null;
+  let restarted: { readonly why: Ended; said: string | null } | null = null;
 
   const still = (): Still => (narrow.matches ? tallStill : wideStill);
 
@@ -153,7 +152,7 @@ if (
       if (restarted.said !== said) restarted = null;
     }
     const words = [
-      ...(restarted === null ? [] : [RESTARTED]),
+      ...(restarted === null ? [] : [RESTARTED[restarted.why]]),
       said,
       // Asked for while nobody leads: the press was heard, and waits.
       ...(asked && live.leader() === null ? ['Waiting for a leader to cut off.'] : []),
@@ -494,7 +493,7 @@ if (
     lab = startLab(workerUrl);
     lab.onMessage(onMessage);
     lab.onGaveUp(giveUp);
-    lab.onRestart(() => {
+    lab.onRestart((why) => {
       begin();
       if (reduced.matches) {
         // Nothing moves until it is asked for, in the fresh run as in the first.
@@ -502,8 +501,8 @@ if (
         return;
       }
       if (!shown) return;
-      restarted = { said: null };
-      caption.textContent = RESTARTED;
+      restarted = { why, said: null };
+      caption.textContent = RESTARTED[why];
       showControls();
     });
     seen.observe(folder);

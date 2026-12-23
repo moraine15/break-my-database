@@ -1,4 +1,4 @@
-import type { Micros, NodeId } from '../engine/kernel/units.ts';
+import type { Micros } from '../engine/kernel/units.ts';
 import { PLANTED_BUG_MISTAKES, PLANTED_BUGS } from '../engine/raft/bugs.ts';
 import { decodeRunLink } from '../engine/record/link.ts';
 import { seedText } from '../engine/record/print.ts';
@@ -8,10 +8,11 @@ import type { ClusterView, PlantedBug, RunDescription, Verdict } from '../engine
 import { geometry } from '../picture/geometry.ts';
 import type { Drawing, Form } from '../picture/geometry.ts';
 import { createPictureModel } from '../picture/model.ts';
-import { capital, hundredths, sentence } from '../picture/words.ts';
+import { called, capital, hundredths, sentence } from '../picture/words.ts';
 import { drawOn, readLook, windowFor } from './canvas.ts';
 import type { Look } from './canvas.ts';
-import { placeBatch, startLab } from './client.ts';
+import { placeBatch, RESTARTED, startLab } from './client.ts';
+import type { Ended, GaveUp } from './client.ts';
 import {
   afterRestart,
   chaosSwitched,
@@ -43,6 +44,7 @@ import {
   fillFaults,
   fillVerdict,
   fillWaiting,
+  leadSaid,
   rowsUpTo,
   verdictRows,
   verdictSaid,
@@ -72,17 +74,22 @@ import workerUrl from './worker.ts?worker&url';
 
 type State = Extract<FromWorker, { kind: 'state' }>;
 
-const RESTARTED = 'The simulation stopped answering and was restarted.';
 const REOPENED =
   'Part of the trace was lost on its way to the page, so the run was opened again from its link.';
 /** The same, before the page knew the run's link: a fresh run takes its place. */
 const REFRESHED = 'Part of the trace was lost on its way to the page, so a fresh run was started.';
 /** A second restart with a run in the address: that run may be what stops the worker. */
-const INSTEAD =
-  'The simulation stopped answering again, so a fresh run was started in place of the link’s.';
-/** No worker would start, and the address holds a run: the still page is not that run. */
-const NOT_SHOWN =
-  'The run in this link cannot be shown here: the Lab’s worker did not start. This is a recorded run, held still.';
+const INSTEAD: Record<Ended, string> = {
+  stopped:
+    'The simulation stopped answering again, so a fresh run was started in place of the link’s.',
+  failed: 'The simulation failed, so a fresh run was started in place of the link’s.',
+};
+/** Why the page is the still page again, for the run in the address: the still page is not that run. */
+const NOT_SHOWN: Record<GaveUp | 'trace-lost', string> = {
+  'not-started': 'the Lab’s worker did not start',
+  'kept-failing': 'the simulation stopped three times in a row',
+  'trace-lost': 'part of the trace was lost on its way to the page, twice',
+};
 const ANOTHER_VERSION =
   'This link was made by another version of the engine. The replay below is what this version computes.';
 const COPIED = 'Link copied';
@@ -119,13 +126,6 @@ const SPEEDS: Record<Speed, string> = {
   full: 'as fast as it goes',
 };
 
-function leads(leader: NodeId | null, cluster: ClusterView): string {
-  const term = cluster.find((server) => server.node === leader)?.term;
-  return leader === null || term === undefined
-    ? 'no leader'
-    : `n${String(leader + 1)} leads term ${String(term)}`;
-}
-
 /** The status line: "Run 9C41-07E2, playing at 1/20 speed: 2.31 s, n4 leads term 2, 1,870 events." */
 function line(run: string, state: State, cluster: ClusterView, reduced: boolean): string {
   const time = `${hundredths(state.now)} s`;
@@ -133,7 +133,7 @@ function line(run: string, state: State, cluster: ClusterView, reduced: boolean)
     ? `playing ${SPEEDS[state.speed]}: ${time}`
     : `${state.ending === null ? 'paused' : 'finished'} at ${time}`;
   const events = `${state.events.toLocaleString('en')} ${state.events === 1 ? 'event' : 'events'}`;
-  const said = `Run ${run}, ${doing}, ${leads(state.leader, cluster)}, ${events}.`;
+  const said = `Run ${run}, ${doing}, ${leadSaid(state.leader, cluster)}, ${events}.`;
   return reduced && !state.playing && state.ending === null
     ? `${said} It does not play by itself while your device asks for reduced motion.`
     : said;
@@ -285,9 +285,13 @@ if (
   const stillSeed = seed.textContent;
   const stillBadge = badge.textContent;
   const stillBroken = badge.classList.contains('is-broken');
-  // The recorded run's panels, put back on the still page.
+  // The recorded run's panels, put back on the still page: copies, since the live run's words are
+  // written into the rows that are there.
   const stills = [clusterBody, eventsBody, eventsNote, faultsList, verdictList, bugSaid].map(
-    (element) => ({ element, children: [...element.childNodes] }),
+    (element) => ({
+      element,
+      children: [...element.childNodes].map((node) => node.cloneNode(true)),
+    }),
   );
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const wide = matchMedia('(min-width: 80rem)');
@@ -337,6 +341,10 @@ if (
   let replaying = false;
   // How many times the worker was restarted.
   let restarts = 0;
+  // What the live region says of a run that was lost: the start of the run in its place leaves it.
+  let lossSaid = false;
+  // Why no worker runs any more, once the page is the still page again for good.
+  let stillFor: keyof typeof NOT_SHOWN | null = null;
   // A line for the note that outlives the start of the next run: why a link was not opened.
   let carried = '';
   // Where the engine's answer to the last fault sent from a form is said: beside that form.
@@ -348,6 +356,11 @@ if (
   let resting: Speed | null = null;
   // The last thing asked for was a fault: what became of it is said in the note or beside its form.
   let faultAsked = false;
+  // It was "Cut off the leader", and the next state says whom it cut off; and what the note says then.
+  let cutAsked = false;
+  let cutSaid = '';
+  // Whether reduced motion was asked for when the page last looked, or last asked the run to play.
+  let wasReduced = reduced.matches;
   // A control that had the keyboard's focus when it had to wait: it gets it back when it works.
   let heldFocus: HTMLElement | null = null;
 
@@ -368,9 +381,13 @@ if (
   /** The moment the page shows: the worker's, or the one the slider holds. */
   const moment = (): Moment | null => {
     if (state === null) return null;
-    return shown === null
-      ? { events: state.events, now: state.now, traced: state.traced }
-      : moments.at(shown);
+    if (shown === null) return { events: state.events, now: state.now, traced: state.traced };
+    const at = moments.at(shown);
+    if (at.about !== true) return at;
+    // Worked out: the time is that of the trace's entry there, so that the picture, which goes by
+    // time, and the rows, which go by place, end at the same event.
+    const traced = Math.min(at.traced, trace.length);
+    return { ...at, traced, now: trace[traced - 1]?.at ?? at.now };
   };
 
   const where = (): Where | null =>
@@ -387,10 +404,14 @@ if (
 
   /** Sends the worker a message of the page's own or the visitor's, and notes whether the run goes on. */
   const send = (message: ToWorker): void => {
-    if (message.kind === 'play') goes = true;
-    else if (!KEEPS_GOING.has(message.kind)) goes = false;
+    if (message.kind === 'play') {
+      goes = true;
+      // Asked for with the setting as it is now: only a change from here on pauses it.
+      wasReduced = reduced.matches;
+    } else if (!KEEPS_GOING.has(message.kind)) goes = false;
     resting = null;
-    faultAsked = message.kind === 'inject' || message.kind === 'cut-off-the-leader';
+    cutAsked = message.kind === 'cut-off-the-leader';
+    faultAsked = message.kind === 'inject' || cutAsked;
     lab.send(message);
   };
 
@@ -399,6 +420,17 @@ if (
     if (!document.hidden || !goes || resting !== null || state?.playing !== true) return;
     resting = state.speed;
     lab.send({ kind: 'pause' });
+  };
+
+  /**
+   * Reduced motion was switched on while the run goes, or rests in a hidden tab: it pauses, as if the
+   * visitor had. The browser does not always say that the setting changed, so the page also looks
+   * for itself at every state.
+   */
+  const heedReduced = (): void => {
+    const turnedOn = reduced.matches && !wasReduced;
+    wasReduced = reduced.matches;
+    if (turnedOn && goes) send({ kind: 'pause' });
   };
 
   /** Not to be used now: turned off, by itself or with its form, or not shown. */
@@ -497,7 +529,7 @@ if (
       timeSaid.textContent = time;
       // The time only when the page knows the time of the slider's own moment exactly.
       const after = `after ${here.shown.toLocaleString('en')} of ${here.furthest.toLocaleString('en')} events`;
-      slider.setAttribute('aria-valuetext', at.events === here.shown ? `${time}, ${after}` : after);
+      slider.setAttribute('aria-valuetext', at.about === true ? after : `${time}, ${after}`);
     }
   };
 
@@ -510,6 +542,29 @@ if (
     note.setAttribute('aria-live', silently ? 'off' : 'polite');
     note.textContent = words;
     if (words !== '' && !silently && transport.hidden) announce.textContent = words;
+  };
+
+  /** Announces that the visitor's run, or the one in the address, was lost and what came of it. */
+  const announceLoss = (words: string): void => {
+    announce.textContent = words;
+    lossSaid = true;
+  };
+
+  /**
+   * After a press of "Cut off the leader": who was cut off, once, from the run's link, which holds the
+   * fault a microsecond after the moment it was asked for; "" while the answer has not come.
+   */
+  const whoWasCut = ({ link, now }: State): string => {
+    if (!cutAsked) return '';
+    const decoded = decodeRunLink(link);
+    const fault = decoded.ok
+      ? decoded.link.description.interventions.findLast(
+          (each) => each.at === now + 1 && each.fault.kind === 'isolate',
+        )?.fault
+      : undefined;
+    if (fault?.kind !== 'isolate') return '';
+    cutAsked = false;
+    return `${called(fault.node)} is cut off.`;
   };
 
   const seekLater = createSeekLater((events) => {
@@ -789,8 +844,19 @@ if (
     shape();
   };
 
-  /** Back to the still page: no worker would start. */
-  const goStill = (): void => {
+  /** The still page's own sentence, or, with a run in the address, that this is not it, and why. */
+  const sayStill = (why: keyof typeof NOT_SHOWN): void => {
+    status.textContent =
+      linkIn(location.hash) === null
+        ? stillStatus
+        : `The run in this link cannot be shown here: ${NOT_SHOWN[why]}. This is a recorded run, held still.`;
+  };
+
+  /** Back to the still page, for good: no worker runs any more. */
+  const goStill = (why: keyof typeof NOT_SHOWN): void => {
+    // A page that never showed a run, and was asked for none, is what it was: nothing to announce.
+    const lost = isLive() || linkIn(location.hash) !== null;
+    stillFor = why;
     const focused = heldFocus ?? document.activeElement;
     heldFocus = null;
     if (frame !== null) cancelAnimationFrame(frame);
@@ -805,7 +871,7 @@ if (
     live = null;
     figure.classList.remove('is-live');
     caption.replaceChildren(...stillCaption);
-    status.textContent = stillStatus;
+    sayStill(why);
     seed.textContent = stillSeed;
     badge.textContent = stillBadge;
     badge.classList.toggle('is-broken', stillBroken);
@@ -813,6 +879,7 @@ if (
     meta.hidden = false;
     for (const still of stills) still.element.replaceChildren(...still.children);
     announce.textContent = '';
+    if (lost) announceLoss(status.textContent.trim());
     transport.hidden = true;
     runRow.hidden = true;
     injectPanel.hidden = true;
@@ -842,7 +909,7 @@ if (
     resting = null;
     replaying = false;
     announced = null;
-    announce.textContent = '';
+    if (!lossSaid) announce.textContent = '';
     shown = null;
     changedThePast = false;
     ready = false;
@@ -919,7 +986,7 @@ if (
     if (gaps > 1) {
       // Lost again before the run could be replayed: the page stops trying and is still again.
       lab.stop();
-      goStill();
+      goStill('trace-lost');
       return;
     }
     const link = state?.link ?? null;
@@ -932,8 +999,10 @@ if (
     freshAfterGap = link === null;
     notice = `${said} `;
     noticeEnds = null;
+    lossSaid = false;
     forget();
     if (isLive()) status.textContent = said;
+    announceLoss(said);
     if (link === null) {
       begin();
     } else {
@@ -984,6 +1053,8 @@ if (
         live?.canvas.setAttribute('aria-label', `The trace of run ${run} as it runs`);
         if (isLive()) seed.textContent = run;
         showVerdict();
+        // The next run's start clears the live region as ever.
+        lossSaid = false;
         break;
       case 'trace-batch': {
         // A batch may repeat entries the page holds: only what is past its end is new.
@@ -993,6 +1064,11 @@ if (
           faults.push(...faultsAmong(added, trace.length));
           model.add(added);
           trace.push(...added);
+          // "n4 is cut off." is true until everything is healed, which chaos does by itself.
+          const healed = added.some(
+            (event) => event.kind === 'fault' && event.fault.kind === 'heal-all' && event.applied,
+          );
+          if (healed && cutSaid !== '' && note.textContent.startsWith(cutSaid)) say('');
           changed = true;
           stripChanged = true;
         } else if (place.kind === 'gap') {
@@ -1009,11 +1085,16 @@ if (
         stripChanged = true;
         break;
       case 'state': {
+        const cut = whoWasCut(message);
+        if (cut !== '') cutSaid = cut;
         if (changedThePast) {
           // The later part of the run was dropped: the slider reaches no further than here.
           changedThePast = false;
           moments.forgetAfter(message.events);
-          say(`The run continues from ${hundredths(message.now)} s on a new timeline.`);
+          const from = `The run continues from ${hundredths(message.now)} s on a new timeline.`;
+          say(cut === '' ? from : `${cut} ${from}`);
+        } else if (cut !== '') {
+          say(cut);
         }
         moments.remember({ events: message.events, now: message.now, traced: message.traced });
         if (freshAfterGap) {
@@ -1023,8 +1104,10 @@ if (
         if (message.pausedBy === 'failure' && state?.pausedBy !== 'failure') {
           // The verdict, which comes with it, is what is announced.
           say('Paused: the run has just failed.', true);
+          if (opened === 'hunt') hunt.stoppedAt(message.now);
         }
         state = message;
+        heedReduced();
         // The worker is where the slider was let go: the page follows the run again.
         if (shown === message.events && !seekLater.pending()) shown = null;
         ready = true;
@@ -1093,21 +1176,23 @@ if (
     }
     ask();
   });
-  lab.onRestart(() => {
+  lab.onRestart((why) => {
     // The old run is gone: the notice stands alone on the line, the controls wait for the new
     // run's first state, and the canvas is named again when the new run starts.
     restarts += 1;
     const opens = afterRestart(restarts, linkIn(location.hash));
-    const said = opens === 'instead' ? INSTEAD : RESTARTED;
+    const said = opens === 'instead' ? INSTEAD[why] : RESTARTED[why];
     notice = `${said} `;
     noticeEnds = null;
     run = '';
     // The link's replay will hold the panel's buttons.
     if (opens === 'link') holdFocus();
     hunt.reset();
+    lossSaid = false;
     forget();
     say('');
     if (isLive()) status.textContent = said;
+    announceLoss(said);
     if (opens === 'instead') {
       history.replaceState(null, '', `${location.pathname}${location.search}`);
     }
@@ -1218,12 +1303,8 @@ if (
       showField();
     }
   });
-  // No worker would start: the page is the still page again, with its own pictures and sentence.
-  lab.onGaveUp(() => {
-    goStill();
-    // The address names a run: this is not it, and the page says so.
-    if (linkIn(location.hash) !== null) status.textContent = NOT_SHOWN;
-  });
+  // No worker runs any more: the page is the still page again, with its own pictures and sentence.
+  lab.onGaveUp(goStill);
 
   play.addEventListener('click', () => {
     act('play');
@@ -1310,6 +1391,11 @@ if (
   // A link put into the address of the open page (pasted, or followed from the same page) opens
   // that run. The page's own `replaceState` does not come here; a fragment taken away does nothing.
   addEventListener('hashchange', () => {
+    if (stillFor !== null) {
+      sayStill(stillFor);
+      if (linkIn(location.hash) !== null) announceLoss(status.textContent);
+      return;
+    }
     const link = linkIn(location.hash);
     if (link === null) return;
     seekLater.drop();
@@ -1334,9 +1420,8 @@ if (
     }
     ask();
   });
-  // Asked for while the run plays, or rests in a hidden tab: it pauses, as if the visitor had.
   reduced.addEventListener('change', () => {
-    if (reduced.matches && goes) send({ kind: 'pause' });
+    heedReduced();
     writeLine();
   });
   // Forced colours switched on or off, or their theme changed: the canvas takes the new look.

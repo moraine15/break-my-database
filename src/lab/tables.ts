@@ -1,10 +1,11 @@
 import type { InvariantName } from '../engine/check/invariants.ts';
 import type { Intervention } from '../engine/kernel/faults.ts';
-import type { Micros } from '../engine/kernel/units.ts';
+import type { Micros, NodeId } from '../engine/kernel/units.ts';
 import { eventText, faultText, invariantWords, seconds } from '../engine/record/print.ts';
 import type { TraceEvent } from '../engine/record/trace.ts';
 import { SERVERS } from '../engine/run.ts';
 import type { ClusterView, Verdict } from '../engine/run.ts';
+import { highest } from '../picture/leads.ts';
 import { called, capital, curly, hundredths, sentence } from '../picture/words.ts';
 
 // The Lab's tables and lists, live: the cluster, the faults, the verdict and the events, in the
@@ -39,6 +40,19 @@ export function clusterRows(cluster: ClusterView): ClusterRow[] {
     log: String(server.logLength),
     leader: server.state === 'leader',
   }));
+}
+
+/**
+ * Who leads, for the status line. `leader` is by the rule in leads.ts, which leaves out a server
+ * that is cut off. Such a server goes on taking itself for the leader, and the cluster table says
+ * so: until another leads, the line names it (of two, the one of the latest term) and says why it
+ * does not count.
+ */
+export function leadSaid(leader: NodeId | null, cluster: ClusterView): string {
+  const term = cluster.find((server) => server.node === leader)?.term;
+  if (leader !== null && term !== undefined) return `${called(leader)} leads term ${String(term)}`;
+  const old = highest(cluster.filter((server) => server.state === 'leader'));
+  return old === null ? 'no leader' : `${called(old)} is cut off, and no other server leads yet`;
 }
 
 export interface TimedRow {
@@ -131,7 +145,7 @@ export function verdictRows(verdict: Verdict | null): VerdictRow[] {
     return {
       name: capital(invariantWords(rule)),
       state: first === undefined ? 'held' : `broken at ${seconds(first.at)} s`,
-      detail: first === undefined ? null : curly(first.detail),
+      detail: first === undefined ? null : sentence(first.detail),
       broken: first !== undefined,
       checked: null,
     };
@@ -150,7 +164,7 @@ export function verdictRows(verdict: Verdict | null): VerdictRow[] {
         ? {
             name: 'Answers linearizable',
             state: 'broken',
-            detail: explanation === null ? null : curly(explanation.sentence),
+            detail: explanation === null ? null : sentence(explanation.sentence),
             broken: true,
             checked: null,
           }

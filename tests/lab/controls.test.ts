@@ -41,8 +41,34 @@ describe('the time a slider value means', () => {
     expect(moments().at(25)).toEqual({ events: 25, now: 0.5 * SECOND, traced: 40 });
   });
 
-  it('between two moments it heard of, is the earlier one: the run is known to have been there', () => {
-    expect(moments().at(30)).toEqual({ events: 25, now: 0.5 * SECOND, traced: 40 });
+  it('between two moments it heard of, is worked out in proportion, and says so', () => {
+    expect(moments().at(31)).toEqual({
+      events: 31,
+      now: 0.74 * SECOND,
+      traced: 50,
+      about: true,
+    });
+    // At full speed the page hears of few: two moments far apart, and one between them.
+    const far = createMoments();
+    far.remember({ events: 0, now: micros(0), traced: 0 });
+    far.remember({ events: 37_303, now: micros(76_440_837), traced: 60_001 });
+    expect(far.at(18_651)).toEqual({
+      events: 18_651,
+      now: 38_219_393,
+      traced: 29_999,
+      about: true,
+    });
+    expect(far.at(37_302).now).toBeLessThan(76_440_837);
+    expect(far.at(0)).toEqual({ events: 0, now: 0, traced: 0 });
+    expect(far.at(37_303)).toEqual({ events: 37_303, now: 76_440_837, traced: 60_001 });
+  });
+
+  it('before the first moment heard of, is worked out from the start; after the last, is the last', () => {
+    const held = createMoments();
+    held.remember({ events: 20, now: micros(SECOND), traced: 30 });
+    expect(held.at(5)).toEqual({ events: 5, now: 0.25 * SECOND, traced: 7, about: true });
+    expect(held.at(0)).toEqual({ events: 0, now: 0, traced: 0 });
+    expect(held.at(21)).toEqual({ events: 20, now: SECOND, traced: 30 });
   });
 
   it('is the start before anything was heard', () => {
@@ -54,7 +80,7 @@ describe('the time a slider value means', () => {
     held.remember({ events: 30, now: micros(SECOND), traced: 50 });
     held.remember({ events: 12, now: micros(0.3 * SECOND), traced: 20 });
     expect(held.furthest()).toBe(30);
-    expect(held.at(20).events).toBe(12);
+    expect(held.at(21)).toMatchObject({ now: 0.65 * SECOND, traced: 35 });
   });
 
   it('hearing of a moment again keeps one entry, the newest', () => {
@@ -71,7 +97,11 @@ describe('the time a slider value means', () => {
     const held = moments();
     held.forgetAfter(25);
     expect(held.furthest()).toBe(25);
-    expect(held.at(40).events).toBe(25);
+    expect(held.at(40)).toEqual({ events: 25, now: 0.5 * SECOND, traced: 40 });
+    // The moments after it are of another future: nothing is worked out from them.
+    expect(held.at(26)).toEqual({ events: 25, now: 0.5 * SECOND, traced: 40 });
+    held.remember({ events: 35, now: micros(0.7 * SECOND), traced: 50 });
+    expect(held.at(30)).toEqual({ events: 30, now: 0.6 * SECOND, traced: 45, about: true });
   });
 });
 

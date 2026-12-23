@@ -4,6 +4,7 @@ import {
   dueRows,
   eventRows,
   faultsAmong,
+  leadSaid,
   rowsUpTo,
   SHOWN_EVENTS,
   verdictRows,
@@ -53,6 +54,34 @@ describe('the cluster table', () => {
       { node: 'n1', role: 'leader', term: '3', log: '12', leader: true },
       { node: 'n2', role: 'crashed', term: '2', log: '9', leader: false },
     ]);
+  });
+});
+
+describe('who leads, on the status line', () => {
+  const cluster = (...leaders: readonly (number | null)[]): ClusterView =>
+    leaders.map((leads, node) => ({
+      node: nodeId(node),
+      state: leads === null ? 'follower' : 'leader',
+      term: term(leads ?? 1),
+      logLength: 1,
+      commitIndex: 0 as never,
+      clock: micros(0),
+    }));
+
+  it('names the leader and its term, or says there is none', () => {
+    expect(leadSaid(nodeId(1), cluster(null, 3, null))).toBe('n2 leads term 3');
+    expect(leadSaid(null, cluster(null, null, null))).toBe('no leader');
+    // One that was cut off and still believes it leads does not take the place of who does.
+    expect(leadSaid(nodeId(1), cluster(2, 3, null))).toBe('n2 leads term 3');
+  });
+
+  it('says who is cut off while the table still calls it the leader, the latest of two', () => {
+    expect(leadSaid(null, cluster(null, null, null, 1, null))).toBe(
+      'n4 is cut off, and no other server leads yet',
+    );
+    expect(leadSaid(null, cluster(null, 2, null, 1, null))).toBe(
+      'n2 is cut off, and no other server leads yet',
+    );
   });
 });
 
@@ -192,8 +221,8 @@ describe('the verdict panel', () => {
     ],
     [
       'acknowledged-write-kept',
-      'the write acknowledged at position 5 is on 2 of 5 disks',
-      'A rule was broken: acknowledged write kept, at 13.17 s. The write acknowledged at position 5 is on 2 of 5 disks.',
+      'the write acknowledged at position 5 is on 2 of 5 servers',
+      'A rule was broken: acknowledged write kept, at 13.17 s. The write acknowledged at position 5 is on 2 of 5 servers.',
     ],
   ] as const)('says in whole sentences that %s was broken', (invariant, detail, said) => {
     const broken: Verdict = {
@@ -201,7 +230,10 @@ describe('the verdict panel', () => {
       violations: [{ invariant, at: micros(13_176_778), detail }],
     };
     expect(verdictSaid(broken).said).toBe(said);
-    expect(verdictRows(broken).find((row) => row.broken)?.detail).not.toContain("'");
+    // The row says the same words, and they begin alike.
+    const row = verdictRows(broken).find((one) => one.broken)?.detail ?? 'no row';
+    expect(said).toContain(` s. ${row}.`);
+    expect(row).not.toContain("'");
   });
 
   it('writes the page’s apostrophes in the explanation and in the events', () => {
@@ -210,11 +242,13 @@ describe('the verdict panel', () => {
       linearizable: { kind: 'violation', blocked: {} as Blocked, steps: 12 },
       explanation: {
         shape: 'lost-write',
-        sentence: "c3's write of x = 5 was acknowledged at 1.000000 s and then lost.",
+        sentence:
+          "c3's write of x = 5 was acknowledged at 1.000000 s, but c1 read x = 4 at 2.000000 s, and no later read saw 5.",
         at: micros(2_000_000),
       },
     };
-    const words = 'c3’s write of x = 5 was acknowledged at 1.000000 s and then lost.';
+    const words =
+      'c3’s write of x = 5 was acknowledged at 1.000000 s, but c1 read x = 4 at 2.000000 s, and no later read saw 5.';
     expect(verdictSaid(lost).said).toBe(words);
     expect(verdictRows(lost).at(-1)?.detail).toBe(words);
     const broken: TraceEvent = {
