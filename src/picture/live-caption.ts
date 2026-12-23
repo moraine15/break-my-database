@@ -35,6 +35,8 @@ export interface LiveCaption {
    * left the caption leaves out what can no longer happen in it.
    */
   said(stopped?: boolean): string;
+  /** Of that, what the last cut led to, without the cut's own sentence: "" until it is settled. */
+  came(stopped?: boolean): string;
 }
 
 /**
@@ -119,7 +121,24 @@ export function createLiveCaption(): LiveCaption {
     }
   }
 
+  function came(stopped = false): string {
+    const last = cuts.at(-1);
+    if (last !== undefined && cuts.length >= NO_MAJORITY) {
+      return `${NO_MAJORITY_WORDS}${stopped ? '' : NOTHING_MORE}.`;
+    }
+    if (last === undefined || won === null) {
+      return '';
+    }
+    const { at } = won;
+    const waited = asked.filter(
+      (operation) =>
+        operation.at < at && (operation.answeredAt === null || operation.answeredAt > at),
+    ).length;
+    return electedWords(last.at, won, waited);
+  }
+
   return {
+    came,
     add(events) {
       for (const event of events) {
         file(event);
@@ -137,19 +156,7 @@ export function createLiveCaption(): LiveCaption {
         }
         return `${called(node)} leads term ${String(leads.get(node))}.`;
       }
-      const cut = cutOffWords(last.node, last.at);
-      if (cuts.length >= NO_MAJORITY) {
-        return `${cut} ${NO_MAJORITY_WORDS}${stopped ? '' : NOTHING_MORE}.`;
-      }
-      if (won === null) {
-        return cut;
-      }
-      const { at } = won;
-      const waited = asked.filter(
-        (operation) =>
-          operation.at < at && (operation.answeredAt === null || operation.answeredAt > at),
-      ).length;
-      return `${cut} ${electedWords(last.at, won, waited)}`;
+      return `${cutOffWords(last.node, last.at)} ${came(stopped)}`.trimEnd();
     },
   };
 }

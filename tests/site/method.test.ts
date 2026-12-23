@@ -69,7 +69,9 @@ describe('the recorded run on the method page and the home page', { timeout: 60_
   it('is drawn for as long as the live picture shows, and said to have held every check', () => {
     const { picture, checks } = recordedPicture();
     expect(picture.to - picture.from).toBe(STRETCH);
-    expect(checks).toBe('No rule broken in this run, and one order explains every answer.');
+    expect(checks).toBe(
+      'No acknowledged write lost in this run, and one order explains every answer.',
+    );
     const run = createRun(recordedRun().description);
     run.runUntil(recordedRun().until);
     const { violations, linearizable } = run.verdict();

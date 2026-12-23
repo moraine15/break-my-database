@@ -37,7 +37,7 @@ function checksOf({ trace, linearizable }: RecordedRun): string {
   if (trace.some(({ kind }) => kind === 'violation') || linearizable.kind !== 'linearizable') {
     throw new Error('the pages say that every check held in the recorded run, and one did not');
   }
-  return 'No rule broken in this run, and one order explains every answer.';
+  return 'No acknowledged write lost in this run, and one order explains every answer.';
 }
 
 /**

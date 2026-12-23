@@ -393,33 +393,34 @@
   }
 }
 
-/* The longest caption, three servers cut off in a run that still plays, in lines at each width: it
-   grows by a line at about 1184, 928 and 676 px, and each step comes a little before. */
-@media (max-width: 75.99rem) {
+/* The longest caption, three servers cut off in a run that still plays, in lines at each width of
+   the folder's inside: it grows by a line at about 999, 779 and 590 px, and each step comes a little
+   before. */
+@container trace (max-width: 63.99rem) {
   .trace-summary {
     --lines: 3;
   }
 }
 
-@media (max-width: 59.99rem) {
+@container trace (max-width: 49.99rem) {
   .trace-summary {
     --lines: 4;
   }
 }
 
-@media (max-width: 43.99rem) {
+@container trace (max-width: 37rem) {
   .trace-summary {
     --lines: 5;
   }
 }
 
 /* On a phone what happened is small, and the verdict is not: the answer is found at once, and there
-   is less room to keep. The verdict takes a second line from about 552 px down, and what happened a
-   fourth from 332. */
+   is less room to keep. On the narrowest ones either takes a line more, what happened in the live
+   run and the verdict in the still one. */
 @media (max-width: 39.99rem) {
   .trace-summary {
     --lines: 3;
-    --answer: 1;
+    --answer: 2;
     font-size: var(--step-small);
     min-height: calc(1.4 * (var(--lines) * 1em + var(--answer) * var(--step-body)) + 1px);
   }
@@ -429,15 +430,16 @@
   }
 }
 
-@media (max-width: 35.99rem) {
+@media (max-width: 23.99rem) {
   .trace-summary {
-    --answer: 2;
+    --lines: 4;
   }
 }
 
-@media (max-width: 21.99rem) {
+@media (max-width: 20.99rem) {
   .trace-summary {
-    --lines: 4;
+    --lines: 3;
+    --answer: 3;
   }
 }
 

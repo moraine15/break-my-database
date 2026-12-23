@@ -133,6 +133,7 @@ describe('the live caption', { timeout: 120_000 }, () => {
         () => {
           if (leading(at.run, cut) === null) {
             expect(at.live.settledAt()).toBeNull();
+            expect(at.live.came()).toBe('');
             expect(at.live.said()).toBe(alone);
             expect(at.live.leader()).toBeNull();
           }
@@ -140,6 +141,7 @@ describe('the live caption', { timeout: 120_000 }, () => {
       );
       const wonAt = at.run.now();
       expect(at.live.settledAt()).toBe(wonAt);
+      expect(at.live.said()).toBe(`${alone} ${at.live.came()}`);
       const won = leading(at.run, cut);
       expect(at.live.leader()).toBe(won?.node);
       expect(at.live.said()).toContain(

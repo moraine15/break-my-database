@@ -6,16 +6,17 @@ import { geometry } from '../picture/geometry.ts';
 import type { Form } from '../picture/geometry.ts';
 import { createLiveCaption, NO_MAJORITY } from '../picture/live-caption.ts';
 import { createPictureModel } from '../picture/model.ts';
+import { called } from '../picture/words.ts';
 import { drawOn, readLook } from './canvas.ts';
 import type { Look } from './canvas.ts';
 import { placeBatch, RESTARTED, startLab } from './client.ts';
 import type { Ended, LabClient } from './client.ts';
 import { newRun, randomLow } from './controls.ts';
 import {
+  ALL_HELD,
   BEGINS_AT,
   CHECK_FAILED,
   checksSay,
-  HELD_SO_FAR,
   seenTo,
   shareSeen,
   stopsAt,
@@ -35,7 +36,9 @@ import workerUrl from './worker.ts?worker&url';
 // the link to the Lab it was.
 //
 // The caption tells what a cut led to, and ends with what the rules and the checker say of it. A
-// screen reader is told once for each press, in a region of its own: when all of that is known.
+// screen reader hears of a press at once, that the leader is cut off, and then, in one message,
+// what came of it, when that is settled and checked. It has a region of its own, where nothing is
+// said twice.
 
 type State = Extract<FromWorker, { kind: 'state' }>;
 
@@ -44,6 +47,7 @@ const LINK_EVERY = 250;
 /** A stretch of the trace lost this many times in a row ends the live picture. */
 const MOST_GAPS = 2;
 const PLAY_AGAIN = 'Play starts a new run.';
+const WAITING = 'Waiting for a leader to cut off.';
 
 /**
  * The still picture's own measures, which the live one takes over: its size and its time axis, in
@@ -140,16 +144,18 @@ if (
   let restarted: { readonly why: Ended; said: string | null } | null = null;
   // The last verdict of this run, and the moment it is about: that of the state before it.
   let checked: Checked | null = null;
-  // The visitor has pressed "Break it", so what comes of it is announced; and whether that is owed.
+  // The visitor has pressed "Break it", so what comes of it is announced; whether that is owed;
+  // and what was announced since the last cut.
   let pressed = false;
   let owed = false;
+  const heard = new Set<string>();
 
   // The live caption: what happened, what the checks say (a piece of its own, or none), and what
   // the run does now.
   const happened = new Text();
   const doing = new Text();
   const allHeld = document.createElement('strong');
-  allHeld.textContent = HELD_SO_FAR;
+  allHeld.textContent = ALL_HELD;
   const oneFailed = document.createElement('strong');
   const door = document.createElement('a');
   door.textContent = CHECK_FAILED[1];
@@ -194,10 +200,16 @@ if (
     caption.replaceChildren(...pieces);
   };
 
-  /** Has a screen reader say this, once the visitor has pressed "Break it" on this page. */
-  const tell = (words: string): void => {
-    owed = false;
-    if (pressed) told.textContent = words;
+  /**
+   * Has a screen reader say, in one message, those of these sentences it has not said yet. Nothing
+   * before the visitor has pressed "Break it" on this page.
+   */
+  const tell = (...sentences: readonly string[]): void => {
+    if (!pressed) return;
+    const fresh = sentences.filter((words) => words !== '' && !heard.has(words));
+    if (fresh.length === 0) return;
+    for (const words of fresh) heard.add(words);
+    told.textContent = fresh.join(' ');
   };
 
   const say = (): void => {
@@ -216,19 +228,30 @@ if (
       rests: held !== null && !state.playing,
       settledAt: live.settledAt(),
     });
+    const verdict = checks === 'held' ? allHeld : checks === 'failed' ? oneFailed : null;
+    // Asked for while nobody leads: the press was heard, and waits.
+    const waits = asked && live.leader() === null;
+    const rest = [
+      ...((stopped || held === 'itself') && !saysSo ? ['Paused.'] : []),
+      ...(stopped ? [PLAY_AGAIN] : []),
+    ].join(' ');
     write(
       restarted === null ? said : `${RESTARTED[restarted.why]} ${said}`,
-      checks === 'held' ? allHeld : checks === 'failed' ? oneFailed : null,
-      [
-        // Asked for while nobody leads: the press was heard, and waits.
-        ...(asked && live.leader() === null ? ['Waiting for a leader to cut off.'] : []),
-        ...((stopped || held === 'itself') && !saysSo ? ['Paused.'] : []),
-        ...(stopped ? [PLAY_AGAIN] : []),
-      ].join(' '),
+      verdict,
+      [...(waits ? [WAITING] : []), ...(rest === '' ? [] : [rest])].join(' '),
     );
     if (checks === 'failed') door.setAttribute('href', `/lab#r=${state.link}`);
-    // A press is answered once, when what came of it is settled and checked.
-    if (owed && !asked && checks !== 'waiting') tell(caption.textContent);
+    if (waits) tell(WAITING);
+    // What came of the press, or that the run stopped by itself: once the checks have spoken of it.
+    if (
+      owed &&
+      !asked &&
+      checks !== 'waiting' &&
+      (live.settledAt() !== null || held === 'itself')
+    ) {
+      owed = false;
+      tell(live.came(), verdict?.textContent ?? '', rest);
+    }
   };
 
   /** "Break it" has a leader to cut off, now or as soon as one is elected. */
@@ -344,6 +367,7 @@ if (
     canvas = null;
     caption.replaceChildren(...stillCaption);
     owed = false;
+    heard.clear();
     told.textContent = '';
     runId.textContent = stillId;
     if (focused === pause || focused === toLab || focused === door) {
@@ -374,6 +398,8 @@ if (
     playing = false;
     sent = false;
     asked = false;
+    owed = false;
+    heard.clear();
     if (held === 'itself') held = null;
     lab?.send({
       kind: 'start',
@@ -398,7 +424,10 @@ if (
     changed = true;
     // The fault came: it cut off a leader, or (one cut off already) it is asked for again.
     if (events.some((event) => event.kind === 'fault')) sent = false;
-    if (live.cuts().length > before) {
+    const cut = live.cuts().at(-1);
+    if (cut !== undefined && live.cuts().length > before) {
+      heard.clear();
+      if (asked) tell(`${called(cut.node)} is cut off.`);
       asked = false;
       stop = stopsAt(live.cuts());
       linkAt = -Infinity;
@@ -509,10 +538,10 @@ if (
 
   breakIt.addEventListener('click', () => {
     if (live.cuts().length >= NO_MAJORITY) return;
-    // The visitor asked for what comes next, so it is announced, once it has come.
+    // The visitor asked for what comes next, so it is announced.
     pressed = true;
-    owed = true;
     if (state?.ending != null) begin();
+    owed = true;
     asked = true;
     held = null;
     stop = Infinity;

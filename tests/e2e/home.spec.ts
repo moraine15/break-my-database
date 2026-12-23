@@ -14,7 +14,7 @@ const ID = /^[0-9A-F]{4}-[0-9A-F]{4}$/;
 const LEADS = /^n[1-5] leads term \d+\.$/;
 const CUT = /^n[1-5] was cut off at \d+\.\d\d\u00a0s\./;
 /** What the rules and the checker say once they have looked at what a cut led to. */
-const HELD = 'No rule broken so far, and one order explains every answer.';
+const HELD = 'No acknowledged write lost, and one order explains every answer.';
 const WON = new RegExp(
   String.raw`^(n[1-5]) was cut off at \d+\.\d\d\u00a0s\. \d+\.\d\d\u00a0s later (n[1-5]) won term \d+(; \d operations? waited for a leader in between)?\. ${HELD}$`,
 );
@@ -187,6 +187,13 @@ async function playAt(page: Page, speed: string): Promise<void> {
 const told = (page: Page): Promise<string[]> =>
   page.evaluate(() => (window as unknown as Watched).__told);
 
+/** The two messages of a press: that the leader is cut off, and what the caption says of it. */
+function messagesOf(caption: string): string[] {
+  const [, node = '', came = ''] =
+    /^(n[1-5]) was cut off at \d+\.\d\d\u00a0s\. (.+)$/.exec(caption) ?? [];
+  return [`${node} is cut off.`, came];
+}
+
 const silence = (page: Page): Promise<void> =>
   page.evaluate(() => {
     (window as unknown as Watched).__silence = true;
@@ -229,7 +236,7 @@ async function expectStill(page: Page): Promise<void> {
   await expect(page.locator('#trace svg.trace-picture:visible')).toHaveCount(1);
   await expect(page.locator('#trace-caption')).toHaveText(/ later n[1-5] won term 2; /);
   await expect(page.locator('#trace-caption')).toHaveText(
-    / No rule broken in this run, and one order explains every answer\.\s*$/,
+    / No acknowledged write lost in this run, and one order explains every answer\.\s*$/,
   );
   await expect(page.locator('#trace-told')).toBeEmpty();
   await expect(page.locator('canvas')).toHaveCount(0);
@@ -441,7 +448,7 @@ test('in a window too low for it the answer is brought in, and the button stays'
   expect((await inWindow(page, '#break-it')).whole).toBe(true);
 });
 
-test('one press is told to a screen reader once, with the verdict, and so is the next', async ({
+test('a press is told to a screen reader at once, then what came of it, and nothing twice', async ({
   page,
 }) => {
   test.setTimeout(60_000);
@@ -453,12 +460,12 @@ test('one press is told to a screen reader once, with the verdict, and so is the
   const first = await said(page);
   // Two more verdicts at least.
   await page.waitForTimeout(700);
-  expect(await told(page)).toEqual([first]);
+  expect(await told(page)).toEqual(messagesOf(first));
   await breakIt(page).click();
   await expect(caption).not.toContainText(first);
   await expect(caption).toHaveText(WON, { timeout: AN_ELECTION });
   await page.waitForTimeout(700);
-  expect(await told(page)).toEqual([first, await said(page)]);
+  expect(await told(page)).toEqual([...messagesOf(first), ...messagesOf(await said(page))]);
 });
 
 test('a check that fails is said, with the run it failed in', async ({ page }) => {
@@ -501,14 +508,14 @@ test('"Break it" by keyboard cuts off the leader, names the next, and the Lab op
   await page.keyboard.press('Enter');
   await expect(page.locator('#trace-caption')).toHaveText(CUT);
   expect((await said(page)).slice(0, 2)).toBe(old);
-  // Nothing is said of the checks, or to a screen reader, before what came of the cut is known.
+  // The press is heard at once. Nothing is said of the checks before what came of it is known.
   expect(await said(page)).not.toContain(HELD);
-  expect(await told(page)).toEqual([]);
+  expect(await told(page)).toEqual([`${old} is cut off.`]);
   const cutAt = await now(page);
   await expect(page.locator('#trace-caption')).toHaveText(WON, { timeout: AN_ELECTION });
   expect(await now(page)).toBeLessThan(cutAt + 3_000_000);
   expect(WON.exec(await said(page))?.[2]).not.toBe(old);
-  expect(await told(page)).toEqual([await said(page)]);
+  expect(await told(page)).toEqual(messagesOf(await said(page)));
 
   // The link follows the run while it plays, and stands still with it.
   const first = (await toLab(page).getAttribute('href')) ?? '';
@@ -681,14 +688,24 @@ test('three presses leave no majority: the page says so, and there is no leader 
   await breakIt(page).click();
   await expect(page.locator('#trace-caption')).toHaveText(/ Waiting for a leader to cut off\.$/);
   const first = (await said(page)).slice(0, 2);
+  expect(await told(page)).toEqual([`${first} is cut off.`, 'Waiting for a leader to cut off.']);
   await expect(page.locator('#trace-caption')).not.toHaveText(new RegExp(`^${first} `), {
     timeout: AN_ELECTION,
   });
   await expect(page.locator('#trace-caption')).toHaveText(WON, { timeout: AN_ELECTION });
+  const second = await said(page);
   await breakIt(page).click();
   await expect(page.locator('#trace-caption')).toHaveText(
     new RegExp(`${CUT.source} ${NO_MAJORITY} ${HELD}$`),
   );
+  const third = (await said(page)).slice(0, 2);
+  expect(await told(page)).toEqual([
+    `${first} is cut off.`,
+    'Waiting for a leader to cut off.',
+    ...messagesOf(second),
+    `${third} is cut off.`,
+    `${NO_MAJORITY} ${HELD}`,
+  ]);
 
   await expect(breakIt(page)).toHaveAttribute('aria-disabled', 'true');
   await expect(breakIt(page)).toHaveAccessibleDescription(new RegExp(NO_MAJORITY));
@@ -803,6 +820,8 @@ test('stopped with three servers cut off, Play starts a new run, and there is a 
   await expect(caption).toHaveText(new RegExp(`${CUT.source} ${OVER}$`), {
     timeout: STOPPED_WITHIN,
   });
+  // Of the stop only what is new is told.
+  expect((await told(page)).at(-1)).toBe('Play starts a new run.');
   await expect(breakIt(page)).toHaveAttribute('aria-disabled', 'true');
   const old = (await page.locator('#run-id').textContent()) ?? '';
 
@@ -815,6 +834,37 @@ test('stopped with three servers cut off, Play starts a new run, and there is a 
   await breakIt(page).click();
   await expect(caption).toHaveText(CUT);
   await expect(toLab(page)).toBeVisible();
+});
+
+test('the room over the picture holds what is said there, still or live, at every width', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  await page.evaluate(() => document.fonts.ready);
+  const over: string[] = [];
+  const live = [`n5 was cut off at 10.03\u00a0s. ${NO_MAJORITY} `, HELD] as const;
+  for (let width = 320; width <= 1600; width += 5) {
+    await page.setViewportSize({ width, height: 900 });
+    const [room, still, longest] = await page
+      .locator('#trace-caption')
+      .evaluate((caption, [happened, verdict]) => {
+        const words = [...caption.childNodes];
+        const height = () => caption.getBoundingClientRect().height;
+        const asBuilt = height();
+        const strong = document.createElement('strong');
+        strong.textContent = verdict;
+        caption.replaceChildren(happened, strong);
+        const asLongest = height();
+        caption.replaceChildren();
+        const empty = height();
+        caption.replaceChildren(...words);
+        return [empty, asBuilt, asLongest] as const;
+      }, live);
+    if (still > room || longest > room) over.push(`${String(width)}: ${String([still, longest])}`);
+  }
+  expect(over).toEqual([]);
 });
 
 for (const width of [320, 340, 390, 470, 700, 820, 1440]) {

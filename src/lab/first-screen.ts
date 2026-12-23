@@ -74,8 +74,11 @@ export function stopsAt(cuts: readonly Cut[]): number {
   return last === undefined ? WITH_NO_CUT : last.at + AFTER_A_CUT;
 }
 
-/** What the caption ends with once the rules and the checker have held. */
-export const HELD_SO_FAR = 'No rule broken so far, and one order explains every answer.';
+/**
+ * What the caption ends with once all five rules and the checker have held, in the terms of the
+ * page's own question: the rule "acknowledged write kept" carries the first half.
+ */
+export const ALL_HELD = 'No acknowledged write lost, and one order explains every answer.';
 /** And where one of them did not, which would be a real bug: the second part is a link there. */
 export const CHECK_FAILED = ['A check failed in this run: ', 'open it in the Lab', '.'] as const;
 

@@ -201,7 +201,7 @@ test.describe('the first screen', () => {
   test('holds the title, the action and the trace with scripts turned off', async ({ browser }) => {
     // The caption says the same of any window that holds the cut and the election.
     const words = caption(recordedRun(), { from: micros(0), to: recordedRun().until });
-    const said = `${words} No rule broken in this run, and one order explains every answer.`;
+    const said = `${words} No acknowledged write lost in this run, and one order explains every answer.`;
     const context = await browser.newContext({ javaScriptEnabled: false });
     const page = await context.newPage();
     await page.goto('/');
