@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -198,6 +198,20 @@ describe('the fuzz command', { timeout: 60_000 }, () => {
     expect(status).toBe(2);
     expect(stdout).toBe('');
     expect(stderr).toBe(USAGE);
+  });
+
+  it('refuses at once a file that is there and cannot be written, and leaves it as it is', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'campaign-'));
+    try {
+      const file = join(folder, 'campaign.json');
+      writeFileSync(file, 'kept', { mode: 0o444 });
+      const { status, stdout, stderr } = fuzz('--seeds', '100', '--record', file);
+      expect({ status, stdout, stderr }).toEqual({ status: 2, stdout: '', stderr: USAGE });
+      expect(readFileSync(file, 'utf8')).toBe('kept');
+      chmodSync(file, 0o644);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 });
 
