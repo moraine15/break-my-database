@@ -2,32 +2,32 @@
   "folders": {
     "build": 216,
     "config": 48,
-    "e2e": 228,
-    "engine": 530,
-    "lab": 172,
+    "e2e": 267,
+    "engine": 546,
+    "lab": 197,
     "lint": 10,
     "live": 6,
-    "picture": 105,
+    "picture": 116,
     "repo": 22,
     "site": 119,
     "support": 32,
-    "tools": 151
+    "tools": 153
   },
   "engine": {
     "bugs": 56,
-    "check": 56,
+    "check": 66,
     "clients": 18,
     "kernel": 150,
     "kv": 10,
     "raft": 77,
-    "record": 89,
+    "record": 90,
     "search": 26,
-    "top": 48
+    "top": 53
   },
   "sums": {
-    "code": 1189,
+    "code": 1243,
     "build": 216,
-    "browser": 228,
+    "browser": 267,
     "live": 6
   }
 }

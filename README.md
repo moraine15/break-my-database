@@ -41,7 +41,7 @@ pnpm social                              # after a build: draws the pictures tha
 pnpm demo                                # after a build: records the demo video
 ```
 
-A trace has a line for everything that happens, over a hundred thousand of them for a whole run. A broken rule is a line with `VIOLATION`. Near the end one line says how many rules were broken, and which. The very last line is the checker’s answer, which is about the clients alone: it can say “linearizable” when a rule was broken and no client was given a wrong answer. This prints only the broken rules:
+A trace has a line for everything that happens, often over a hundred thousand of them for a whole run. A broken rule is a line with `VIOLATION`. Near the end one line says how many rules were broken, and which. The very last line is the checker’s answer, which is about the clients alone: it can say “linearizable” when a rule was broken and no client was given a wrong answer. This prints only the broken rules:
 
 ```sh
 pnpm trace --known count-old-terms | grep VIOLATION    # in PowerShell: | Select-String VIOLATION
@@ -67,12 +67,12 @@ The reasons for the other main choices are in [`docs/decisions`](docs/decisions)
 
 | Tests                                                                                                                    | Count | What they prove                                                                                                                                                                                                                                                 |
 | ------------------------------------------------------------------------------------------------------------------------ | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`tests/engine`](tests/engine)                                                                                           | 530   | The same seed gives the same run. Raft keeps its rules through 100 rounds of 400 random steps. The checker agrees with a search that tries every order on 2,000 small histories. Each planted bug fails in its known run, and the same run is clean without it. |
-| [`tests/lab`](tests/lab), [`tests/picture`](tests/picture), [`tests/site`](tests/site)                                   | 396   | Going back in time and on again ends where the run would have, and the pictures show what the trace holds.                                                                                                                                                      |
-| [`tests/tools`](tests/tools)                                                                                             | 151   | The command-line tools compute the same runs under plain Node as the tests do.                                                                                                                                                                                  |
+| [`tests/engine`](tests/engine)                                                                                           | 546   | The same seed gives the same run. Raft keeps its rules through 100 rounds of 400 random steps. The checker agrees with a search that tries every order on 2,000 small histories. Each planted bug fails in its known run, and the same run is clean without it. |
+| [`tests/lab`](tests/lab), [`tests/picture`](tests/picture), [`tests/site`](tests/site)                                   | 432   | Going back in time and on again ends where the run would have, and the pictures show what the trace holds.                                                                                                                                                      |
+| [`tests/tools`](tests/tools)                                                                                             | 153   | The command-line tools compute the same runs under plain Node as the tests do.                                                                                                                                                                                  |
 | [`tests/lint`](tests/lint), [`tests/config`](tests/config), [`tests/repo`](tests/repo), [`tests/support`](tests/support) | 112   | The engine’s fence refuses what it should, every security header has its expected value, every CI action is pinned to a commit, and no build output and no file named like a secret is tracked.                                                                 |
 | [`tests/build`](tests/build)                                                                                             | 216   | No built page runs inline code or carries inline style, and each has its title, description and address.                                                                                                                                                        |
-| [`tests/e2e`](tests/e2e)                                                                                                 | 228   | Chromium, Firefox and WebKit compute the same runs as Node, to the last event. The Lab works by keyboard, a copied link replays to the same moment, every page passes the axe accessibility checker, and no page breaks the content policy.                     |
+| [`tests/e2e`](tests/e2e)                                                                                                 | 267   | Chromium, Firefox and WebKit compute three whole runs exactly as Node does. The Lab works by keyboard, a copied link replays to the same moment, every page passes the axe accessibility checker, and no page breaks the content policy.                        |
 | [`tests/live`](tests/live)                                                                                               | 6     | The deployed site sends the headers this repository says it does. Runs after each deployment and once a week.                                                                                                                                                   |
 
 On every pull request and every push to `main`, CI runs `pnpm check` and then 90 seconds of seeds with random faults. Every night it runs 25 minutes more, from seeds that no earlier night has run. The last recorded campaign ran 10,000 seeds, 599,974,023 events and 39,608,573 answered operations. It broke no rule, and every history was linearizable.
@@ -110,7 +110,7 @@ Random runs have not yet found a bug in the database itself. Two mistakes were f
 
 - Five servers, four clients, three keys. Servers cannot join or leave a cluster, and the log is never compacted.
 - A run ends at 120 virtual seconds or 60,000 events. With random faults on, it is nearly always the events.
-- A link made by another version of the engine may give another run. Its fingerprint shows that, and the Lab says so.
+- A link made by another version of the engine may give another run. Its fingerprint shows a difference up to the link’s moment, and the Lab says so.
 - A disk can lose what was not yet saved, but a save takes no time, and a crash comes between two events, never in the middle of a save. A message can be lost, repeated or late. Neither a disk nor a message is ever damaged, and a link is always cut in both directions.
 - The checker has a budget of 2,000,000 steps for a history. Past it the answer is “not decided”, which is not counted as a failure.
 - A clean fuzz run says that random faults found nothing in those seeds. The three bugs above show what they can miss.
@@ -118,7 +118,7 @@ Random runs have not yet found a bug in the database itself. Two mistakes were f
 
 ## Development dependencies
 
-`dependencies` in `package.json` is empty. These are for development:
+`package.json` has no `dependencies`, only these, for development:
 
 | Package                               | Why it is here                                                                                                |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
