@@ -436,6 +436,38 @@ describe('the session that drives a run', { timeout: 60_000 }, () => {
     expect(isolated()).toEqual([leader]);
   });
 
+  // A fault asked for at a moment belongs to it, though the run's trace has it a microsecond later:
+  // the link holds it, and so does the page's list of faults.
+  it.each(['inject', 'cut-off-the-leader'] as const)(
+    'counts a cut asked for while the run rests at once, and after going back to it: %s',
+    (kind) => {
+      const page = started(calm(1));
+      playTo(page, 3_000);
+      const { leader, events } = lastState(page);
+      expect(leader).not.toBeNull();
+      const node = leader ?? n(0);
+      take(
+        page,
+        kind === 'inject' ? { kind, fault: { kind: 'isolate', node }, atEvents: null } : { kind },
+      );
+      const { now, link } = last(ofKind(work(page), 'state'));
+      expect(decoded(link).description.interventions).toEqual([
+        { at: now + 1, fault: { kind: 'isolate', node } },
+      ]);
+      expect(lastState(page)).toMatchObject({ events, leader: null });
+      // The server itself believes it still leads.
+      expect(last(ofKind(page.all, 'cluster')).cluster[node]?.state).toBe('leader');
+
+      // Before it the server leads; at its moment again it is cut off.
+      take(page, { kind: 'seek', events: events - 5 });
+      settle(page);
+      expect(lastState(page)).toMatchObject({ events: events - 5, leader });
+      take(page, { kind: 'seek', events });
+      settle(page);
+      expect(lastState(page)).toMatchObject({ events, leader: null });
+    },
+  );
+
   it('refuses what cannot be done, in words', () => {
     const page = started(calm(1));
     const before = lastState(page).link;

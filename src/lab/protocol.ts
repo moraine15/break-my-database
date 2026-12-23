@@ -105,7 +105,10 @@ export type FromWorker =
       readonly ending: 'time' | 'events' | null;
       /** The run as it stands now, as the text after "#r=". */
       readonly link: string;
-      /** Of the servers not cut off, the leader of the highest term. */
+      /**
+       * Of the servers not cut off, the leader of the highest term. A cut asked for at this moment
+       * counts, though it comes a microsecond later.
+       */
       readonly leader: NodeId | null;
       /**
        * The session paused itself: the run failed at this moment. It stays set while the run

@@ -84,7 +84,7 @@ const INSTEAD: Record<Ended, string> = {
     'The simulation stopped answering again, so a fresh run was started in place of the link’s.',
   failed: 'The simulation failed, so a fresh run was started in place of the link’s.',
 };
-/** Why the page is the still page again, for the run in the address: the still page is not that run. */
+/** Why the page is the still page again: in the sentence for a run in the address, and in the one without. */
 const NOT_SHOWN: Record<GaveUp | 'trace-lost', string> = {
   'not-started': 'the Lab’s worker did not start',
   'kept-failing': 'the simulation stopped three times in a row',
@@ -101,6 +101,8 @@ const NOT_COPIED = 'The clipboard is not open to this page: the link is in the f
  * the run's own again soon.
  */
 const NOTICE_FOR = 6_000;
+/** How long the live region is empty before it says the same words again, in milliseconds. */
+const EMPTY_FOR = 100;
 /** The page's controls, as a selector: what the keyboard's focus is given back to. */
 const CONTROLS = '.lab button, .lab input, .lab select';
 /** Messages that leave a run that plays playing. */
@@ -341,8 +343,12 @@ if (
   let replaying = false;
   // How many times the worker was restarted.
   let restarts = 0;
-  // What the live region says of a run that was lost: the start of the run in its place leaves it.
+  // The live region says that a run was lost: what forgets that run, or starts the one in its place,
+  // leaves it there.
   let lossSaid = false;
+  // The loss it said last, and the timer that says it again.
+  let lossWords = '';
+  let lossLater: ReturnType<typeof setTimeout> | undefined;
   // Why no worker runs any more, once the page is the still page again for good.
   let stillFor: keyof typeof NOT_SHOWN | null = null;
   // A line for the note that outlives the start of the next run: why a link was not opened.
@@ -544,10 +550,29 @@ if (
     if (words !== '' && !silently && transport.hidden) announce.textContent = words;
   };
 
-  /** Announces that the visitor's run, or the one in the address, was lost and what came of it. */
+  /**
+   * Announces that the visitor's run, or the one in the address, was lost and what came of it. The
+   * same loss again is the same words, and a region that already holds them would not be heard to say
+   * them: it is empty for a moment first.
+   */
   const announceLoss = (words: string): void => {
-    announce.textContent = words;
+    clearTimeout(lossLater);
+    const again = lossWords === words;
+    lossWords = words;
     lossSaid = true;
+    announce.textContent = again ? '' : words;
+    if (!again) return;
+    lossLater = setTimeout(() => {
+      // Unless something newer was said meanwhile.
+      if (announce.textContent === '') announce.textContent = words;
+    }, EMPTY_FOR);
+  };
+
+  /** Empties the live region, and drops a loss that waits to be said. */
+  const hush = (): void => {
+    clearTimeout(lossLater);
+    lossWords = '';
+    announce.textContent = '';
   };
 
   /**
@@ -844,12 +869,19 @@ if (
     shape();
   };
 
-  /** The still page's own sentence, or, with a run in the address, that this is not it, and why. */
+  /**
+   * With a run in the address, that this is not it, and why; without one, what happened, or, where no
+   * worker would start, the still page's own sentence, which says what the live Lab needs.
+   */
   const sayStill = (why: keyof typeof NOT_SHOWN): void => {
-    status.textContent =
-      linkIn(location.hash) === null
-        ? stillStatus
-        : `The run in this link cannot be shown here: ${NOT_SHOWN[why]}. This is a recorded run, held still.`;
+    const recorded = 'This is a recorded run, held still.';
+    if (linkIn(location.hash) !== null) {
+      status.textContent = `The run in this link cannot be shown here: ${NOT_SHOWN[why]}. ${recorded}`;
+    } else if (why === 'not-started') {
+      status.textContent = stillStatus;
+    } else {
+      status.textContent = `${capital(NOT_SHOWN[why])}. ${recorded}`;
+    }
   };
 
   /** Back to the still page, for good: no worker runs any more. */
@@ -878,7 +910,7 @@ if (
     finding.hidden = false;
     meta.hidden = false;
     for (const still of stills) still.element.replaceChildren(...still.children);
-    announce.textContent = '';
+    hush();
     if (lost) announceLoss(status.textContent.trim());
     transport.hidden = true;
     runRow.hidden = true;
@@ -909,7 +941,7 @@ if (
     resting = null;
     replaying = false;
     announced = null;
-    if (!lossSaid) announce.textContent = '';
+    if (!lossSaid) hush();
     shown = null;
     changedThePast = false;
     ready = false;
@@ -999,7 +1031,7 @@ if (
     freshAfterGap = link === null;
     notice = `${said} `;
     noticeEnds = null;
-    lossSaid = false;
+    lossSaid = true;
     forget();
     if (isLive()) status.textContent = said;
     announceLoss(said);
@@ -1188,7 +1220,7 @@ if (
     // The link's replay will hold the panel's buttons.
     if (opens === 'link') holdFocus();
     hunt.reset();
-    lossSaid = false;
+    lossSaid = true;
     forget();
     say('');
     if (isLive()) status.textContent = said;
@@ -1266,7 +1298,7 @@ if (
     if (seekLater.pending() && shown !== null) send({ kind: 'seek', events: shown });
     seekLater.drop();
     say('');
-    announce.textContent = '';
+    hush();
     // The bug the select shows: the run just asked for with it may not have started yet.
     const bug = PLANTED_BUGS.find((name) => name === bugSelect.value) ?? null;
     const message = huntMessage(bug, randomLow());
@@ -1393,7 +1425,8 @@ if (
   addEventListener('hashchange', () => {
     if (stillFor !== null) {
       sayStill(stillFor);
-      if (linkIn(location.hash) !== null) announceLoss(status.textContent);
+      if (linkIn(location.hash) === null) hush();
+      else announceLoss(status.textContent);
       return;
     }
     const link = linkIn(location.hash);

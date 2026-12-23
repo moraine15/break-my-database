@@ -2005,11 +2005,15 @@ test('right after a cut the status line says who is cut off, where the table sti
   await tabTo(page, page.getByRole('button', { name: 'Cut off the leader' }));
   await page.keyboard.press('Enter');
   await expect(page.locator('#lab-note')).toHaveText(`${leader} is cut off.`);
-  await leaveControls(page);
-  await page.keyboard.press('ArrowRight');
   const cutOff = new RegExp(
     `s, ${leader} is cut off, and no other server leads yet, [\\d,]+ events\\.`,
   );
+  // The line agrees with the note at once, before the run moves, and after its next event.
+  await expect(status).toHaveText(cutOff);
+  await expect(status).toContainText('5,000 events');
+  await leaveControls(page);
+  await page.keyboard.press('ArrowRight');
+  await expect(status).toContainText('5,001 events');
   await expect(status).toHaveText(cutOff);
   await expect(status).toContainText('paused at');
   expect(await tableLeader(page)).toBe(leader);
@@ -2364,6 +2368,13 @@ test('a stretch of the trace lost twice leaves the still page, which says it is 
   await expect(page.locator('#lab-announce')).toHaveText(said);
   await expect(page.locator('#lab-seed')).toHaveText('9C41-07E2');
   expect((await askedOf(page)).filter((kind) => kind === 'open')).toHaveLength(2);
+  await page.evaluate(() => {
+    location.hash = '';
+  });
+  await expect(page.locator('#lab-status')).toHaveText(
+    'Part of the trace was lost on its way to the page, twice. This is a recorded run, held still.',
+  );
+  await expect(page.locator('#lab-announce')).toHaveText('');
 });
 
 test('an engine that fails is said to have failed, and after three times in a row the page is still', async ({
@@ -2385,7 +2396,7 @@ test('an engine that fails is said to have failed, and after three times in a ro
   const failed = [
     'The simulation failed and was restarted.',
     'The simulation failed, so a fresh run was started in place of the link’s.',
-    'This is a recorded run, held still. The live Lab needs JavaScript and a web worker.',
+    'The simulation stopped three times in a row. This is a recorded run, held still.',
   ];
   await expect(status).toContainText('100 events');
   await fail(1);
@@ -2405,4 +2416,42 @@ test('an engine that fails is said to have failed, and after three times in a ro
   await expect(status).toHaveText(
     'The run in this link cannot be shown here: the simulation stopped three times in a row. This is a recorded run, held still.',
   );
+  await expect(page.locator('#lab-announce')).toHaveText(/^The run in this link cannot be shown /);
+  // With the link taken out again nothing is left of its sentence.
+  await page.evaluate(() => {
+    location.hash = '';
+  });
+  await expect(status).toHaveText(failed[2] ?? '');
+  await expect(page.locator('#lab-announce')).toHaveText('');
+});
+
+test('the same loss twice in a row is announced twice: the region is empty in between', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.addInitScript(BEND_WORKER);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await liveLab(page);
+  // Every text of the region, the empty ones too.
+  await page.locator('#lab-announce').evaluate((region) => {
+    const said: string[] = [];
+    (window as unknown as { __region: string[] }).__region = said;
+    new MutationObserver(() => said.push(region.textContent)).observe(region, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+  });
+  const region = (): Promise<string[]> =>
+    page.evaluate(() => (window as unknown as { __region: string[] }).__region);
+  const failed = 'The simulation failed and was restarted.';
+  for (const said of [[failed], [failed, '', failed]]) {
+    await expect(page.locator('#lab-step')).toBeEnabled({ timeout: LIVE_WITHIN });
+    await page.evaluate(() => {
+      (window as unknown as Bent).__made.at(-1)?.dispatchEvent(new Event('error'));
+    });
+    await expect.poll(region).toEqual(said);
+  }
+  await expect(page.locator('#lab-step')).toBeEnabled({ timeout: LIVE_WITHIN });
+  await expect(page.locator('#lab-announce')).toHaveText(failed);
 });

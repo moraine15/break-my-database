@@ -328,10 +328,12 @@ export function createSession(): Session {
   }
 
   /**
-   * Which servers are cut off at this moment. `asked` counts the faults asked for at it too: a fault
-   * comes a microsecond after it is asked for, so while the run rests it is not in the trace yet.
+   * Which servers are cut off at this moment, by the faults that came and those asked for at it. A
+   * fault comes a microsecond after it is asked for, so while the run rests it is not in the trace
+   * yet, but it belongs to the moment all the same: the run's link and the page's list of faults
+   * hold it already.
    */
-  function cutOffNow(asked: boolean): CutOff {
+  function cutOffNow(): CutOff {
     const trace = run.trace();
     // Each entry is looked at once.
     for (; lookedAt < trace.length; lookedAt += 1) {
@@ -344,12 +346,10 @@ export function createSession(): Session {
     for (const { fault } of came) {
       cutOff.add(fault);
     }
-    if (asked) {
-      const next = run.now() + 1;
-      for (const { at, fault } of run.description().interventions) {
-        if (at === next) {
-          cutOff.add(fault);
-        }
+    const next = run.now() + 1;
+    for (const { at, fault } of run.description().interventions) {
+      if (at === next) {
+        cutOff.add(fault);
       }
     }
     return cutOff;
@@ -367,7 +367,7 @@ export function createSession(): Session {
       speed,
       ending: run.ending() ?? null,
       link: link(),
-      leader: whoLeads(leading(cluster), cutOffNow(false)),
+      leader: whoLeads(leading(cluster), cutOffNow()),
       pausedBy,
     });
     post({ kind: 'cluster', cluster });
@@ -763,7 +763,7 @@ export function createSession(): Session {
 
   function cutOffTheLeader(): number {
     const believing = leading(run.cluster());
-    const leader = whoLeads(believing, cutOffNow(true));
+    const leader = whoLeads(believing, cutOffNow());
     if (leader === null) {
       // Whoever still believes it leads is cut off already.
       const old = highest(believing);
