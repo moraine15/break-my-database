@@ -11,7 +11,7 @@ import { SERVERS } from '../engine/run.ts';
 import type { ClusterView, Verdict } from '../engine/run.ts';
 import type { Failure } from '../engine/search/hunt.ts';
 import type { KnownRun } from '../engine/search/known.ts';
-import { lasting, moment } from '../picture/words.ts';
+import { called, lasting, moment } from '../picture/words.ts';
 import { stop } from './stop.ts';
 
 // The questions the eight cases ask of their runs, and the values their sentences take from the
@@ -36,10 +36,6 @@ interface Replayed {
 }
 
 const MILLISECOND = 1_000;
-
-/** A server is n1, n2, ...; a client, whose id comes after the servers', is c1, c2, .... */
-export const name = (node: NodeId): string =>
-  node < SERVERS ? `n${String(node + 1)}` : `c${String(node - SERVERS + 1)}`;
 
 const inMilliseconds = (time: number, digits = 0): string => (time / MILLISECOND).toFixed(digits);
 
@@ -120,7 +116,7 @@ export function questions(run: Replayed) {
     );
     const heard = must(write.completedAt, `answer to the write at position ${String(at)}`);
     hold(heard <= failure.at, 'the write was acknowledged before the run failed');
-    return { writer: name(write.client), write: setting(write), acked: moment(heard) };
+    return { writer: called(write.client), write: setting(write), acked: moment(heard) };
   }
   /** The operation that the checker's sentence names by its client and the time of its answer. */
   function answered(client: string | undefined, time: string | undefined): Heard {
@@ -128,7 +124,7 @@ export function questions(run: Replayed) {
       const { completedAt } = operation;
       if (
         completedAt !== null &&
-        name(operation.client) === client &&
+        called(operation.client) === client &&
         seconds(completedAt) === time
       )
         return { ...operation, completedAt };
@@ -209,7 +205,7 @@ export const VALUES: Readonly<Record<PlantedBug, (run: ReturnType<typeof questio
     const last = run.must(violations.at(-1), 'last broken rule');
     const lost = run.position();
     return {
-      old: name(won.node),
+      old: called(won.node),
       cut: moment(cut.at),
       'old.log': String(lastLogIndex),
       heal: moment(heal.at),
@@ -237,7 +233,7 @@ export const VALUES: Readonly<Record<PlantedBug, (run: ReturnType<typeof questio
         run
           .messages('sent', 'request-vote')
           .findLast(({ from, at }) => from === node && at <= won.at),
-        `request for votes by ${name(node)}`,
+        `request for votes by ${called(node)}`,
       ).message.lastLogTerm;
     const oldTerm = lastTerm(old);
     // Who confirmed the old entries to the old leader, and what it had sent them.
@@ -257,7 +253,7 @@ export const VALUES: Readonly<Record<PlantedBug, (run: ReturnType<typeof questio
               sent.term === back.term &&
               sent.prevLogIndex + sent.entries.length === message.index,
           ),
-        `entries that ${name(from)} confirmed`,
+        `entries that ${called(from)} confirmed`,
       ),
     );
     const [first, second] = [...confirmed].sort((a, b) => a.from - b.from);
@@ -284,14 +280,14 @@ export const VALUES: Readonly<Record<PlantedBug, (run: ReturnType<typeof questio
     );
     run.everyAnswerExplained();
     return {
-      old: name(old),
+      old: called(old),
       cut: moment(cut.at),
       'old.term': String(oldTerm),
       batch: String(batch.length),
-      r1: name(run.must(first, 'first copy').from),
-      r2: name(run.must(second, 'second copy').from),
+      r1: called(run.must(first, 'first copy').from),
+      r2: called(run.must(second, 'second copy').from),
       commits: moment(run.must(confirmed[1], 'third copy').at),
-      new: name(won.node),
+      new: called(won.node),
       'new.last': String(lastTerm(won.node)),
       term: String(won.term),
       leads: moment(won.at),
@@ -325,10 +321,10 @@ export const VALUES: Readonly<Record<PlantedBug, (run: ReturnType<typeof questio
     );
     run.everyAnswerExplained();
     return {
-      a: name(first.node),
-      b: name(second.node),
+      a: called(first.node),
+      b: called(second.node),
       term: String(first.term),
-      voter: name(voter),
+      voter: called(voter),
       vote1: moment(run.must(vote, 'first vote').at, 4),
       down: inMilliseconds(restart.at - crash.at, 1),
       leads1: moment(first.at, 4),
@@ -348,17 +344,19 @@ export const VALUES: Readonly<Record<PlantedBug, (run: ReturnType<typeof questio
       crashes.every(({ fault: { node } }) => servers[node]?.logLength === 0),
       'each server that crashes loses its whole log',
     );
-    const left = servers.filter(({ logLength }) => logLength >= lost).map(({ node }) => name(node));
+    const left = servers
+      .filter(({ logLength }) => logLength >= lost)
+      .map(({ node }) => called(node));
     run.hold(left.length === 2, 'two servers still hold the write');
     run.everyAnswerExplained();
     return {
-      leader: name(run.must(leader, 'leader').node),
+      leader: called(run.must(leader, 'leader').node),
       leads: moment(run.must(leader, 'leader').at),
-      d1: name(one.fault.node),
+      d1: called(one.fault.node),
       t1: moment(one.at),
-      d2: name(two.fault.node),
+      d2: called(two.fault.node),
       t2: moment(two.at),
-      d3: name(three.fault.node),
+      d3: called(three.fault.node),
       t3: moment(three.at),
       ...run.acknowledgedAt(lost),
       left: left.join(' and '),
@@ -416,10 +414,10 @@ export const VALUES: Readonly<Record<PlantedBug, (run: ReturnType<typeof questio
     run.hold(run.known.description.chaos.messages, 'the network still loses messages');
     run.everyAnswerExplained();
     return {
-      old: name(old),
+      old: called(old),
       'old.term': String(before.term),
       pause: moment(pause.at),
-      new: name(won.node),
+      new: called(won.node),
       term: String(won.term),
       leads: moment(won.at),
       resume: moment(resume),
@@ -450,15 +448,15 @@ export const VALUES: Readonly<Record<PlantedBug, (run: ReturnType<typeof questio
     );
     run.hold(run.known.description.chaos.messages, 'the network still loses messages');
     return {
-      old: name(led.node),
-      with: name(run.must(other, 'other server cut off')),
+      old: called(led.node),
+      with: called(run.must(other, 'other server cut off')),
       cut: moment(cut.at),
-      new: name(won.node),
+      new: called(won.node),
       leads: moment(won.at),
-      writer: name(write.client),
+      writer: called(write.client),
       write: run.setting(write),
       acked: moment(write.completedAt),
-      reader: name(read.client),
+      reader: called(read.client),
       seen,
     };
   },
@@ -481,16 +479,16 @@ export const VALUES: Readonly<Record<PlantedBug, (run: ReturnType<typeof questio
     run.hold(run.heardFrom(old, read), 'the old leader answered the read');
     return {
       fault: moment(cut.at),
-      old: name(old),
+      old: called(old),
       lease: inMilliseconds(LEASE),
       promise: inMilliseconds(PROMISE),
       stretched: `${inMilliseconds((LEASE * 1_000_000) / slowed.fault.partsPerMillion)}\u00a0ms`,
-      new: name(won.node),
+      new: called(won.node),
       leads: moment(won.at),
-      writer: name(write.client),
+      writer: called(write.client),
       write: run.setting(write),
       acked: moment(write.completedAt),
-      reader: name(read.client),
+      reader: called(read.client),
       seen,
       heard: moment(read.completedAt),
     };
@@ -535,14 +533,14 @@ export const VALUES: Readonly<Record<PlantedBug, (run: ReturnType<typeof questio
     );
     run.hold(run.known.description.chaos.messages, 'the network still loses messages');
     return {
-      client: name(change.client),
-      leader: name(asked.to),
+      client: called(change.client),
+      leader: called(asked.to),
       asked: moment(change.invokedAt),
       'from.value': run.must(from, 'value the change was from'),
       'to.value': run.must(to, 'value the change was to'),
       timeout: inMilliseconds(REQUEST_TIMEOUT),
       told: moment(change.completedAt),
-      reader: name(read.client),
+      reader: called(read.client),
       heard: moment(read.completedAt),
       paused: lasting(pause.fault.forMicros),
       before: lasting(run.failure.at - pause.at, 0),

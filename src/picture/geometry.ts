@@ -1,5 +1,6 @@
-import type { Micros } from '../engine/kernel/units.ts';
+import type { Micros, NodeId } from '../engine/kernel/units.ts';
 import type { Bar, LineKind, Mark, Picture } from './model.ts';
+import { called } from './words.ts';
 
 // A picture laid out for drawing: one path for each class of mark, and the words with where they
 // go, in the picture's own units. Every coordinate is rounded to one decimal. Three forms share one
@@ -622,7 +623,7 @@ export function geometry(picture: Picture, layout: Layout): Drawing {
   const names: Words[] = [
     ...lanes.map((lane, place) => ({ said: lane.name, across: laneAt(place) })),
     ...Array.from({ length: clients }, (_, client) => ({
-      said: `c${String(client + 1)}`,
+      said: called((servers + client) as NodeId, servers),
       across: clientAt(client),
     })),
   ].map(({ said, across }) =>

@@ -200,7 +200,7 @@ describe('the verdict panel', () => {
     expect(verdictSaid(broken)).toEqual({
       failed: true,
       badge: 'Rule broken: one leader per term',
-      said: 'A rule was broken: one leader per term, at 4.12 s. n2 and n4 lead term 3.',
+      said: 'A rule was broken: one leader per term, at 4.12\u00a0s. n2 and n4 lead term 3.',
     });
   });
 
@@ -209,27 +209,27 @@ describe('the verdict panel', () => {
     [
       'one-leader-per-term',
       'n2 and n3 both led term 1',
-      'A rule was broken: one leader per term, at 13.17 s. n2 and n3 both led term 1.',
+      'A rule was broken: one leader per term, at 13.17\u00a0s. n2 and n3 both led term 1.',
     ],
     [
       'log-matching',
       "n4's log matches an earlier log at position 9, term 2, and differs from it there or just before",
-      'A rule was broken: log matching, at 13.17 s. n4’s log matches an earlier log at position 9, term 2, and differs from it there or just before.',
+      'A rule was broken: log matching, at 13.17\u00a0s. n4’s log matches an earlier log at position 9, term 2, and differs from it there or just before.',
     ],
     [
       'state-machine-safety',
       'n5 applied a different command at position 459',
-      'A rule was broken: state machine safety, at 13.17 s. n5 applied a different command at position 459.',
+      'A rule was broken: state machine safety, at 13.17\u00a0s. n5 applied a different command at position 459.',
     ],
     [
       'leader-completeness',
       'n1 leads term 12 without the committed entry at position 239',
-      'A rule was broken: leader completeness, at 13.17 s. n1 leads term 12 without the committed entry at position 239.',
+      'A rule was broken: leader completeness, at 13.17\u00a0s. n1 leads term 12 without the committed entry at position 239.',
     ],
     [
       'acknowledged-write-kept',
       'the write acknowledged at position 5 is on 2 of 5 servers',
-      'A rule was broken: acknowledged write kept, at 13.17 s. The write acknowledged at position 5 is on 2 of 5 servers.',
+      'A rule was broken: acknowledged write kept, at 13.17\u00a0s. The write acknowledged at position 5 is on 2 of 5 servers.',
     ],
   ] as const)('says in whole sentences that %s was broken', (invariant, detail, said) => {
     const broken: Verdict = {
@@ -239,7 +239,7 @@ describe('the verdict panel', () => {
     expect(verdictSaid(broken).said).toBe(said);
     // The row says the same words, and they begin alike.
     const row = verdictRows(broken).find((one) => one.broken)?.detail ?? 'no row';
-    expect(said).toContain(` s. ${row}.`);
+    expect(said).toContain(`\u00a0s. ${row}.`);
     expect(row).not.toContain("'");
   });
 
@@ -255,7 +255,7 @@ describe('the verdict panel', () => {
       },
     };
     const words =
-      'c3’s write of x = 5 was acknowledged at 1.000000 s, but c1 read x = 4 at 2.000000 s, and no later read saw 5.';
+      'c3’s write of x\u00a0=\u00a05 was acknowledged at 1.000000\u00a0s, but c1 read x\u00a0=\u00a04 at 2.000000\u00a0s, and no later read saw 5.';
     expect(verdictSaid(lost).said).toBe(words);
     expect(verdictRows(lost).at(-1)?.detail).toBe(words);
     const broken: TraceEvent = {
@@ -281,14 +281,14 @@ describe('the verdict panel', () => {
     expect(answers).toEqual({
       name: 'Answers linearizable',
       state: 'broken',
-      detail: 'Client 2 read x = 3 after x = 5 had been acknowledged.',
+      detail: 'Client 2 read x\u00a0=\u00a03 after x\u00a0=\u00a05 had been acknowledged.',
       broken: true,
       checked: null,
     });
     expect(verdictSaid(notLinearizable)).toEqual({
       failed: true,
       badge: 'Answers not linearizable',
-      said: 'Client 2 read x = 3 after x = 5 had been acknowledged.',
+      said: 'Client 2 read x\u00a0=\u00a03 after x\u00a0=\u00a05 had been acknowledged.',
     });
   });
 

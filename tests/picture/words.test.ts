@@ -7,6 +7,7 @@ import {
   hundredths,
   lasting,
   moment,
+  printed,
   sentence,
 } from '../../src/picture/words.ts';
 
@@ -37,14 +38,28 @@ describe('how the site writes a time', () => {
 describe('how the site writes a name and a sentence', () => {
   it('names a server and gives words a capital', () => {
     expect(called(nodeId(2))).toBe('n3');
+    // A client's id comes after the servers'.
+    expect([4, 5, 8].map((node) => called(nodeId(node)))).toEqual(['n5', 'c1', 'c4']);
+    expect(called(nodeId(3), 3)).toBe('c1');
     expect(capital('forget the vote')).toBe('Forget the vote');
   });
 
   it('begins a sentence with a capital, but leaves the name of a server or a client as it is', () => {
     expect(sentence('no server leads right now')).toBe('No server leads right now');
     expect(sentence('n1 is cut off already')).toBe('n1 is cut off already');
-    expect(sentence("c3's write of x = 37 was lost")).toBe('c3’s write of x = 37 was lost');
+    expect(sentence("c3's write of x = 37 was lost")).toBe(
+      'c3’s write of x\u00a0=\u00a037 was lost',
+    );
     expect(sentence('no such server')).toBe('No such server');
+  });
+
+  it('keeps a number with its unit, and what is equal with what it is equal to, on one line', () => {
+    expect(printed("c1 read x = 12374 at 80.925672 s, after c3's write of x = 14199.")).toBe(
+      'c1 read x\u00a0=\u00a012374 at 80.925672\u00a0s, after c3’s write of x\u00a0=\u00a014199.',
+    );
+    expect(printed('a lease of 100 ms, 2 servers and 3 steps')).toBe(
+      'a lease of 100\u00a0ms, 2 servers and 3 steps',
+    );
   });
 
   it('writes the page’s apostrophes', () => {

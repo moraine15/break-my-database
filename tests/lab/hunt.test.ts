@@ -26,9 +26,9 @@ const ANSWERS: Failure = {
     "c2 read x = 21 at 3.204500 s, after c1's write of x = 37 had been acknowledged at 3.101200 s.",
   at: micros(3_204_500),
 };
-/** The checker's sentence with the page's apostrophes. */
+/** The checker's sentence as the page prints it. */
 const ANSWERS_SAID =
-  'c2 read x = 21 at 3.204500 s, after c1’s write of x = 37 had been acknowledged at 3.101200 s.';
+  'c2 read x\u00a0=\u00a021 at 3.204500\u00a0s, after c1’s write of x\u00a0=\u00a037 had been acknowledged at 3.101200\u00a0s.';
 const RULE_SAID =
   'n2 leads term 2 without the committed entry at position 106, which breaks the rule “leader completeness”.';
 

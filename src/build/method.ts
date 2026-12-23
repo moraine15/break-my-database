@@ -9,7 +9,7 @@ import { KNOWN_RUNS } from '../engine/search/known.ts';
 import { STRETCH } from '../lab/first-screen.ts';
 import { caption, picture } from '../picture/model.ts';
 import type { Picture } from '../picture/model.ts';
-import { curly } from '../picture/words.ts';
+import { called, printed } from '../picture/words.ts';
 import { recordedRun } from './recorded-run.ts';
 import type { RecordedRun } from './recorded-run.ts';
 
@@ -90,7 +90,7 @@ export interface WorkedHistory {
   /** Who wrote the new value. */
   readonly writer: string;
   readonly old: string;
-  /** The checker's explanation, with the page's apostrophes. */
+  /** The checker's explanation, as the page prints it. */
   readonly sentence: string;
 }
 
@@ -117,7 +117,7 @@ export function workedHistory(
   must(violations.length === 0 ? true : null, 'end without a broken rule');
 
   const operations = run.operations();
-  const client = ({ client: node }: Operation): string => `c${String(node - SERVERS + 1)}`;
+  const client = ({ client: node }: Operation): string => called(node);
   const answeredAt = ({ completedAt }: Operation): string =>
     completedAt === null ? '' : seconds(completedAt);
   const [, reader, key, old, heard, writer, value, acknowledged] = must(
@@ -169,7 +169,7 @@ export function workedHistory(
     key: must(key, 'key'),
     writer: must(writer, 'writer'),
     old: must(old, 'old value'),
-    sentence: curly(sentence),
+    sentence: printed(sentence),
   };
 }
 

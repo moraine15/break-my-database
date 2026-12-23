@@ -70,7 +70,9 @@ test.describe('without script', () => {
       await page.goto('/cases');
       const rows = CASE_ORDER.map((bug) => {
         const { told, said } = casePage(bug);
-        return { title: told.title, heard: [told.title, told.line, said] };
+        // The snapshot writes every space as a plain one.
+        const plain = said.replaceAll('\u00a0', ' ');
+        return { title: told.title, heard: [told.title, told.line, plain] };
       });
       const heard = async (): Promise<string[]> =>
         (await page.getByRole('main').ariaSnapshot())

@@ -1,6 +1,6 @@
 ---
 import { finding, picture } from '../picture/model.ts';
-import { called, capital, curly, hundredths } from '../picture/words.ts';
+import { called, capital, curly, hundredths, printed } from '../picture/words.ts';
 import { recordedRun } from '../build/recorded-run.ts';
 import LabPanel from '../components/lab/LabPanel.astro';
 import TraceKey from '../components/lab/TraceKey.astro';
@@ -108,7 +108,7 @@ const answers =
     : linearizable.kind === 'violation'
       ? {
           checked: null,
-          state: curly(explain(run.operations, linearizable.blocked, SERVERS, false).sentence),
+          state: printed(explain(run.operations, linearizable.blocked, SERVERS, false).sentence),
           broken: true,
         }
       : { checked: null, state: 'not decided within the budget', broken: false };

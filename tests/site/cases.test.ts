@@ -102,7 +102,7 @@ describe('the eight cases', { timeout: 120_000 }, () => {
     const { fails } = KNOWN_RUNS[bug];
     expect(failure).toMatchObject(fails);
     expect(told.caughtBy).toBe(fails.kind === 'rule' ? fails.invariant : 'checker');
-    expect({ fingerprint, caption: plain(told.caption), said }).toEqual(PINNED[bug]);
+    expect({ fingerprint, caption: plain(told.caption), said: plain(said) }).toEqual(PINNED[bug]);
     // The failure is in the picture.
     expect(failure.at).toBeGreaterThanOrEqual(detail.from);
     expect(failure.at).toBeLessThanOrEqual(detail.to);

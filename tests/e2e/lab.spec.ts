@@ -351,7 +351,7 @@ test('a run that breaks a rule pauses there, shows it in the red with a word, an
   const broken = page.locator('#lab-verdict-list li.is-broken');
   await expect(broken).toHaveCount(1);
   await expect(broken).toContainText(/One leader per term\s*broken at \d+\.\d{6} s/);
-  await expect(announce).toHaveText(/^A rule was broken: one leader per term, at \d+\.\d\d s\. /);
+  await expect(announce).toHaveText(/^A rule was broken: one leader per term, at \d+\.\d\d\ss\. /);
   // The red is on the failure alone: the badge and its row.
   const red = await page.evaluate(() => {
     const signal = getComputedStyle(document.documentElement).getPropertyValue('--signal').trim();

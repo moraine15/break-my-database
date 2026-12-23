@@ -3,7 +3,7 @@ import type { PlantedBug } from '../engine/run.ts';
 import { invariantWords, seedText } from '../engine/record/print.ts';
 import type { Failure } from '../engine/search/hunt.ts';
 import { KNOWN_RUNS } from '../engine/search/known.ts';
-import { curly, hundredths } from '../picture/words.ts';
+import { hundredths, printed } from '../picture/words.ts';
 import type { FromWorker, ToWorker } from './protocol.ts';
 
 // The Lab's "Hunt" panel: what it asks the worker for, what it says while the worker hunts and at
@@ -59,7 +59,7 @@ export function progressSaid(
 
 /** What went wrong, as a clause that ends the sentence. */
 function failureSaid(failure: Failure): string {
-  return curly(
+  return printed(
     failure.kind === 'rule'
       ? `${failure.detail}, which breaks the rule “${invariantWords(failure.invariant)}”.`
       : failure.sentence,

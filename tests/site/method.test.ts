@@ -55,7 +55,7 @@ describe('the worked history', { timeout: 60_000 }, () => {
     expect(writer).toBe('c3');
     expect(old).toBe('293');
     expect(sentence).toBe(
-      'c4 read z = 293 at 2.297680 s, after c3’s write of z = 391 had been acknowledged at 2.276191 s.',
+      'c4 read z\u00a0=\u00a0293 at 2.297680\u00a0s, after c3’s write of z\u00a0=\u00a0391 had been acknowledged at 2.276191\u00a0s.',
     );
   });
 

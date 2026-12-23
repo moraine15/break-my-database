@@ -385,9 +385,7 @@ const headline = 'How a run is made and checked';
         {history.old}. No order explains that answer:
       </p>
       <div>
-        <blockquote class="verdict">
-          {history.sentence.replaceAll(' = ', '\u00a0=\u00a0')}
-        </blockquote>
+        <blockquote class="verdict">{history.sentence}</blockquote>
         <p>
           None of the five rules broke in that run. If the checker uses up its budget of
           {grouped(DEFAULT_BUDGET)} steps, it answers “not decided”.

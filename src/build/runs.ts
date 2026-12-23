@@ -10,8 +10,7 @@ import type { TraceEvent } from '../engine/record/trace.ts';
 import { CHAOS, createRun, ENGINE_VERSION } from '../engine/run.ts';
 import type { RunDescription, Verdict } from '../engine/run.ts';
 import { KNOWN_RUNS } from '../engine/search/known.ts';
-import { capital, moment } from '../picture/words.ts';
-import { name } from './case-values.ts';
+import { called, capital, moment } from '../picture/words.ts';
 import { casePages } from './cases.ts';
 import { recordedRun, SEED } from './recorded-run.ts';
 import type { RecordedRun } from './recorded-run.ts';
@@ -187,7 +186,7 @@ function itineraryOf(run: RecordedRun): Itinerary {
   );
   const broken = trace.filter(({ kind }) => kind === 'violation').length;
 
-  const [old, next] = [name(oldLeader), name(newLeader)];
+  const [old, next] = [called(oldLeader), called(newLeader)];
   // Three decimals: at two, the request for votes and the election it wins read the same.
   const timed = (what: string, when: Micros): Row => ({ what, value: moment(when, 3), at: when });
   const amount = (what: string, value: string): Row => ({ what, value, at: null });
@@ -206,7 +205,7 @@ function itineraryOf(run: RecordedRun): Itinerary {
           timed('Five servers start as followers', 0 as Micros),
           timed(`${old} asks for votes in term\u00a0${String(oldStood.term)}`, oldStood.at),
           timed(`${old} wins and leads`, oldWon.at),
-          timed(`${name(heard.client)} hears the first answer`, heard.at),
+          timed(`${called(heard.client)} hears the first answer`, heard.at),
         ],
       },
       {
@@ -220,7 +219,7 @@ function itineraryOf(run: RecordedRun): Itinerary {
         title: 'Recovery',
         rows: [
           timed(`${next} wins and leads`, newWon.at),
-          timed(`${name(heardAfter.client)} hears the first answer since the cut`, heardAfter.at),
+          timed(`${called(heardAfter.client)} hears the first answer since the cut`, heardAfter.at),
           timed('The cut is healed', healedAt),
           timed(`${old} learns of term\u00a0${String(follows.term)} and follows`, follows.at),
         ],

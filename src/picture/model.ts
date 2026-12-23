@@ -138,11 +138,6 @@ type Role = Extract<TraceEvent, { kind: 'role' }>;
 const LONG = 100_000;
 const SECOND = 1_000_000;
 
-/** A server is n1, n2, ...; a client, whose id comes after the servers', is c1, c2, .... */
-function name(node: NodeId, servers: number): string {
-  return node < servers ? `n${String(node + 1)}` : `c${String(node - servers + 1)}`;
-}
-
 function lineKind(message: Message): LineKind {
   switch (message.kind) {
     case 'request-vote':
@@ -463,7 +458,7 @@ function lanes(filed: Filed, servers: number, from: Micros, knownUntil: Micros):
     if (since < to) {
       spans.push({ from: since, to, state: current.state, term: current.term });
     }
-    return { node: id, name: name(id, servers), spans };
+    return { node: id, name: called(id, servers), spans };
   });
 }
 
@@ -550,7 +545,7 @@ function bars(filed: Filed, servers: number, from: Micros, to: Micros, knownUnti
         : `${asking}: ${resultText(answered.result)}`;
     return {
       client: invoked.client,
-      name: name(invoked.client, servers),
+      name: called(invoked.client, servers),
       from: micros(Math.max(invoked.at, from)),
       to: endsAfter ? to : (answered?.at ?? null),
       label,

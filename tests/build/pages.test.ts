@@ -114,6 +114,19 @@ describe('every built page', () => {
     expect(foot).not.toMatch(/aria-live|role="(?:status|alert|log)"/);
   });
 
+  // The verdict of a run, in the checker's words or a rule's: no line of it begins with a unit alone.
+  it.each(pages)('$file keeps each number of a verdict with its unit', ({ html }) => {
+    const verdicts = [
+      ...html.matchAll(
+        /<(p|blockquote|figcaption)[^>]*(?:class="verdict"|id="said-[\w-]+")[^>]*>([\s\S]*?)<\/\1>/g,
+      ),
+    ].map((found) => found[2]?.trim() ?? '');
+    for (const said of verdicts) {
+      expect(said).toMatch(/\d\u00a0s/);
+      expect(said).not.toMatch(/\d s\b| = /);
+    }
+  });
+
   // docs/found-bugs.md holds a mistake of a check: a failure may be either's.
   it.each(pages)('$file lays a failure to the database or to its checks', ({ html }) => {
     expect(plain(html).match(/bug,? in the database(?! or in its checks)/g)).toBeNull();

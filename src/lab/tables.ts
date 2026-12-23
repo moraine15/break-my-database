@@ -6,7 +6,7 @@ import type { TraceEvent } from '../engine/record/trace.ts';
 import { SERVERS } from '../engine/run.ts';
 import type { ClusterView, Verdict } from '../engine/run.ts';
 import { highest } from '../picture/leads.ts';
-import { called, capital, curly, hundredths, sentence } from '../picture/words.ts';
+import { called, capital, curly, hundredths, printed, sentence } from '../picture/words.ts';
 
 // The Lab's tables and lists, live: the cluster, the faults, the verdict and the events, in the
 // same words as the still page and the tools (print.ts), with the page's own apostrophes. The rows
@@ -207,14 +207,16 @@ export function verdictSaid(verdict: Verdict | null): {
     return {
       failed: true,
       badge: `Rule broken: ${words}`,
-      said: `A rule was broken: ${words}, at ${hundredths(first.at)} s. ${sentence(first.detail)}.`,
+      said: printed(
+        `A rule was broken: ${words}, at ${hundredths(first.at)} s. ${sentence(first.detail)}.`,
+      ),
     };
   }
   if (verdict.linearizable.kind === 'violation') {
     return {
       failed: true,
       badge: 'Answers not linearizable',
-      said: curly(verdict.explanation?.sentence ?? 'The answers are not linearizable.'),
+      said: printed(verdict.explanation?.sentence ?? 'The answers are not linearizable.'),
     };
   }
   return { failed: false, badge: 'No rule broken so far', said: null };
