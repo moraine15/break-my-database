@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import { creditParts, credits } from '../../src/content/credits.ts';
-import type { Credit } from '../../src/content/credits.ts';
+import type { Credit, StampedPicture } from '../../src/content/credits.ts';
 import { rendered } from '../support/component.ts';
 import { wordsOf } from '../support/words.ts';
 
@@ -24,6 +24,13 @@ it(
 it('refuses a credit line that does not hold the words it says are foreign', () => {
   const credit: Credit = { ...credits.switchboard, foreign: { words: 'Le standard', lang: 'fr' } };
   expect(() => creditParts(credit)).toThrow('does not name "Le standard"');
+});
+
+it('lets a picture be asked for as a stamp only where it has one', () => {
+  // The type is checked when the types are; this holds it to the pictures as they are.
+  expectTypeOf<StampedPicture>().toEqualTypeOf<'trainSchedule'>();
+  const stamped = entries.filter(([, { stamp }]) => stamp !== undefined).map(([name]) => name);
+  expect(stamped).toEqual(['trainSchedule']);
 });
 
 describe('the credit line of an archive picture', { timeout: 60_000 }, () => {

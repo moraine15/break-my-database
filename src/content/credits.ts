@@ -93,6 +93,13 @@ export const credits = {
 
 export type PictureName = keyof typeof credits;
 
+/** The pictures that have a stamp: only one of these may be asked for as one. */
+export type StampedPicture = {
+  [Name in PictureName]: (typeof credits)[Name] extends { readonly stamp: PictureFile }
+    ? Name
+    : never;
+}[PictureName];
+
 /** The archive every picture comes from, as each credit line names it. */
 const ARCHIVE = 'Wikimedia Commons';
 

@@ -1,6 +1,6 @@
 ---
 import { credits } from '../content/credits.ts';
-import type { Credit, PictureName } from '../content/credits.ts';
+import type { Credit, PictureName, StampedPicture } from '../content/credits.ts';
 
 // A picture from an open archive, printed in the site's one ink by `.picture` in base.css. It fills
 // the width it is given, in its own shape. A page that gives it a height too gets it cut to fit, and
@@ -30,8 +30,8 @@ type Props = Common &
         sizes: string;
         stamp?: false;
       }
-    // The small upright cut, which only the train schedule has.
-    | { name: 'trainSchedule'; stamp: true; sizes?: undefined }
+    // The small upright cut, for a picture that has one.
+    | { name: StampedPicture; stamp: true; sizes?: undefined }
   );
 
 const {
