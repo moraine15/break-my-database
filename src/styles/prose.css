@@ -343,6 +343,7 @@ figcaption {
 /* The typefaces show themselves: each name large, in its own face, its notice beside it. */
 .specimens {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5) var(--space-6);
   margin: var(--space-6) 0 0;
   padding: 0;
@@ -359,7 +360,6 @@ figcaption {
   font-size: var(--step-display);
   line-height: 1;
   letter-spacing: -0.03em;
-  white-space: nowrap;
 }
 
 .specimen--besley {
@@ -603,7 +603,7 @@ figcaption {
 
 /* The parts of a sheet rise a little as they come into view. Nothing waits for it: every word is
    there from the start. */
-@media (prefers-reduced-motion: no-preference) {
+@media screen and (prefers-reduced-motion: no-preference) {
   @supports (animation-timeline: view()) {
     .page-sheet > *,
     .page-ground > *,

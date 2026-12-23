@@ -13,6 +13,16 @@ const WIDTHS = [320, 390, 768, 1024, 1200, 1280, 1440, 1920];
 /** The text spacing that WCAG 1.4.12 asks a page to bear. */
 const WIDE_SPACING =
   '* { line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important; } p { margin-bottom: 2em !important; }';
+/** One page of every kind the site has. */
+const KINDS = [
+  '/',
+  '/lab',
+  '/cases',
+  '/cases/trust-the-clock',
+  '/method',
+  '/colophon',
+  '/no-such-page',
+];
 const CHECKER_ONLY = 'Breaks no rule. Only the checker sees it.';
 
 /** The run in an address of the Lab. */
@@ -532,23 +542,124 @@ test('with the text spacing of WCAG 1.4.12 no word is cut and nothing runs off t
   await context.close();
 });
 
-test('on paper every word of the page is in the ink, on no ground', async ({ page }) => {
-  await page.emulateMedia({ media: 'print' });
-  for (const path of ['/', '/lab', '/method', '/cases/trust-the-clock']) {
-    await page.goto(path);
-    const { colours, grounds } = await page.evaluate(() => {
-      const styles = [...document.body.querySelectorAll('*')]
-        .filter((element) => element.closest('svg') === null)
-        .map((element) => getComputedStyle(element));
-      return {
-        colours: [...new Set(styles.map(({ color }) => color))],
-        grounds: [...new Set(styles.map(({ backgroundColor }) => backgroundColor))],
-      };
+// As wide as the words of a sheet of A4 and of Letter, and as a desk's window and a phone's.
+for (const width of [718, 740, 1440, 390]) {
+  test(`on paper every word is in the ink, and none lies on a picture without a white ground, at ${String(width)} pixels`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.emulateMedia({ media: 'print' });
+    let onPictures = 0;
+    for (const path of KINDS) {
+      await page.goto(path);
+      const { colours, unread, on, moved } = await page.evaluate(async () => {
+        await document.fonts.ready;
+        const styles = [...document.body.querySelectorAll('*')]
+          .filter((element) => element.closest('svg') === null)
+          .map((element) => getComputedStyle(element).color);
+        const pictures = [...document.querySelectorAll('img')].map((picture) =>
+          picture.getBoundingClientRect(),
+        );
+        /** The first ground under a word, going up to what holds the picture too. */
+        const groundOf = (element: Element): string => {
+          for (let each: Element | null = element; each !== null; each = each.parentElement) {
+            const { backgroundColor } = getComputedStyle(each);
+            if (backgroundColor !== 'rgba(0, 0, 0, 0)') return backgroundColor;
+          }
+          return 'none';
+        };
+        const bare: string[] = [];
+        let lying = 0;
+        const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        for (let word = words.nextNode(); word !== null; word = words.nextNode()) {
+          const holder = word.parentElement;
+          if (holder === null || word.nodeValue?.trim() === '' || holder.closest('svg') !== null) {
+            continue;
+          }
+          const text = document.createRange();
+          text.selectNodeContents(word);
+          const covers = [...text.getClientRects()].some((line) =>
+            pictures.some(
+              (picture) =>
+                line.width > 1 &&
+                line.left < picture.right &&
+                line.right > picture.left &&
+                line.top < picture.bottom &&
+                line.bottom > picture.top,
+            ),
+          );
+          if (!covers) continue;
+          lying += 1;
+          if (groundOf(holder) !== 'rgb(255, 255, 255)') bare.push(word.nodeValue?.trim() ?? '');
+        }
+        // A piece half way into the page would be printed over its neighbour.
+        const moved = document
+          .getAnimations()
+          .filter(({ timeline }) => timeline !== null && !(timeline instanceof DocumentTimeline));
+        return { colours: [...new Set(styles)], unread: bare, on: lying, moved: moved.length };
+      });
+      onPictures += on;
+      expect(colours, path).toEqual(['rgb(6, 43, 138)']);
+      expect(unread, path).toEqual([]);
+      expect(moved, path).toBe(0);
+    }
+    // The slips and the words beside them do lie on the photograph.
+    expect(onPictures).toBeGreaterThan(20);
+  });
+}
+
+// With a reader's own wider letters (WCAG 1.4.12). A letter is not as wide on every machine, so the
+// words keep a few pixels from the window's edge.
+for (const width of [320, 390, 768]) {
+  test(`every kind of page fits ${String(width)} pixels with wide text spacing, to within six of the edge`, async ({
+    browser,
+  }) => {
+    // The policy refuses a style that is no part of the site; a reader's own is not asked.
+    const context = await browser.newContext({
+      bypassCSP: true,
+      reducedMotion: 'reduce',
+      viewport: { width, height: 900 },
     });
-    expect(colours, path).toEqual(['rgb(6, 43, 138)']);
-    expect(grounds, path).toEqual(['rgba(0, 0, 0, 0)']);
-  }
-});
+    const page = await context.newPage();
+    for (const path of KINDS) {
+      await page.goto(path);
+      await page.addStyleTag({ content: WIDE_SPACING });
+      const { sideways, close } = await page.evaluate(async () => {
+        await document.fonts.ready;
+        const edge = document.documentElement.clientWidth;
+        const cut = (element: Element | null): boolean => {
+          for (
+            let each = element;
+            each !== null && each !== document.body;
+            each = each.parentElement
+          ) {
+            const { overflowX, clipPath } = getComputedStyle(each);
+            // A box that scrolls by itself, a drawing, and words for a screen reader alone.
+            if (overflowX !== 'visible' || clipPath === 'inset(50%)' || each.tagName === 'svg') {
+              return true;
+            }
+          }
+          return false;
+        };
+        const near: string[] = [];
+        const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        for (let word = words.nextNode(); word !== null; word = words.nextNode()) {
+          if (word.nodeValue?.trim() === '' || cut(word.parentElement)) continue;
+          const text = document.createRange();
+          text.selectNodeContents(word);
+          const lines = [...text.getClientRects()];
+          if (lines.some((line) => line.width > 1 && line.right > edge - 6)) {
+            near.push(word.nodeValue?.trim() ?? '');
+          }
+        }
+        return { sideways: document.documentElement.scrollWidth - edge, close: near };
+      });
+      expect(sideways, path).toBeLessThanOrEqual(0);
+      expect(close, path).toEqual([]);
+    }
+    await context.close();
+  });
+}
 
 test('nothing further down is animated where less motion is asked for', async ({ page }) => {
   const moving = () =>

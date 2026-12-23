@@ -11,6 +11,8 @@
   line-height: 0.95;
   letter-spacing: -0.03em;
   text-wrap: balance;
+  /* With a reader's own wider letters a long word breaks, and none is cut. */
+  overflow-wrap: anywhere;
 }
 
 .hero-line {

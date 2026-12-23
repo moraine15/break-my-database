@@ -275,6 +275,16 @@
   }
 }
 
+/* On paper the photograph is printed and the grounds of paper are not (base.css): the pieces that lie
+   on it stay white, and none is cut by the end of a sheet. */
+@media print {
+  .runs-words,
+  .slip {
+    background-color: #fff !important;
+    break-inside: avoid;
+  }
+}
+
 /* One run as an itinerary: the words and the whole run drawn at the left, the slip at the right. */
 .itinerary {
   display: grid;
@@ -888,7 +898,8 @@
 }
 
 /* The words beside the figures, or under them; there the figures are as large as the sheet allows:
-   seven digits before the point and two after it are 6.7 times as wide as they are high. */
+   seven digits before the point and two after it are 6.7 times as wide as they are high, and today's
+   six 7.1 times with the letters as far apart as WCAG 1.4.12 has them. */
 @media (min-width: 60rem) {
   .numbers ul {
     grid-template-columns: auto auto minmax(0, 1fr);
@@ -906,7 +917,7 @@
 
 @media (max-width: 59.99rem) {
   .numbers {
-    --step-display: calc((100vw - 2 * var(--frame) - 2 * var(--pad)) / 6.8);
+    --step-display: calc((100vw - 2 * var(--frame) - 2 * var(--pad)) / 7.4);
   }
 }
 

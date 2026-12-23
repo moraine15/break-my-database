@@ -608,13 +608,19 @@ a:hover {
 }
 
 /* On paper: a printer leaves the grounds out, or paints them, as its owner asks, so every word is in
-   the ink, on nothing. The words of a drawing keep their own colours: its shapes are always printed. */
+   the ink, on nothing. The words of a drawing keep their own colours: its shapes are always printed.
+   So is a photograph: what lies on one is given a white ground where it is placed. */
 @media print {
   *,
   *::before,
   *::after {
     background-color: transparent !important;
     color: var(--ink) !important;
+  }
+
+  /* The back of the card stays in one piece. */
+  .card-back {
+    break-inside: avoid;
   }
 }
 
