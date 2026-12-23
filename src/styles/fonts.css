@@ -1,2 +1,62 @@
 @import '@fontsource/besley/800.css';
 @import '@fontsource-variable/libre-franklin/index.css';
+
+/* What stands in the typefaces' place until they are there: faces the reader's computer has, given
+   the typefaces' own measures, so that a line keeps its height and breaks where it will break.
+
+   Measured in the browser at 1,000px on the site's own words, the headings for Besley and the
+   paragraphs for Libre Franklin. size-adjust is the typeface's mean width of a letter over the
+   other face's; ascent and descent are the typeface's own over size-adjust. None has a line gap.
+
+     Besley 800          0.5796 wide, 1.250 up, 0.425 down
+     Georgia Bold        0.5309: 109.17%
+     Times New Roman B.  0.4446: 130.37% (Liberation Serif is as wide)
+     Libre Franklin 400  0.4508 wide, 0.966 up, 0.246 down
+     Arial               0.4370: 103.15% (Liberation Sans is as wide, Roboto within 0.3%)
+     Libre Franklin 600  0.4607 wide
+     Arial Bold          0.4687: 98.30% (Liberation Sans too; Roboto Bold was not measured) */
+@font-face {
+  font-family: 'Besley fallback';
+  src: local('Georgia Bold'), local('Georgia-Bold'), local('Gelasio Bold');
+  font-weight: 800;
+  size-adjust: 109.17%;
+  ascent-override: 114.5%;
+  descent-override: 38.93%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'Besley fallback, narrow';
+  src:
+    local('Times New Roman Bold'), local('TimesNewRomanPS-BoldMT'), local('Liberation Serif Bold'),
+    local('Tinos Bold');
+  font-weight: 800;
+  size-adjust: 130.37%;
+  ascent-override: 95.88%;
+  descent-override: 32.6%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'Libre Franklin fallback';
+  src:
+    local('Arial'), local('ArialMT'), local('Liberation Sans'), local('Arimo'), local('Roboto'),
+    local('Roboto-Regular');
+  font-weight: 100 500;
+  size-adjust: 103.15%;
+  ascent-override: 93.65%;
+  descent-override: 23.85%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'Libre Franklin fallback';
+  src:
+    local('Arial Bold'), local('Arial-BoldMT'), local('Liberation Sans Bold'), local('Arimo Bold'),
+    local('Roboto Bold'), local('Roboto-Bold');
+  font-weight: 501 900;
+  size-adjust: 98.3%;
+  ascent-override: 98.27%;
+  descent-override: 25.03%;
+  line-gap-override: 0%;
+}
