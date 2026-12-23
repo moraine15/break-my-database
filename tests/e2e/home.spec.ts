@@ -153,19 +153,30 @@ const silence = (page: Page): Promise<void> =>
     (window as unknown as Watched).__silence = true;
   });
 
+/** When the cut the caption tells of came, in seconds as it says it; "" before the first. */
+const cutSaid = async (page: Page): Promise<string> =>
+  /^n[1-5] was cut off at (\d+\.\d\d)\u00a0s\./.exec(await said(page))?.[1] ?? '';
+
 /**
- * Presses "Break it" until three servers are cut off, each press once the last cut is said. Under a
- * test that plays at full speed the run could end before the third press; at real speed there is time.
+ * Presses "Break it" until three servers are cut off, each press once the election after the last
+ * cut is won. The caption of the last cut changes by itself too (it counts the operations that
+ * waited), so each time the caption of a later cut is waited for, and then what came of that cut.
+ * Under a test that plays at full speed the run could end before the third press; at real speed
+ * there is time.
  */
 async function cutThree(page: Page): Promise<void> {
-  const caption = page.locator('#trace-caption');
+  let last = -1;
   for (let cuts = 1; cuts <= 3; cuts += 1) {
-    const before = await said(page);
     await breakIt(page).click();
-    await expect(caption).not.toHaveText(before);
-    await expect(caption).toHaveText(cuts < 3 ? / won term / : new RegExp(NO_MAJORITY), {
-      timeout: AN_ELECTION,
-    });
+    await expect
+      .poll(async () => Number((await cutSaid(page)) || -1), { timeout: AN_ELECTION })
+      .toBeGreaterThan(last);
+    const cut = await cutSaid(page);
+    last = Number(cut);
+    await expect(page.locator('#trace-caption')).toHaveText(
+      new RegExp(`cut off at ${cut}\u00a0s\\..*${cuts < 3 ? ' won term ' : NO_MAJORITY}`),
+      { timeout: AN_ELECTION },
+    );
   }
 }
 

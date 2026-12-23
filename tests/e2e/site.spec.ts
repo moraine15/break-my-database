@@ -71,10 +71,6 @@ async function holdStill(page: Page): Promise<void> {
 }
 
 test.describe('accessibility', () => {
-  // The checker injects its own script, which the site's policy rightly refuses,
-  // so these pages are loaded with the policy bypassed. Nothing else is.
-  test.use({ bypassCSP: true });
-
   for (const path of [...addresses, '/no-such-page']) {
     test(`${path} has no detectable accessibility problem`, async ({ page }) => {
       await holdStill(page);
