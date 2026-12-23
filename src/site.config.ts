@@ -9,7 +9,7 @@ export const site = {
     github: 'https://github.com/moraine15',
   },
   repository: 'https://github.com/moraine15/break-my-database',
-  /** The day of the launch. */
-  published: '2026-12-23',
+  /** The moment of the launch, with its zone: the pages print its day, as it was in that zone. */
+  published: '2026-12-23T12:00:00+07:00',
   indexable: false,
 } as const;

@@ -168,13 +168,18 @@ describe('the structured data', () => {
       });
       expect(article).not.toHaveProperty('dateModified');
       // A reader finds the same day and the same author on the page.
-      const [year, month, day] = site.published.split('-').map(Number);
+      const [year, month, day] = site.published.slice(0, 10).split('-').map(Number);
       const written = `${String(day)} ${MONTHS[(month ?? 0) - 1] ?? ''} ${String(year)}`;
       const line = /<p class="published">([\s\S]*?)<\/p>/.exec(html)?.[1] ?? '';
       expect(words(line)).toBe(`Published ${written} by ${site.author.name}`);
       expect(line).toContain(`<time datetime="${site.published}">`);
     },
   );
+
+  it('gives the moment an article came out with its zone, as a search engine asks for it', () => {
+    expect(site.published).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$/);
+    expect(Number.isNaN(Date.parse(site.published))).toBe(false);
+  });
 
   it('is of no article without a day to read, and no other page has one', () => {
     const dated = shown.filter(({ html }) => html.includes('class="published"'));
