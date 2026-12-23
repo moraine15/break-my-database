@@ -4,15 +4,19 @@ A replicated database that runs in your browser, built to be broken: you cut its
 
 Live at <https://breakmydb.piercejosse.my.id>.
 
-![The Lab: a trace of five servers in which the leader n4 is cut off and n5 is elected.](docs/demo.png)
+https://github.com/user-attachments/assets/09e8ef1a-c1c5-46d6-9113-9955260d6495
 
-The demo in order: n4, the leader of a healthy run, is cut off and n5 is elected, as in the picture; then another run is loaded, led by n3 and with the bug `trust-the-clock` switched on, plays until a client reads an old value, and is taken back to before its faults.
+The video, in order: n4, the leader of a healthy run, is cut off and n5 is elected; then another run is loaded, led by n3 and with the bug `trust-the-clock` switched on, plays until a client reads an old value, and is taken back to before its faults.
 
 ## What it is
 
 Five servers keep the same three keys in step with the Raft consensus algorithm, and four clients read and write them. The servers, their disks, their clocks and the network between them are simulated in one deterministic program. A run starts from a seed, the number that all its random choices are made from. On the same version of the engine, the same seed and the same faults always give the same run, so any run can be replayed from a link.
 
 In [the Lab](https://breakmydb.piercejosse.my.id/lab) you can cut links, crash, pause and restart servers, slow a link, or make a server’s clock run fast or slow. After every event that may have changed a server, five rules are checked inside the servers. A separate checker looks only at what the clients were told, and asks whether a single machine could have given those answers, doing one operation at a time, each between its request and its answer. Answers for which that is possible are called linearizable. Eight bugs can be switched on, one at a time, to see the check catch them.
+
+![The Lab: a trace of five servers in which the leader n4 is cut off and n5 is elected.](docs/demo.png)
+
+In the picture each server is a line, and time runs to the right. The heavy line is a server that leads, a slanting line is a message, and a cross is a message that was lost. n4 has been cut off, and the others have elected n5.
 
 If a run fails with no bug switched on, that is a real bug, in the database or in its checks, and the Lab links to [a form](.github/ISSUE_TEMPLATE/violation.yml) with the run’s address filled in.
 
@@ -59,7 +63,7 @@ pnpm trace --known count-old-terms | grep VIOLATION    # in PowerShell: | Select
 
 **The Lab** runs all this in a web worker, so the page stays responsive. [`lab/session.ts`](src/lab/session.ts) plays the run, keeps a snapshot every 500 events and goes back in time from the nearest one. A run link holds the version of the engine, the seed, the planted bug, the two chaos switches (messages lost, repeated or late at random; faults at random), the faults with their times, a count of events, and the fingerprint the run has there. It sits after the `#` in the address, so opening it sends it to no server. [`record/link.ts`](src/engine/record/link.ts) decodes it strictly.
 
-**The site** is static pages. No page runs inline code or carries inline style, so one fixed content policy in [`vercel.json`](vercel.json) covers them all ([decision 1](docs/decisions/0001-one-static-security-policy.md)). There are no cookies, and nothing is loaded from another site. The home page’s first screen plays a live run. The runs under it are made while the site is built ([`build/runs.ts`](src/build/runs.ts)), and the counts of the tests and of the last campaign come from files that two tools write ([`src/content`](src/content)).
+**The site** is static pages. No page runs inline code or carries inline style, so one fixed content policy in [`vercel.json`](vercel.json) covers them all ([decision 1](docs/decisions/0001-one-static-security-policy.md)). There are no cookies, and nothing is loaded from another site. The home page’s first screen plays a live run, unless the visitor asks for less motion. The runs under it are made while the site is built ([`build/runs.ts`](src/build/runs.ts)), and the counts of the tests and of the last campaign come from files that two tools write ([`src/content`](src/content)).
 
 The reasons for the other main choices are in [`docs/decisions`](docs/decisions).
 
