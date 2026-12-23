@@ -13,7 +13,13 @@ import { failureIn } from '../engine/search/hunt.ts';
 import type { Failure } from '../engine/search/hunt.ts';
 import { KNOWN_RUNS } from '../engine/search/known.ts';
 import type { KnownFailure, KnownRun } from '../engine/search/known.ts';
-import { CASE_ORDER, cases, SEEDS_WITHOUT_A_FAILURE, SHOWS_EARLIER } from '../content/cases.ts';
+import {
+  CASE_ORDER,
+  cases,
+  FAULTS_LEFT_TODAY,
+  SEEDS_WITHOUT_A_FAILURE,
+  SHOWS_EARLIER,
+} from '../content/cases.ts';
 import type { Case } from '../content/cases.ts';
 import { verdictSaid } from '../lab/tables.ts';
 import { createPictureModel } from '../picture/model.ts';
@@ -189,11 +195,13 @@ export function casePage(bug: PlantedBug, known: KnownRun = KNOWN_RUNS[bug]): Ca
       atFailure,
     }),
   );
-  const faults = description.interventions.length;
+  const inFaults = (count: number): string =>
+    `${String(count)} ${count === 1 ? 'fault' : 'faults'}`;
   const shared: Values = {
     // A run aimed by hand was tried on no seed: a sentence that asks for one stops the build.
     ...(found.by === 'hunt' ? { 'found.seeds': String(found.seedsTried) } : {}),
-    faults: `${String(faults)} ${faults === 1 ? 'fault' : 'faults'}`,
+    faults: inFaults(description.interventions.length),
+    'found.today': inFaults(FAULTS_LEFT_TODAY),
     'hunt.limit': SEEDS_WITHOUT_A_FAILURE.toLocaleString('en'),
   };
   if (told.found.includes('aimed by hand') !== (found.by === 'directed')) {

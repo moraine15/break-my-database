@@ -73,6 +73,38 @@ describe('the schedule of faults', () => {
     }
   });
 
+  // The page of "forget the vote" says that this almost never happens. A crash gets its restart one
+  // second later at the earliest, but the restart of an earlier crash can end a later one.
+  it('brings a server back within a second of its crash in 32 of the first 5,000 seeds', () => {
+    const quick = Array.from({ length: 5_000 }, (_, place) => place + 1).flatMap((low) => {
+      const crashed = new Map<number, number>();
+      const downFor = chaosSchedule(seedOf(low), 5, UNTIL).flatMap(({ at, fault }) => {
+        if (fault.kind === 'crash' && !crashed.has(fault.node)) crashed.set(fault.node, at);
+        if (fault.kind !== 'restart') return [];
+        const since = crashed.get(fault.node);
+        crashed.delete(fault.node);
+        return since === undefined ? [] : [at - since];
+      });
+      const shortest = Math.min(...downFor);
+      return shortest < SECOND ? [{ low, shortest }] : [];
+    });
+    expect(quick).toHaveLength(32);
+    // n3 crashes at 16.713791 s, and an earlier crash's restart comes at 16.823630 s.
+    expect(quick).toContainEqual({ low: 3_648, shortest: 109_839 });
+  });
+
+  // The page of "trust the clock" says so.
+  it('slows no clock below half speed, and runs none faster than twice', () => {
+    const rates = schedules().flatMap((schedule) =>
+      schedule.flatMap(({ fault }) => (fault.kind === 'clock-rate' ? fault.partsPerMillion : [])),
+    );
+    expect(rates.length).toBeGreaterThan(500);
+    expect(Math.min(...rates)).toBeGreaterThanOrEqual(500_000);
+    expect(Math.min(...rates)).toBeLessThan(510_000);
+    expect(Math.max(...rates)).toBeLessThanOrEqual(2_000_000);
+    expect(Math.max(...rates)).toBeGreaterThan(1_980_000);
+  });
+
   it('uses every kind of fault', () => {
     const kinds = new Set(
       schedules().flatMap((schedule) => schedule.map(({ fault }) => fault.kind)),

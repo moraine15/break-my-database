@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { tests } from '../../src/content/tests.ts';
+import { LEASE, PROMISE } from '../../src/engine/raft/step.ts';
 import { site } from '../../src/site.config';
 import { wordsOf } from '../support/words.ts';
 
@@ -62,6 +63,12 @@ describe('the method page', () => {
     );
     // True of the wide drawing only.
     expect(words).not.toContain('Below the servers');
+  });
+
+  it('says what “Trust the clock” needs, and keeps the slow leader to its known run', () => {
+    expect(words).toContain(
+      `The clocks have to drift so far apart that the leader’s lease, ${String(LEASE / 1_000)} ms, outlasts the others’ promise, ${String(PROMISE / 1_000)} ms, and a new leader has to be elected while that lease still runs. In the known run the leader’s clock slows down and the leader is cut off.`,
+    );
   });
 
   it('leaves no value unfilled', () => {

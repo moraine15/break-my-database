@@ -20,9 +20,9 @@ import type { Chaos, PlantedBug, RunDescription } from '../run.ts';
 // same seed 1 shrinks to four faults (a crash, a cut link, a restart and a split) and fails by
 // 85.947761 s. The run below has one fault and still fails with the same shape, so it stays.
 //
-// The hunt found none for the other three in 5,000 seeds, because each needs a fault inside a
-// window a few milliseconds wide: those are directed runs, a seed and a few faults at exact times,
-// placed by a script that steps the run and looks at it (tests/engine/bugs/directed.ts).
+// The hunt found none for the other three in 5,000 seeds, because each needs things to fall
+// together that the random schedule almost never brings (src/content/cases.ts says which): those
+// are directed runs, a seed and a few faults at exact times, placed by a script that steps the run and looks at it (tests/engine/bugs/directed.ts).
 // Engine version 1.
 
 /** How a known run fails: the rule it breaks, or the shape of the checker's explanation. */

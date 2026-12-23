@@ -59,6 +59,14 @@ export interface Case {
  * (src/engine/search/known.ts and the README say the same): a measurement, not a value of a run.
  */
 export const SEEDS_WITHOUT_A_FAILURE = 5_000;
+/** The engine they were tried on: another one has to be tried again (tests/site/method.test.ts). */
+export const SEEDS_TRIED_ON_ENGINE = 1;
+
+/**
+ * At how many faults the hunt of today stops for "read from memory", whose known run was cut down
+ * by an earlier version (src/engine/search/known.ts). tests/site/hunts.test.ts runs that hunt.
+ */
+export const FAULTS_LEFT_TODAY = 4;
 
 /**
  * Beside the way to the Lab, where the mistake shows in the run before the picture's failure, which
@@ -180,8 +188,9 @@ export const cases: Readonly<Record<PlantedBug, Case>> = {
       'Section 5.2 allows each server one vote per term. Figure 2 lists that vote among the state that must be on stable storage before a server answers.',
     catches:
       'The rule “one leader per term” catches it at the moment the second leader is elected. The checker finds an order for every answer in this run, so only the rule sees it here.',
+    // Almost never: in 32 of the schedules of seeds 1 to 5,000 (tests/engine/kernel/chaos.test.ts).
     found:
-      'This run was aimed by hand. Random faults showed no failure in {{hunt.limit}} seeds. The server has to be back while the second request is still on its way, a few milliseconds, and the random schedule keeps a crashed server down for at least one second.',
+      'This run was aimed by hand. Random faults showed no failure in {{hunt.limit}} seeds. The server has to be back while the second request is still on its way, a few milliseconds, and the random schedule almost never brings a crashed server back within a second.',
   },
 
   'answer-before-saving': {
@@ -291,22 +300,22 @@ export const cases: Readonly<Record<PlantedBug, Case>> = {
     catches:
       'Only the checker sees it. The five rules compare terms, logs, commit positions and acknowledged writes, and a read answered from memory leaves no mark on any of them.',
     found:
-      'The hunt runs seed after seed with random faults. It found this one at seed {{found.seeds}}, then cut the run down to {{faults}}, the split, on a network that still loses, doubles and delays messages.',
+      'The hunt runs seed after seed with random faults. It found this one at seed {{found.seeds}}. Cut down, the run here has {{faults}}, the split, on a network that still loses, doubles and delays messages. An earlier version of the hunt went that way; today’s stops at {{found.today}}, where no single fault can be left out.',
   },
 
   'trust-the-clock': {
     title: 'Trust the clock',
-    line: 'A read lease outlives its promise because the leader’s clock runs slow.',
+    line: 'A read lease outlives its promise when the servers’ clocks drift far apart.',
     card: 'A leader answers reads under a time lease that fails when clocks disagree.',
     meta: {
       title: 'Trust the clock: a planted Raft bug · Break My Database',
       description:
-        'A Raft read lease that holds while clocks agree. Slow the leader’s clock, cut it off, and it answers reads after a new leader has taken writes.',
+        'A Raft read lease that holds while clocks agree. In this run the leader’s clock slows, and it answers a read after a new leader has taken writes.',
     },
     caughtBy: 'checker',
     lead: 'A leader answers reads under a time lease, which is correct only while the servers’ clocks agree.',
     consequence:
-      'The lease is a real shortcut. When a majority has heard from the leader, those servers promise not to vote for another for {{promise}}\u00a0ms, and for {{lease}}\u00a0ms the leader answers reads without asking again. If its clock runs slow, its {{lease}}\u00a0ms outlast their {{promise}}, and it answers from old data after a new leader has taken writes.',
+      'The lease is a real shortcut. When a majority has heard from the leader, those servers promise not to vote for another for {{promise}}\u00a0ms, and for {{lease}}\u00a0ms the leader answers reads without asking again. Where the clocks drift far enough apart, its {{lease}}\u00a0ms outlast their {{promise}}, and it can answer from old data after a new leader has taken writes.',
     window: { from: 1.98, to: 2.32 },
     caption:
       'At {{fault}}\u00a0s {{old}}’s clock drops to a quarter of true speed and it is cut off, so its lease of {{lease}}\u00a0ms lasts {{stretched}}. {{new}} wins at {{leads}}\u00a0s and acknowledges {{writer}}’s write of {{write}} at {{acked}}\u00a0s. At {{heard}}\u00a0s {{reader}} hears the old value, {{seen}}, from {{old}}.',
@@ -330,7 +339,7 @@ export const cases: Readonly<Record<PlantedBug, Case>> = {
     catches:
       'Only the checker sees it. The new leader is elected by the rules and every log is as it should be. The only thing wrong is an answer given from memory, and no rule looks at answers to reads.',
     found:
-      'This run was aimed by hand. Random faults showed no failure in {{hunt.limit}} seeds. They would have to slow the clock of the server that leads and cut it off while its lease still runs, and they never slow a clock below half speed.',
+      'This run was aimed by hand. Random faults showed no failure in {{hunt.limit}} seeds. They would have to set the clocks far enough apart and let a new leader win while the old one’s lease still runs, and they never slow a clock below half speed or run one faster than twice.',
   },
 
   'apply-twice': {

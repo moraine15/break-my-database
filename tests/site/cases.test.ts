@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { cutCode } from '../../src/build/case-code.ts';
 import { casePage, casePages } from '../../src/build/cases.ts';
 import type { CasePage } from '../../src/build/cases.ts';
-import { CASE_ORDER, cases, SEEDS_WITHOUT_A_FAILURE } from '../../src/content/cases.ts';
+import { CASE_ORDER, cases } from '../../src/content/cases.ts';
 import type { Excerpt } from '../../src/content/cases.ts';
 import { nodeId } from '../../src/engine/kernel/units.ts';
 import { decodeRunLink } from '../../src/engine/record/link.ts';
@@ -184,18 +184,25 @@ describe('the eight cases', { timeout: 120_000 }, () => {
     ]);
   });
 
+  // Its lease can fail with no slow leader (tests/engine/bugs/trust-the-clock.test.ts), so only
+  // what tells of the known run may name one.
+  it('"trust-the-clock" names the slow leader as its run’s, not as what the mistake needs', () => {
+    const { line, card, lead, consequence, catches, found, meta } = page('trust-the-clock').told;
+    expect([line, card, lead, consequence, catches, found].join('\n')).not.toMatch(
+      /\bslow the|(?:leader’s|its) clock (?:runs|has)/i,
+    );
+    expect(meta.description).toContain('In this run the leader’s clock slows');
+    expect(found).toContain(
+      'They would have to set the clocks far enough apart and let a new leader win while the old one’s lease still runs, and they never slow a clock below half speed or run one faster than twice.',
+    );
+  });
+
   // The last paragraph of its page.
   it('"apply-twice" fails in another way without its pause', () => {
     const { description, fails } = KNOWN_RUNS['apply-twice'];
     const without = failureOf({ ...description, interventions: [] });
     expect(without?.kind).toBe('not-linearizable');
     expect(without).not.toMatchObject(fails);
-  });
-
-  it('the README counts the same seeds without a failure', () => {
-    expect(readFileSync('README.md', 'utf8')).toContain(
-      `In ${SEEDS_WITHOUT_A_FAILURE.toLocaleString('en')} seeds each they catch none of the other three`,
-    );
   });
 
   describe('a run that does not do what its page says', () => {

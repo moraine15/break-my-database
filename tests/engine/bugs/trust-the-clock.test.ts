@@ -4,6 +4,7 @@ import { checkLinearizable } from '../../../src/engine/check/linearizable.ts';
 import type { Linearizability } from '../../../src/engine/check/linearizable.ts';
 import type { Operation } from '../../../src/engine/clients/history.ts';
 import { micros } from '../../../src/engine/kernel/units.ts';
+import type { Intervention } from '../../../src/engine/kernel/faults.ts';
 import type { NodeId } from '../../../src/engine/kernel/units.ts';
 import type { Op } from '../../../src/engine/kv/store.ts';
 import { messageWords } from '../../../src/engine/raft/messages.ts';
@@ -15,6 +16,7 @@ import type { PlantedBug } from '../../../src/engine/raft/bugs.ts';
 import { eventText } from '../../../src/engine/record/print.ts';
 import { ELECTION_MIN } from '../../../src/engine/run.ts';
 import type { RunDescription } from '../../../src/engine/run.ts';
+import { failureOf } from '../../../src/engine/search/hunt.ts';
 import { n } from '../kernel/world.ts';
 import { createCluster, diskOf, lead, sends } from '../raft/cluster.ts';
 import type { Cluster } from '../raft/cluster.ts';
@@ -24,7 +26,8 @@ import { chaosToEnd, described, leaderAt, outcome, SECOND } from './listed.ts';
 const BUG: PlantedBug = 'trust-the-clock';
 // Seed 67 of seeds 1 to 100 tried with the slow clock (engine version 1). With the clocks of the
 // followers at four times true speed instead, none of the 100 fails: the clients stay with the old
-// leader until their 200 ms timeouts, and by then a lease of 100 ms of true time has run out.
+// leader until their 200 ms timeouts, and by then a lease of 100 ms of true time has run out. It can
+// fail so all the same: "fastFollowers" below.
 // With chaos the checker catches the bug in none of seeds 1 to 50: a hunt goes further.
 const SEED = 67;
 // The seed of "read-from-memory", whose failure the lease prevents while the clocks agree.
@@ -52,6 +55,30 @@ function cutOffWithSlowClock(): RunDescription {
     },
     { at: micros(CUT + 1), fault: { kind: 'isolate', node: leader } },
   ]);
+}
+
+/**
+ * Seed 164 with messages lost, doubled and late, and a leader whose clock is exact. n4 leads first
+ * and crashes; n2 is elected. Then the clocks of n1, n3 and n5 run at four times true speed, so
+ * their promises of 150 ms last 37.5 ms of true time, and n2 is cut off: n5 is elected while the
+ * lease of n2 still runs. Found by a search over seeds and times: most such runs show nothing.
+ */
+function fastFollowers(): RunDescription {
+  const at = micros(795_649);
+  const fast = (node: number): Intervention => ({
+    at,
+    fault: { kind: 'clock-rate', node: n(node), partsPerMillion: 4_000_000 },
+  });
+  return {
+    ...described(164, BUG, [
+      { at: micros(517_900), fault: { kind: 'crash', node: n(3) } },
+      fast(0),
+      fast(2),
+      fast(4),
+      { at, fault: { kind: 'isolate', node: n(1) } },
+    ]),
+    chaos: { messages: true, schedule: false },
+  };
 }
 
 /** A cluster of five with the bug, every clock reading `reading`. */
@@ -186,6 +213,24 @@ describe('the planted bug "trust-the-clock" (section 8, leases)', { timeout: 20_
       sentence:
         "c4 read z = 293 at 2.297680 s, after c3's write of z = 391 had been acknowledged at 2.276191 s.",
     });
+  });
+
+  it('with it, needs no slow leader: followers with fast clocks can end their promise early', () => {
+    const fast = fastFollowers();
+    const changed = fast.interventions.flatMap(({ fault }) =>
+      fault.kind === 'clock-rate' ? [fault.node] : [],
+    );
+    expect(changed).toEqual([n(0), n(2), n(4)]);
+    expect(outcome(fast, SECOND)).toEqual({
+      broken: [],
+      linearizable: 'violation',
+      shape: 'stale-read',
+      sentence:
+        "c4 read y = 54 at 0.882068 s, after c3's write of y = 87 had been acknowledged at 0.870292 s.",
+    });
+    // To its end, with and without the bug.
+    expect(failureOf(fast)).toMatchObject({ kind: 'not-linearizable', shape: 'stale-read' });
+    expect(failureOf({ ...fast, plantedBug: null })).toBeUndefined();
   });
 
   it('keeps a follower inside its promise from voting for another candidate, and not after', () => {

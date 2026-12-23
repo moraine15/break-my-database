@@ -16,7 +16,7 @@ import { MAX_DELAY, MIN_DELAY } from '../engine/kernel/network.ts';
 import { MAX_EVENTS, MAX_RUN_MICROS } from '../engine/kernel/sim.ts';
 import { KEYS } from '../engine/kv/store.ts';
 import type { PlantedBug } from '../engine/raft/bugs.ts';
-import { LEASE, MAX_BATCH } from '../engine/raft/step.ts';
+import { LEASE, MAX_BATCH, PROMISE } from '../engine/raft/step.ts';
 import { invariantWords } from '../engine/record/print.ts';
 import { CLIENTS, ELECTION_MAX, ELECTION_MIN, HEARTBEAT, SERVERS } from '../engine/run.ts';
 import Base from '../layouts/Base.astro';
@@ -67,7 +67,7 @@ const missed: { bug: PlantedBug; needs: string }[] = [
   },
   {
     bug: 'trust-the-clock',
-    needs: `The leader’s clock has to slow down, and the leader has to be cut off while its lease still runs. The lease is ${inMilliseconds(LEASE)}\u00a0ms.`,
+    needs: `The clocks have to drift so far apart that the leader’s lease, ${inMilliseconds(LEASE)}\u00a0ms, outlasts the others’ promise, ${inMilliseconds(PROMISE)}\u00a0ms, and a new leader has to be elected while that lease still runs. In the known run the leader’s clock slows down and the leader is cut off.`,
   },
   {
     bug: 'count-old-terms',
