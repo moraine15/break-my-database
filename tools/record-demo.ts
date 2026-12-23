@@ -8,7 +8,7 @@
 // repository, and the still is copied to docs/demo.png by hand, once somebody has looked at it.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { chromium } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
@@ -330,6 +330,8 @@ async function served(use: (address: string) => Promise<void>): Promise<void> {
 async function record(folder: string): Promise<void> {
   const video = join(folder, VIDEO);
   const still = join(folder, STILL);
+  // First, so that after a recording that failed no older file can be taken for its own.
+  for (const file of [video, still]) rmSync(file, { force: true });
   await served(async (address) => {
     const browser = await chromium.launch();
     try {
