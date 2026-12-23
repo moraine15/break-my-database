@@ -176,3 +176,32 @@ test('the focus ring of a link in the Lab’s bar is seen on all four sides', as
     }
   }
 });
+
+test('the bar wraps where the reader’s own font is very large, and the page stays as wide as the window', async ({
+  page,
+}) => {
+  const browser = await page.context().newCDPSession(page);
+  for (const [width, size] of [
+    [390, 24],
+    [390, 32],
+    [320, 32],
+    [768, 32],
+  ] as const) {
+    await page.setViewportSize({ width, height: 844 });
+    await browser.send('Page.setFontSizes', { fontSizes: { standard: size } });
+    for (const path of ['/', '/lab', '/cases']) {
+      await page.goto(path);
+      const { root, past } = await page.evaluate(async () => {
+        await document.fonts.ready;
+        return {
+          root: getComputedStyle(document.documentElement).fontSize,
+          past: [...document.querySelectorAll('.bar a')]
+            .filter((link) => link.getBoundingClientRect().right > innerWidth)
+            .map((link) => link.textContent.trim()),
+        };
+      });
+      expect(root).toBe(`${String(size)}px`);
+      expect(past, `${path} at ${String(width)} pixels, ${root}`).toEqual([]);
+    }
+  }
+});

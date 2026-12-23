@@ -1,5 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
+import '../styles/prose.css';
 ---
 
 <Base
@@ -7,8 +8,35 @@ import Base from '../layouts/Base.astro';
   description="This page does not exist. Go back to the start of Break My Database, a replicated database that runs in your browser."
   path={null}
 >
-  <h1>Page not found</h1>
-  <p>
-    There is nothing at this address. <a href="/">Go to the start</a>
-  </p>
+  <header class="page-head">
+    <h1>Page not found</h1>
+    <p class="page-lead">There is nothing at this address.</p>
+  </header>
+
+  <section class="page-folder paper">
+    <p class="page-tab">
+      <span>404</span>
+    </p>
+    <h2>Where to go from here</h2>
+    <dl class="facts">
+      <div>
+        <dt>
+          <a href="/lab">The Lab</a>
+        </dt>
+        <dd>Five servers that run in your browser, and faults to put into them.</dd>
+      </div>
+      <div>
+        <dt>
+          <a href="/cases">Cases</a>
+        </dt>
+        <dd>Eight deliberate mistakes, each with a run that fails.</dd>
+      </div>
+      <div>
+        <dt>
+          <a href="/">The home page</a>
+        </dt>
+        <dd>What this site is, and a run to break at once.</dd>
+      </div>
+    </dl>
+  </section>
 </Base>

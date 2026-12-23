@@ -90,13 +90,41 @@ test('only the social images may be shown by other sites', async ({ request }) =
     const [image] = metas(html, 'og:image');
     if (image !== undefined) expect(await policy(new URL(image).pathname)).toBe('cross-origin');
   }
-  for (const path of ['/', '/lab', '/favicon.svg']) expect(await policy(path)).toBe('same-origin');
+  for (const path of ['/', '/lab', '/favicon.svg', '/apple-touch-icon.png']) {
+    expect(await policy(path)).toBe('same-origin');
+  }
 });
 
 test('an unknown address answers 404 with the not-found page', async ({ page }) => {
   const response = await page.goto('/no-such-page');
   expect(response?.status()).toBe(404);
   await expect(page.locator('h1')).toHaveText('Page not found');
+  // Three ways on, in the folder with its tab.
+  const folder = page.locator('.page-folder');
+  await expect(folder.locator('.page-tab')).toHaveText('404');
+  await expect(folder.getByRole('link')).toHaveText(['The Lab', 'Cases', 'The home page']);
+  for (const [name, path] of [
+    ['The Lab', '/lab'],
+    ['Cases', '/cases'],
+    ['The home page', '/'],
+  ] as const) {
+    await expect(folder.getByRole('link', { name, exact: true })).toHaveAttribute('href', path);
+  }
+});
+
+test('the credits at the foot keep to the measure on a wide screen', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 900 });
+  await page.goto('/');
+  const lines = await page.locator('.card-credits li').evaluateAll((credits) =>
+    credits.map((credit) => {
+      const words = document.createRange();
+      words.selectNodeContents(credit);
+      const tops = [...words.getClientRects()].map(({ bottom }) => Math.round(bottom));
+      return { letters: credit.textContent.trim().length, lines: new Set(tops).size };
+    }),
+  );
+  expect(lines).toHaveLength(2);
+  for (const { letters, lines: count } of lines) expect(letters / count).toBeLessThan(90);
 });
 
 test('other forms of an address redirect to the clean one', async ({ request }) => {
