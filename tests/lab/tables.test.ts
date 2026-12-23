@@ -4,6 +4,7 @@ import {
   dueRows,
   eventRows,
   faultsAmong,
+  HELD,
   leadSaid,
   rowsUpTo,
   SHOWN_EVENTS,
@@ -167,6 +168,12 @@ describe('the verdict panel', () => {
       badge: 'No rule broken so far',
       said: null,
     });
+  });
+
+  it('says every rule held at a moment before the first failure, and no number it does not know', () => {
+    const uncounted = verdictRows(held).map((row) => ({ ...row, checked: null }));
+    expect(verdictRows(HELD)).toEqual(uncounted);
+    expect(verdictSaid(HELD)).toEqual(verdictSaid(held));
   });
 
   it('says when a rule was first broken, with its detail, and only that row is broken', () => {

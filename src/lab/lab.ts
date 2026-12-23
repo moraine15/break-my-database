@@ -44,6 +44,7 @@ import {
   fillFaults,
   fillVerdict,
   fillWaiting,
+  HELD,
   leadSaid,
   rowsUpTo,
   verdictRows,
@@ -306,6 +307,10 @@ if (
   let noticeEnds: number | null = null;
   let state: State | null = null;
   let verdict: Verdict | null = null;
+  // The first moment at which this timeline fails, in events, once the run has paused there; and the
+  // verdict the page last showed.
+  let failsAt: number | null = null;
+  let shownVerdict: Verdict | null = null;
   let cluster: ClusterView | null = null;
   let plantedBug: PlantedBug | null = null;
   // The description of the run as it started, and how it was opened: null between two runs, and
@@ -398,6 +403,15 @@ if (
     const traced = Math.min(at.traced, trace.length);
     return { ...at, traced, now: trace[traced - 1]?.at ?? at.now };
   };
+
+  /**
+   * The verdict of the moment the page shows. Back before the failure it is known to be another
+   * before the worker is there and says so: nothing was broken yet.
+   */
+  const verdictHere = (): Verdict | null =>
+    failsAt !== null && verdictSaid(verdict).failed && (moment()?.events ?? failsAt) < failsAt
+      ? HELD
+      : verdict;
 
   const where = (): Where | null =>
     state === null
@@ -640,7 +654,7 @@ if (
    * focus is held.
    */
   const showToFailure = (run = true): void => {
-    const { failed } = verdictSaid(verdict);
+    const { failed } = verdictSaid(verdictHere());
     for (const [button, shown] of [
       [toFailure, run && opened === 'known' && !failed],
       [hunt.toFailure, run && opened === 'hunt' && !failed && !hunt.working()],
@@ -656,6 +670,8 @@ if (
   /** The verdict beside the run's name: in words, and in the red with a word when it failed. */
   const showVerdict = (): void => {
     if (!isLive()) return;
+    const verdict = verdictHere();
+    shownVerdict = verdict;
     const said = verdictSaid(verdict);
     badge.textContent = said.badge;
     badge.classList.toggle('is-broken', said.failed);
@@ -688,7 +704,7 @@ if (
     announced = said;
   };
 
-  /** The faults and the events up to the moment the page shows. */
+  /** The faults and the events up to the moment the page shows, and the verdict there. */
   const showPanels = (): void => {
     const at = moment();
     if (!isLive() || at === null) return;
@@ -703,6 +719,7 @@ if (
       state !== null && !state.playing && shown === null ? decodeRunLink(state.link) : null;
     const due = decoded?.ok === true ? dueRows(decoded.link.description.interventions, at.now) : [];
     fillFaults(faultsList, [...rowsUpTo(faults, at.traced), ...due]);
+    if (verdictHere() !== shownVerdict) showVerdict();
   };
 
   const showCluster = (): void => {
@@ -953,6 +970,7 @@ if (
     moments = createMoments();
     state = null;
     verdict = null;
+    failsAt = null;
     cluster = null;
     trace = [];
     faults = [];
@@ -1145,6 +1163,11 @@ if (
           // The later part of the run was dropped: the slider reaches no further than here.
           changedThePast = false;
           moments.forgetAfter(message.events);
+          if (failsAt !== null && message.events < failsAt) {
+            // The failure went with it.
+            failsAt = null;
+            verdict = HELD;
+          }
           const from = `The run continues from ${hundredths(message.now)} s on a new timeline.`;
           say(cut === '' ? from : `${cut} ${from}`);
         } else if (cut !== '') {
@@ -1158,6 +1181,7 @@ if (
         if (message.pausedBy === 'failure' && state?.pausedBy !== 'failure') {
           // The verdict, which comes with it, is what is announced.
           say('Paused: the run has just failed.', true);
+          failsAt = message.events;
           if (opened === 'hunt') hunt.stoppedAt(message.now);
         }
         state = message;

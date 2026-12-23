@@ -120,6 +120,16 @@ export interface VerdictRow {
   readonly checked: number | null;
 }
 
+/**
+ * The verdict of a moment before the first failure of its run, before the worker has said it: no
+ * rule was broken yet. How many operations the check took is not known, and not said.
+ */
+export const HELD: Verdict = {
+  violations: [],
+  linearizable: { kind: 'linearizable', operations: 0, steps: 0 },
+  explanation: null,
+};
+
 /** What a rule's row says before the run has a verdict: nothing about it is known yet. */
 const UNCHECKED = 'not checked yet';
 
@@ -159,7 +169,7 @@ export function verdictRows(verdict: Verdict | null): VerdictRow[] {
           state: 'held',
           detail: null,
           broken: false,
-          checked: linearizable.operations,
+          checked: verdict === HELD ? null : linearizable.operations,
         }
       : linearizable.kind === 'violation'
         ? {

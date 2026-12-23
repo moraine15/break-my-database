@@ -1917,10 +1917,20 @@ test('after a failure reached at full speed, the page follows the slider and Bac
         ].map((cell) => Number(cell.textContent)),
         faults: text('lab-faults-list'),
         window: text('trace-window'),
+        badge: text('lab-verdict'),
+        red: document.querySelectorAll('#lab-verdict.is-broken, #lab-verdict-list .is-broken')
+          .length,
+        said: text('lab-announce'),
       };
     }, does);
 
+  // Before the failure nothing is broken, and the page says so at once, in the same frame as the
+  // picture; there is nothing to announce in that.
+  const failure = await page.locator('#lab-announce').textContent();
+  expect(failure).toMatch(/^[cn]\d .+/);
+  await expect(page.locator('#lab-verdict')).toHaveClass(/is-broken/);
   const back = await next('back');
+  expect(back).toMatchObject({ badge: 'No rule broken so far', red: 0 });
   expect(back.time).toBeGreaterThan(70);
   expect(back.time).toBeLessThanOrEqual(76.44);
   expect(back.rows).toHaveLength(12);
@@ -1936,6 +1946,7 @@ test('after a failure reached at full speed, the page follows the slider and Bac
   expect(half.note).toBe(`The last 12 up to ${half.time.toFixed(2)} s`);
   expect(half.faults).toBe('None so far');
   expect(half.window).not.toContain(' 0.00–');
+  expect(half).toMatchObject({ badge: 'No rule broken so far', red: 0 });
   // The time is worked out: the slider's own words name only what is known.
   const after = `after ${half.events.toLocaleString('en')} of ${half.furthest.toLocaleString('en')} events`;
   expect(half.value).toBe(after);
@@ -1946,6 +1957,45 @@ test('after a failure reached at full speed, the page follows the slider and Bac
     new RegExp(`^\\d+\\.\\d\\d s, ${after}$`),
   );
   expect(Math.abs((await shownTime(page)) - half.time)).toBeLessThan(5);
+});
+
+test('a slider taken back from a failure keeps the red with the moments that have it, a fault put in before it too', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await liveLab(page);
+  await chooseBug(page, 'forget-the-vote');
+  await runToTheFailure(page);
+  const failure = await page.locator('#lab-announce').textContent();
+  // All of it before the slider has rested: the worker has been asked for nothing yet.
+  const seen = await page.evaluate(async () => {
+    const slider = document.getElementById('lab-time') as HTMLInputElement;
+    const badge = document.getElementById('lab-verdict');
+    const failed = Number(slider.value);
+    const at = async (events: number) => {
+      slider.value = String(events);
+      slider.dispatchEvent(new Event('input'));
+      await new Promise(requestAnimationFrame);
+      return badge?.classList.contains('is-broken');
+    };
+    const red = [await at(failed - 1), await at(failed), await at(failed - 2)];
+    // From here on, was it ever red again?
+    const later: boolean[] = [];
+    Object.assign(window, { __later: later });
+    new MutationObserver(() => {
+      later.push(badge?.classList.contains('is-broken') ?? true);
+    }).observe(document.body, { subtree: true, childList: true, attributes: true });
+    const said = document.getElementById('lab-announce')?.textContent;
+    document.querySelector<HTMLFormElement>('form[data-fault="heal-all"]')?.requestSubmit();
+    return { red, said };
+  });
+  expect(seen).toEqual({ red: [false, true, false], said: failure });
+  await expect(page.locator('#lab-note')).toHaveText(/ on a new timeline\.$/);
+  await expect(page.locator('#lab-verdict-list .lab-checked')).toHaveCount(1);
+  const later = await page.evaluate(() => (window as unknown as { __later: boolean[] }).__later);
+  expect(later.length).toBeGreaterThan(0);
+  expect(later).not.toContain(true);
 });
 
 test('when no worker starts, the still page says the run in the link is not the one shown', async ({
