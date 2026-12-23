@@ -1,10 +1,12 @@
 import { expect, test } from '@playwright/test';
 import type { Page, Worker } from '@playwright/test';
 import { recordedRun } from '../../src/build/recorded-run.ts';
+import type { InvariantName } from '../../src/engine/check/invariants.ts';
 import { decodeRunLink, encodeRunLink } from '../../src/engine/record/link.ts';
 import { seedText } from '../../src/engine/record/print.ts';
 import { CHAOS, createRun, ENGINE_VERSION } from '../../src/engine/run.ts';
 import type { RunDescription, Verdict } from '../../src/engine/run.ts';
+import { KNOWN_RUNS } from '../../src/engine/search/known.ts';
 import { verdictRows, verdictSaid } from '../../src/lab/tables.ts';
 
 // The one file that runs in Chromium, Firefox and WebKit (playwright.config.ts): the same
@@ -30,21 +32,32 @@ const RUNS: readonly {
   readonly description: RunDescription;
   /** What the checker finds in its answers. */
   readonly answers: Verdict['linearizable']['kind'];
+  /** The first of the five rules it breaks, or null for none. */
+  readonly breaks: InvariantName | null;
 }[] = [
   {
     name: 'a run with chaos on',
     description: chaosRun(0x9c41_07e3, null),
     answers: 'linearizable',
+    breaks: null,
   },
   {
     name: 'a run with chaos on and a planted bug',
     description: chaosRun(1, 'read-from-memory'),
     answers: 'violation',
+    breaks: null,
   },
   {
     name: 'the recorded run, played on to its end',
     description: recordedRun().description,
     answers: 'linearizable',
+    breaks: null,
+  },
+  {
+    name: 'the known run of a planted bug that breaks a rule',
+    description: KNOWN_RUNS['forget-the-vote'].description,
+    answers: 'linearizable',
+    breaks: 'one-leader-per-term',
   },
 ];
 
@@ -170,7 +183,7 @@ test('a page with structured data, code and pictures breaks no rule of the conte
   expect(watched.problems).toEqual([]);
 });
 
-for (const { name, description, answers } of RUNS) {
+for (const { name, description, answers, breaks } of RUNS) {
   // A link with a wrong fingerprint shows that the page compares, and that the link it gives back
   // holds what this browser computed: it can only have got the right one by running the run.
   for (const made of ['right', 'wrong'] as const) {
@@ -180,6 +193,7 @@ for (const { name, description, answers } of RUNS) {
       test.setTimeout(120_000);
       const { at: here, verdict } = computedHere(description);
       expect(verdict.linearizable.kind).toBe(answers);
+      expect(verdict.violations[0]?.invariant ?? null).toBe(breaks);
       const link = encodeRunLink({
         description,
         events: here.events,
