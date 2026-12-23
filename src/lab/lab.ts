@@ -198,6 +198,7 @@ function drawStrip(svg: SVGSVGElement, drawing: Drawing, title: string): void {
   svg.replaceChildren(...parts);
 }
 
+const sheet = document.querySelector('.lab');
 const title = document.querySelector<HTMLElement>('.lab-title');
 const status = document.getElementById('lab-status');
 const figure = document.querySelector('.lab-trace');
@@ -241,6 +242,7 @@ const injectPanel = document.getElementById('inject')?.closest('section') ?? nul
 const hunt = findHuntPanel();
 const faultForms = [...document.querySelectorAll<HTMLFormElement>('#lab-inject form[data-fault]')];
 if (
+  sheet !== null &&
   title !== null &&
   status !== null &&
   figure !== null &&
@@ -381,7 +383,7 @@ if (
   // The live pictures, made when the run first speaks.
   let live: { canvas: HTMLCanvasElement; strip: SVGSVGElement; look: Look } | null = null;
   // The largest drawing of this run in this form, so that the canvas keeps its size when a
-  // client's row comes and goes.
+  // client's row comes and goes. At first it is as large as the still picture it takes over from.
   let room = { width: 0, height: 0 };
   let changed = false;
   let stripChanged = false;
@@ -390,6 +392,11 @@ if (
   let stripLater: ReturnType<typeof setTimeout> | null = null;
 
   const form = (): Form => (wide.matches ? 'wide' : 'tall');
+  const stillRoom = (): typeof room => {
+    const still = figure.querySelector<SVGSVGElement>(`svg.lab-still.trace-picture--${form()}`);
+    const { width = 0, height = 0 } = still?.viewBox.baseVal ?? {};
+    return { width, height };
+  };
   const isLive = (): boolean => figure.classList.contains('is-live');
 
   /** The moment the page shows: the worker's, or the one the slider holds. */
@@ -799,7 +806,9 @@ if (
   const paint = (now: number): void => {
     frame = null;
     const at = moment();
-    if (live === null || state === null || at === null) return;
+    // The still page gives way in one frame: to the picture and to the rows beside it, whose
+    // cluster comes right after the first state.
+    if (live === null || state === null || at === null || (!isLive() && cluster === null)) return;
     // At rest the picture is for reading: no wider than at 1/20 speed, so that a run paused after
     // playing as fast as it goes (at its failure, say) shows the stretch just before it, close up.
     const looking = state.playing || state.speed === 'fiftieth' ? state.speed : 'twentieth';
@@ -881,7 +890,7 @@ if (
       'class',
       `lab-live trace-picture trace-picture--strip ${tall ? 'lab-strip--narrow' : 'lab-strip--wide'}`,
     );
-    room = { width: 0, height: 0 };
+    room = stillRoom();
     changed = true;
     stripChanged = true;
     ask();
@@ -938,6 +947,7 @@ if (
     figure.querySelector('.lab-sample')?.remove();
     live = null;
     figure.classList.remove('is-live');
+    sheet.classList.add('is-still');
     caption.replaceChildren(...stillCaption);
     sayStill(why);
     seed.textContent = stillSeed;
@@ -983,7 +993,7 @@ if (
     changedThePast = false;
     ready = false;
     seekLater.drop();
-    room = { width: 0, height: 0 };
+    room = stillRoom();
     changed = false;
     stripChanged = false;
     if (live !== null) {

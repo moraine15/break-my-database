@@ -340,6 +340,41 @@ body:has(.lab) {
   display: none;
 }
 
+/* Where the live run can come, the page has its shape from the start, so that nothing moves when it
+   does: what only the live run has takes its room unseen, and the recorded run's two lines are left
+   out. They come back if no worker will start (is-still). Without script this page is the still one,
+   and all of it is there. */
+@media (scripting: enabled) {
+  .lab:not(.is-still) :is(.lab-finding, .lab-meta) {
+    display: none;
+  }
+
+  .lab:not(.is-still)
+    :is(.lab-cut, .lab-run, .lab-transport, .panel--inject, .panel--hunt, #lab-bug-choice)[hidden] {
+    display: block;
+    visibility: hidden;
+  }
+
+  .lab:not(.is-still) .lab-transport[hidden] {
+    display: flex;
+  }
+
+  .lab:not(.is-still) .lab-run[hidden],
+  .lab:not(.is-still) #lab-bug-choice[hidden] {
+    display: grid;
+  }
+
+  /* The status line takes one line or two, as its numbers grow. */
+  .lab:not(.is-still) #lab-status {
+    min-height: 2lh;
+  }
+
+  /* Two rows of faults: as many as the recorded run has, and more than a fresh one. */
+  .lab:not(.is-still) #lab-faults-list {
+    min-height: calc(2lh + 3 * 0.75rem + 1px);
+  }
+}
+
 /* Said to a screen reader only: the verdict's change, once. And the lines that say what a press led
    to, while they are empty: there before their words, as a live region has to be, and without room
    on the page. */
@@ -591,6 +626,13 @@ button.lab-control:active:not(:disabled) {
   display: grid;
   align-content: start;
   gap: var(--space-2);
+}
+
+/* The narrowest phones: the three in one row, before the typeface has come and after. */
+@media (max-width: 22rem) {
+  .lab-run .lab-control {
+    padding-inline: var(--space-2);
+  }
 }
 
 /* A switch says its state in a word after its name, "on" or "off", at the label's weight; on, it
