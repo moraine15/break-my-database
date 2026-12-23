@@ -22,9 +22,11 @@ describe('the method page', () => {
   });
 
   it('prints the counts of the tests, and their sum', () => {
-    const counts = [...html.matchAll(/<td[^>]*class="count"[^>]*>\s*([\d,]+)\s*<\/td>/g)].map(
-      (cell) => Number(cell[1]?.replaceAll(',', '')),
-    );
+    const counts = [
+      ...html.matchAll(
+        /<dd class="count">\s*([\d,]+)\s*<span class="unseen">\s*tests?\s*<\/span>\s*<\/dd>/g,
+      ),
+    ].map((cell) => Number(cell[1]?.replaceAll(',', '')));
     const { engine, folders, sums } = tests;
     expect(counts).toEqual([
       engine.kernel,
@@ -43,12 +45,12 @@ describe('the method page', () => {
     ]);
     const all = sums.code + sums.build + sums.browser + sums.live;
     const listed = counts.reduce((sum, count) => sum + count, 0);
-    // The rows and the folders they leave out are all there is: the reader can add them up.
+    // The items and the folders they leave out are all there is: the reader can add them up.
     expect(all - listed).toBe(
       folders.config + folders.repo + folders.site + folders.support + folders.tools,
     );
     expect(words).toContain(
-      `${all.toLocaleString('en')} tests in all, ${(all - listed).toLocaleString('en')} of them in folders that the table leaves out`,
+      `${all.toLocaleString('en')} tests in all, ${(all - listed).toLocaleString('en')} of them in folders that the list leaves out`,
     );
   });
 

@@ -18,15 +18,12 @@ const read = (piece: string): string =>
     .trim();
 const words = read(html);
 
-/** The rows of the table with this caption, each as the words of its cells. */
-function rows(caption: string): string[][] {
-  const table = html
-    .split('<table')
-    .find((piece) => /<caption[^>]*>([\s\S]*?)<\/caption>/.exec(piece)?.[1]?.includes(caption));
-  const body = /<tbody[^>]*>([\s\S]*?)<\/tbody>/.exec(table ?? '')?.[1] ?? '';
-  return [...body.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map((row) =>
-    [...(row[1] ?? '').matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map((cell) =>
-      read(cell[1] ?? ''),
+/** The items of the list under these words, each as its name and what is said of it. */
+function items(caption: string): string[][] {
+  const list = /<dl[^>]*>([\s\S]*?)<\/dl>/.exec(html.slice(html.indexOf(caption)))?.[1] ?? '';
+  return [...list.matchAll(/<div>([\s\S]*?)<\/div>/g)].map((item) =>
+    [...(item[1] ?? '').matchAll(/<d[td][^>]*>([\s\S]*?)<\/d[td]>/g)].map((fact) =>
+      read(fact[1] ?? ''),
     ),
   );
 }
@@ -37,7 +34,7 @@ describe('the colophon', () => {
       devDependencies: object;
     };
     expect(
-      rows('Development dependencies')
+      items('Development dependencies')
         .map(([name]) => name)
         .sort(),
     ).toEqual(Object.keys(devDependencies).sort());
@@ -47,14 +44,14 @@ describe('the colophon', () => {
     const { headers } = JSON.parse(readFileSync('vercel.json', 'utf8')) as {
       headers: { headers: { key: string; value: string }[] }[];
     };
-    // A name sent again by a later rule has one row, with the value of the rule for every address.
+    // A name sent again by a later rule has one item, with the value of the rule for every address.
     const sent = new Map(
       headers
         .toReversed()
         .flatMap((rule) => rule.headers)
         .map(({ key, value }) => [key, value]),
     );
-    const printed = rows('Headers sent').map(([name, value]) => [name, value]);
+    const printed = items('Headers sent').map(([name, value]) => [name, value]);
     expect(printed).toHaveLength(sent.size);
     expect(new Map(printed as [string, string][])).toEqual(sent);
     expect(words).toContain('The social preview images are the exception.');

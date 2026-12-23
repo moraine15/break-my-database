@@ -10,7 +10,7 @@ import { site } from '../../src/site.config.ts';
 
 // The two pages that are read from top to bottom. site.spec.ts checks every page of the site under
 // the real policy, and for accessibility at a desk's width; here is what these two hold, how they
-// stand at each width, and their tables by keyboard. Neither page has a script.
+// stand at each width, and the one table by keyboard. Neither page has a script.
 
 const ADDRESSES = ['/method', '/colophon'];
 
@@ -127,20 +127,64 @@ test.describe('without script', () => {
     }
   });
 
-  test('/colophon has its two tables, whole and with their headers', async ({ page }) => {
+  test('/colophon has its two lists, whole, each fact with the name it is of', async ({ page }) => {
     await page.goto('/colophon');
-    const packages = page.getByRole('table', { name: 'Development dependencies' });
-    await expect(packages.getByRole('columnheader')).toHaveText(['Package', 'Why it is here']);
-    await expect(packages.getByRole('rowheader')).toHaveCount(
-      packageRows(readFileSync('package.json', 'utf8')).length,
-    );
+    const packages = packageRows(readFileSync('package.json', 'utf8'));
+    await expect(page.locator('.packing dt')).toHaveText(packages.map(({ name }) => name));
+    await expect(page.locator('.packing dd')).toHaveText(packages.map(({ why }) => why));
 
-    const headers = page.getByRole('table', { name: /^Headers sent with every page and file/ });
-    await expect(headers.getByRole('columnheader')).toHaveText(['Header', 'Value', 'What it does']);
     // The preview server sends these too: what the page prints is what the page came with.
     const sent = (await page.request.get('/colophon')).headers();
-    const row = headers.getByRole('row').filter({ hasText: 'Permissions-Policy' });
-    await expect(row.getByRole('cell').first()).toHaveText(sent['permissions-policy'] ?? '');
+    const item = page.locator('.headers .facts > div').filter({ hasText: 'Permissions-Policy' });
+    await expect(item.locator('dt')).toHaveText('Permissions-Policy');
+    await expect(item.locator('dd').first()).toHaveText(sent['permissions-policy'] ?? '');
+  });
+
+  for (const [path, list, heads] of [
+    ['/colophon', '.headers', ['Header', 'Value', 'What it does']],
+    ['/method', '.layers', ['Layer', 'What it proves', 'Tests']],
+  ] as const) {
+    test(`the list of ${path} stands in columns under their heads on a wide screen, and only there`, async ({
+      page,
+    }) => {
+      await page.goto(path);
+      const words = page.locator(`${list} .facts-heads span`);
+      await expect(words).toHaveText([...heads]);
+      const items = page.locator(`${list} .facts > div`);
+      const lefts = () =>
+        page.locator(list).evaluate((box) => ({
+          heads: [...box.querySelectorAll('.facts-heads span')].map((head) =>
+            Math.round(head.getBoundingClientRect().left),
+          ),
+          facts: [...box.querySelectorAll('.facts > div')].map((item) =>
+            [...item.children].map((fact) => Math.round(fact.getBoundingClientRect().left)),
+          ),
+        }));
+      for (const width of [1024, 1440, 1920]) {
+        await page.setViewportSize({ width, height: 900 });
+        const at = await lefts();
+        expect(new Set(at.heads).size).toBe(3);
+        expect(at.facts).toEqual(at.facts.map(() => at.heads));
+      }
+      for (const width of [390, 768, 1023]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(words.first()).toBeHidden();
+        const name = await items.first().locator('dt').boundingBox();
+        const says = await items.first().locator('dd').first().boundingBox();
+        expect(says?.y ?? 0).toBeGreaterThanOrEqual((name?.y ?? 0) + (name?.height ?? 0));
+      }
+    });
+  }
+
+  test('/method says beside each number of tests what it counts, to who cannot see the heads', async ({
+    page,
+  }) => {
+    await page.goto('/method');
+    const counts = page.locator('.layers .count');
+    await expect(counts).toHaveCount(13);
+    for (const text of await counts.allTextContents())
+      expect(text).toMatch(/^\s*[\d,]+\s+tests?\s*$/);
+    await expect(page.locator('.layers .facts-heads')).toHaveAttribute('aria-hidden', 'true');
   });
 
   test('the licence of each typeface is served as text', async ({ page }) => {
@@ -196,25 +240,13 @@ test.describe('on a phone', () => {
     }
   });
 
-  test('/method keeps its table of tests a table where each row is drawn as an item', async ({
-    page,
-  }) => {
-    await page.goto('/method');
-    const table = page.getByRole('table', { name: 'The tests, by folder' });
-    await expect(table.getByRole('row')).toHaveCount(14);
-    await expect(table.getByRole('columnheader')).toHaveText(['Layer', 'What it proves', 'Tests']);
-    const row = table.getByRole('row').nth(1);
-    const [name, says] = [row.getByRole('rowheader'), row.getByRole('cell').first()];
-    const [above, below] = [await name.boundingBox(), await says.boundingBox()];
-    expect(below?.y ?? 0).toBeGreaterThanOrEqual((above?.y ?? 0) + (above?.height ?? 0));
-  });
-
-  test('/colophon breaks a long value inside its row', async ({ page }) => {
+  test('/colophon breaks a long value inside its item', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 700 });
     await page.goto('/colophon');
-    const cells = page.getByRole('table', { name: /^Headers sent/ }).getByRole('cell');
-    const over = await cells.evaluateAll(
-      (all) => all.filter((cell) => cell.scrollWidth > cell.clientWidth).length,
+    const facts = page.locator('.headers dd');
+    await expect(facts).toHaveCount(18);
+    const over = await facts.evaluateAll(
+      (all) => all.filter((fact) => fact.scrollWidth > fact.clientWidth).length,
     );
     expect(over).toBe(0);
   });

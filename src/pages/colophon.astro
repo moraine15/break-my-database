@@ -66,31 +66,19 @@ const pieces = (value: string) => value.split(/(?<=[;,] )/);
       </p>
     </div>
     <div class="slip paper">
-      <table class="table packing" role="table">
-        <caption>Development dependencies</caption>
-        <thead role="rowgroup">
-          <tr role="row">
-            <th scope="col" role="columnheader">
-              Package
-            </th>
-            <th scope="col" role="columnheader">
-              Why it is here
-            </th>
-          </tr>
-        </thead>
-        <tbody role="rowgroup">
-          {packages.map(({ name, why }) => (
-            <tr role="row">
-              <th scope="row" role="rowheader">
-                <code>{name}</code>
-              </th>
-              <td role="cell">{why}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <p class="facts-caption">Development dependencies</p>
+      <dl class="facts packing">
+        {packages.map(({ name, why }) => (
+          <div>
+            <dt>
+              <code>{name}</code>
+            </dt>
+            <dd>{why}</dd>
+          </div>
+        ))}
+      </dl>
     </div>
-    <p class="after-table">
+    <p class="after-list">
       No package is installed until its version is seven days old, and none may run an install
       script unless it is on a list. That list is empty.
     </p>
@@ -99,42 +87,36 @@ const pieces = (value: string) => value.split(/(?<=[;,] )/);
   <section class="page-sheet paper">
     <h2>Response headers</h2>
     <p>
-      This table is read from <CodeLink path="vercel.json" name="vercel.json" /> when the site is
+      This list is read from <CodeLink path="vercel.json" name="vercel.json" /> when the site is
       built. A test compares each value with the one expected before a change is merged, and another
       asks the live site for its real headers, all but <code>Cache-Control</code>, after every
       deployment and once a week.
     </p>
-    <table class="table rows-as-items headers" role="table">
-      <caption>Headers sent with every page and file, unless the line says otherwise</caption>
-      <thead role="rowgroup">
-        <tr role="row">
-          <th scope="col" role="columnheader">
-            Header
-          </th>
-          <th scope="col" role="columnheader">
-            Value
-          </th>
-          <th scope="col" role="columnheader">
-            What it does
-          </th>
-        </tr>
-      </thead>
-      <tbody role="rowgroup">
+    <p class="facts-caption">
+      Headers sent with every page and file, unless the line says otherwise
+    </p>
+    <div class="in-columns headers">
+      <p class="facts-heads" aria-hidden="true">
+        <span>Header</span>
+        <span>Value</span>
+        <span>What it does</span>
+      </p>
+      <dl class="facts">
         {headers.map(({ name, value, does }) => (
-          <tr role="row">
-            <th scope="row" role="rowheader">
+          <div>
+            <dt>
               <code>{name}</code>
-            </th>
-            <td role="cell" class="header-value">
+            </dt>
+            <dd class="header-value">
               {pieces(value).map((piece) => (
                 <span>{piece}</span>
               ))}
-            </td>
-            <td role="cell">{does}</td>
-          </tr>
+            </dd>
+            <dd>{does}</dd>
+          </div>
         ))}
-      </tbody>
-    </table>
+      </dl>
+    </div>
   </section>
 
   <section class="page-ground tested">

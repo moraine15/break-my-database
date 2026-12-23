@@ -5,13 +5,13 @@ import { rendered } from '../support/component.ts';
 import { EXPECTED_HEADERS } from '../support/expected-headers.ts';
 import { wordsOf } from '../support/words.ts';
 
-// The colophon's two tables are read from the project's own files: a header or a package without a
+// The colophon's two lists are read from the project's own files: a header or a package without a
 // line, and a line for one that is gone, stop the build.
 
 const vercel = readFileSync('vercel.json', 'utf8');
 const manifest = readFileSync('package.json', 'utf8');
 
-describe('the table of the response headers', () => {
+describe('the list of the response headers', () => {
   const rules = (headers: { key: string; value: string }[]): string =>
     JSON.stringify({ headers: [{ source: '/(.*)', headers }] });
 
@@ -68,7 +68,7 @@ describe('the table of the response headers', () => {
   });
 });
 
-describe('the table of the packages', () => {
+describe('the list of the packages', () => {
   it('has a row for each development dependency, with its reason', () => {
     const { devDependencies } = JSON.parse(manifest) as { devDependencies: object };
     const rows = packageRows(manifest);
@@ -103,7 +103,7 @@ describe('the results measured at launch', { timeout: 60_000 }, () => {
     );
   });
 
-  it('are a table as soon as there is one', async () => {
+  it('are a list as soon as there is one', async () => {
     const html = await rendered(COMPONENT, {
       rows: [
         { tool: 'A tool', href: 'https://example.com/scan', result: 'A+', day: '2026-12-30' },
@@ -112,13 +112,14 @@ describe('the results measured at launch', { timeout: 60_000 }, () => {
     });
     expect(html).toContain('<a href="https://example.com/scan">A tool</a>');
     expect(plain(html)).toContain('These were run on the live site by hand.');
+    expect(html.match(/<dt>/g)).toHaveLength(2);
     expect(plain(html)).toMatch(
       /A tool A\+ 30 December 2026 pnpm bench 1 event per second 2 January 2027/,
     );
   });
 });
 
-it('the live check asks for every header of the table but Cache-Control, as the page says', () => {
+it('the live check asks for every header of the list but Cache-Control, as the page says', () => {
   const asked = [...Object.keys(EXPECTED_HEADERS), 'content-security-policy'];
   const live = readFileSync('tests/live/site.live.test.ts', 'utf8');
   expect(live).toContain('Object.entries(expectedHeaders(path))');

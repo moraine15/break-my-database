@@ -39,7 +39,7 @@ export const HEADER_LINES: Readonly<Record<string, HeaderLine>> = {
   },
 };
 
-/** In the order of the table. */
+/** In the order of the list. */
 export const PACKAGE_REASONS: Readonly<Record<string, string>> = {
   astro: 'Builds the pages to static HTML and bundles the Lab’s scripts.',
   '@astrojs/sitemap': 'Writes the sitemap from the built pages.',

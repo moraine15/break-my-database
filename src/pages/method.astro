@@ -77,7 +77,7 @@ const missed: { bug: PlantedBug; needs: string }[] = [
 
 const { engine, folders, sums } = tests;
 const layers: {
-  /** The folders of the layer, each with its name in the table. */
+  /** The folders of the layer, each with its name in the list. */
   names: [string, string][];
   proves: string;
   count: number | undefined;
@@ -455,42 +455,36 @@ const headline = 'How a run is made and checked';
 
   <section class="page-sheet paper">
     <h2>What each test layer proves</h2>
-    <table class="table rows-as-items layers" role="table">
-      <caption>The tests, by folder</caption>
-      <thead role="rowgroup">
-        <tr role="row">
-          <th scope="col" role="columnheader">
-            Layer
-          </th>
-          <th scope="col" role="columnheader">
-            What it proves
-          </th>
-          <th scope="col" role="columnheader">
-            Tests
-          </th>
-        </tr>
-      </thead>
-      <tbody role="rowgroup">
+    <p class="facts-caption">The tests, by folder</p>
+    <div class="in-columns layers">
+      <p class="facts-heads" aria-hidden="true">
+        <span>Layer</span>
+        <span>What it proves</span>
+        <span>Tests</span>
+      </p>
+      <dl class="facts">
         {layers.map(({ names, proves, count = 0 }) => (
-          <tr role="row">
-            <th scope="row" role="rowheader">
+          <div>
+            <dt>
               {names.map(([name, folder], place) => (
                 <>
                   {place > 0 && ' and '}
                   <a href={onGitHub(folder)}>{name}</a>
                 </>
               ))}
-            </th>
-            <td role="cell">{proves}</td>
-            <td role="cell" class="count">
+            </dt>
+            <dd>{proves}</dd>
+            {/* The number says what it counts to a screen reader, which is not told the heads. */}
+            <dd class="count">
               {grouped(count)}
-            </td>
-          </tr>
+              <span class="unseen">{count === 1 ? 'test' : 'tests'}</span>
+            </dd>
+          </div>
         ))}
-      </tbody>
-    </table>
-    <p class="after-table">
-      {grouped(all)} tests in all, {grouped(all - listed)} of them in folders that the table leaves
+      </dl>
+    </div>
+    <p class="after-list">
+      {grouped(all)} tests in all, {grouped(all - listed)} of them in folders that the list leaves
       out, for the pages’ data, the configuration and the tools. A browser test counts once for each
       browser it runs in. On every pull request and every push to <code>main</code>, CI runs them,
       except the live site’s, and then runs seeds with random faults for 90 seconds. Every night it

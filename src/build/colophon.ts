@@ -1,6 +1,6 @@
 import { HEADER_LINES, PACKAGE_REASONS } from '../content/colophon.ts';
 
-// The colophon's two tables, from the text of vercel.json and of package.json. The page says that
+// The colophon's two lists, from the text of vercel.json and of package.json. The page says that
 // they are complete, so a row that has no words stops the build, and so do words without a row.
 
 export interface HeaderRow {

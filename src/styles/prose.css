@@ -94,11 +94,6 @@ figcaption {
   background: var(--paper-2);
 }
 
-.table .count,
-.layers thead th:last-child {
-  text-align: right;
-}
-
 .history :is(th, td) {
   padding-inline: var(--space-2);
 }
@@ -116,83 +111,70 @@ figcaption {
   width: fit-content;
 }
 
-.after-table {
+.after-list {
   margin-top: var(--space-5);
 }
 
-/* A row of long sentences drawn as an item of a list: the name, then what it says. The roles in the
-   page keep it a table for a screen reader. */
-.packing :is(caption, tbody),
-.packing {
-  display: block;
+/* Names with what is said of each: an item under another on a narrow screen, in columns that stand in
+   line on a wide one, the items told apart by the same step of tone. */
+.facts {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
 }
 
-/* The packages, as a packing list: two items side by side once there is room. */
-.packing tbody {
-  display: grid;
-}
-
-.packing thead {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-
-.packing tr {
+.facts > div {
   display: grid;
   align-content: start;
-  gap: var(--space-1);
+  gap: var(--space-2) var(--space-3);
   padding: var(--space-3);
 }
 
-.packing :is(th, td) {
-  padding: 0;
+.facts > div:nth-child(even) {
+  background: var(--paper-2);
 }
 
-/* Below a desk's width every table of long sentences is such a list. */
-@media (max-width: 63.99rem) {
-  .rows-as-items,
-  .rows-as-items tbody {
-    display: block;
-  }
+.facts dt {
+  font-weight: 600;
+}
 
-  .rows-as-items caption {
-    display: block;
-  }
+.facts dd {
+  margin: 0;
+}
 
-  .rows-as-items thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
+.facts-caption {
+  max-width: none;
+  padding-bottom: var(--space-3);
+  font-size: var(--step-small);
+}
 
-  .rows-as-items tr {
-    display: grid;
-    gap: var(--space-2) var(--space-3);
-    padding: var(--space-3);
-  }
+p + .facts-caption {
+  margin-top: var(--space-5);
+}
 
-  .rows-as-items th,
-  .rows-as-items td {
-    padding: 0;
-  }
+.facts-heads {
+  display: none;
+}
 
-  /* The count stands beside the name, over the sentence. */
-  .layers tr {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
+/* The count stands beside the name, over the sentence. */
+.layers .facts > div {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
 
-  .layers .count {
-    grid-area: 1 / 2;
-  }
+.layers .count {
+  grid-area: 1 / 2;
+}
 
-  .layers td:not(.count) {
-    grid-column: 1 / -1;
-  }
+.layers dd:not(.count) {
+  grid-column: 1 / -1;
+}
+
+/* The packages, as a packing list: two items side by side once there is room. */
+.packing {
+  display: grid;
+}
+
+.packing > div {
+  gap: var(--space-1);
 }
 
 @media (max-width: 47.99rem) {
@@ -309,10 +291,6 @@ figcaption {
   padding: var(--space-5) var(--pad) calc(var(--space-5) + var(--tooth) / 2);
   -webkit-mask: var(--slip-edge);
   mask: var(--slip-edge);
-}
-
-.page-sheet > * + .table {
-  margin-top: var(--space-5);
 }
 
 /* A header's value breaks between its own parts first, and inside one only where it has to. */
@@ -443,26 +421,56 @@ figcaption {
     margin-top: 0;
   }
 
-  .packing tbody {
+  .packing {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 
   /* The tone changes with each pair of items, not with each item. */
-  .packing tbody tr:nth-child(n) {
+  .packing > div:nth-child(n) {
     background: none;
   }
 
-  .packing tbody tr:nth-child(4n + 3),
-  .packing tbody tr:nth-child(4n + 4) {
+  .packing > div:nth-child(4n + 3),
+  .packing > div:nth-child(4n + 4) {
     background: var(--paper-2);
   }
 
-  .headers th:first-child {
-    width: 24%;
+  /* The columns are the box's own: its heads and every item take them, so all stand in line. */
+  .in-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1fr);
   }
 
-  .headers td:last-child {
-    width: 36%;
+  .in-columns.headers {
+    grid-template-columns: minmax(0, 24fr) minmax(0, 40fr) minmax(0, 36fr);
+  }
+
+  .in-columns.layers {
+    grid-template-columns: max-content minmax(0, 1fr) max-content;
+  }
+
+  .in-columns :is(.facts, .facts-heads, .facts > div) {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    gap: 0;
+    padding: 0;
+  }
+
+  .in-columns :is(.facts-heads span, dt, dd:nth-child(n)) {
+    grid-area: auto;
+    padding: var(--space-3);
+  }
+
+  .facts-heads {
+    max-width: none;
+    background: var(--ink);
+    color: var(--paper);
+    font-weight: 600;
+  }
+
+  .layers :is(.count, .facts-heads span:last-child) {
+    text-align: right;
   }
 
   .tested-three {
@@ -521,10 +529,6 @@ figcaption {
     margin: 0;
   }
 
-  .layers tbody th {
-    white-space: nowrap;
-  }
-
   .exchange h2 {
     grid-area: 1 / 2;
   }
@@ -570,7 +574,7 @@ figcaption {
   }
 }
 
-/* Room for the longer of the two headings in two lines. A table of results takes the whole width. */
+/* Room for the longer of the two headings in two lines. A list of results takes the whole width. */
 @media (min-width: 80rem) {
   .closing:not(.closing--results) {
     grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
@@ -611,6 +615,7 @@ figcaption {
     .timetable-pair > *,
     .timetable-words > *,
     .table tbody tr,
+    .facts > div,
     .missed-stack li > p,
     .specimens > *,
     .plates > *,

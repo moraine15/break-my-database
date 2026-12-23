@@ -2,7 +2,7 @@
 import { written } from '../content/day.ts';
 import type { Measured } from '../content/measured.ts';
 
-// What outside tools said of the live site: a table once there is a result, a sentence until then.
+// What outside tools said of the live site: a list once there is a result, a sentence until then.
 
 interface Props {
   rows: readonly Measured[];
@@ -19,32 +19,22 @@ const { rows } = Astro.props;
 ) : (
   <>
     <p>These were run on the live site by hand. A result is true of the day it was measured.</p>
-    <table class="table rows-as-items" role="table">
-      <caption>Checks by outside tools</caption>
-      <thead role="rowgroup">
-        <tr role="row">
-          <th scope="col" role="columnheader">
-            Tool
-          </th>
-          <th scope="col" role="columnheader">
-            Result
-          </th>
-          <th scope="col" role="columnheader">
-            Date
-          </th>
-        </tr>
-      </thead>
-      <tbody role="rowgroup">
+    <p class="facts-caption">Checks by outside tools</p>
+    <div class="in-columns">
+      <p class="facts-heads" aria-hidden="true">
+        <span>Tool</span>
+        <span>Result</span>
+        <span>Date</span>
+      </p>
+      <dl class="facts">
         {rows.map(({ tool, href, result, day }) => (
-          <tr role="row">
-            <th scope="row" role="rowheader">
-              {href === null ? tool : <a href={href}>{tool}</a>}
-            </th>
-            <td role="cell">{result}</td>
-            <td role="cell">{written(day)}</td>
-          </tr>
+          <div>
+            <dt>{href === null ? tool : <a href={href}>{tool}</a>}</dt>
+            <dd>{result}</dd>
+            <dd>{written(day)}</dd>
+          </div>
         ))}
-      </tbody>
-    </table>
+      </dl>
+    </div>
   </>
 )}
