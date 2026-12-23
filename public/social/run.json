@@ -4,62 +4,71 @@
     "fingerprint": "c072826f",
     "title": "Break my database",
     "line": "A replicated database that runs in your browser, built to be broken.",
-    "trace": "1a5b4470e4972631"
+    "trace": "1a5b4470e4972631",
+    "picture": "f027a497dedba49e"
   },
   "vote-for-anyone": {
     "seed": "0000-0001",
     "fingerprint": "30bf8e84",
     "title": "Vote for anyone",
     "line": "A server votes without comparing logs, and a leader is elected that lacks committed writes.",
-    "trace": "c7a225935b7afebb"
+    "trace": "c7a225935b7afebb",
+    "picture": "1c5a778a1ebcd6bf"
   },
   "count-old-terms": {
     "seed": "0000-0001",
     "fingerprint": "9ee87a7a",
     "title": "Count old terms",
     "line": "A leader counts copies of an old entry, calls it committed, and the next leader erases it.",
-    "trace": "f2e296fb07c03df2"
+    "trace": "f2e296fb07c03df2",
+    "picture": "efc6e033dfc7a58c"
   },
   "forget-the-vote": {
     "seed": "0000-000E",
     "fingerprint": "cf95d751",
     "title": "Forget the vote",
     "line": "A server crashes, forgets its vote and votes again, so one term has two leaders.",
-    "trace": "85f5254038ab2b90"
+    "trace": "85f5254038ab2b90",
+    "picture": "9b214b39098732a6"
   },
   "answer-before-saving": {
     "seed": "0000-0002",
     "fingerprint": "a4f5ad6d",
     "title": "Answer before saving",
     "line": "Followers confirm writes that are not on disk yet, and three crashes erase them.",
-    "trace": "864c14759bc5a7ea"
+    "trace": "864c14759bc5a7ea",
+    "picture": "05ca6f681cd446a6"
   },
   "keep-the-wrong-tail": {
     "seed": "0000-0001",
     "fingerprint": "dc47e934",
     "title": "Keep the wrong tail",
     "line": "A follower keeps its own entries where the leader’s log has others, and applies them.",
-    "trace": "e90f91411221fe71"
+    "trace": "e90f91411221fe71",
+    "picture": "d8ae3cb050984e60"
   },
   "read-from-memory": {
     "seed": "0000-0001",
     "fingerprint": "fa494ed3",
     "title": "Read from memory",
     "line": "A leader that was replaced without knowing it goes on answering reads with old values.",
-    "trace": "996550646998f1eb"
+    "trace": "996550646998f1eb",
+    "picture": "7e931322308b1ac8"
   },
   "trust-the-clock": {
     "seed": "0000-0043",
     "fingerprint": "365bef32",
     "title": "Trust the clock",
-    "line": "A read lease outlives its promise because the leader’s clock runs slow.",
-    "trace": "0ef5d714a0ee38a0"
+    "line": "A read lease outlives its promise when the servers’ clocks drift far apart.",
+    "trace": "0ef5d714a0ee38a0",
+    "picture": "120771d3ba5f8090"
   },
   "apply-twice": {
     "seed": "0000-0001",
     "fingerprint": "68ee3443",
     "title": "Apply twice",
     "line": "A change succeeds, its answer is lost, and the retry is told that it failed.",
-    "trace": "059a2fb001258c09"
+    "trace": "059a2fb001258c09",
+    "picture": "a4af8536a3ae0846"
   }
 }

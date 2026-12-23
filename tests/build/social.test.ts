@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { site } from '../../src/site.config';
-import { cards, traceDigest } from '../../tools/social-image.ts';
+import { cards, pictureDigest, traceDigest } from '../../tools/social-image.ts';
 import type { Drawn } from '../../tools/social-image.ts';
 import { meta } from '../support/meta-tags';
 import { pages } from '../support/pages';
@@ -51,8 +51,19 @@ describe('the social images', { timeout: 60_000 }, () => {
     expect(weights.reduce((sum, weight) => sum + weight, 0)).toBeLessThan(1024 * 1024);
   });
 
+  const drawn = JSON.parse(readFileSync(`${FOLDER}/run.json`, 'utf8')) as Record<string, Drawn>;
+
+  it('are the files that were drawn, byte for byte', () => {
+    const changed = cards().filter(
+      ({ name }) => drawn[name]?.picture !== pictureDigest(readFileSync(`${FOLDER}/${name}.png`)),
+    );
+    expect(
+      changed.map(({ name }) => `${name}.png`),
+      AGAIN,
+    ).toEqual([]);
+  });
+
   it('show the traces of today, under the words of today', () => {
-    const drawn = JSON.parse(readFileSync(`${FOLDER}/run.json`, 'utf8')) as Record<string, Drawn>;
     expect(Object.keys(drawn), AGAIN).toEqual(cards().map(({ name }) => name));
     const old = cards().flatMap(({ name, page, seed, fingerprint, line }) => {
       const html = pages.find(({ address }) => address === page)?.html ?? '';
@@ -61,7 +72,13 @@ describe('the social images', { timeout: 60_000 }, () => {
         .split(/<[^>]*>/)
         .join('')
         .trim();
-      const today: Drawn = { seed, fingerprint, title, line, trace: traceDigest(html) };
+      const today: Omit<Drawn, 'picture'> = {
+        seed,
+        fingerprint,
+        title,
+        line,
+        trace: traceDigest(html),
+      };
       return Object.entries(today)
         .filter(([key, value]) => drawn[name]?.[key as keyof Drawn] !== value)
         .map(([key]) => `the picture of ${page} has an old ${key}`);

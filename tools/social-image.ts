@@ -3,9 +3,10 @@
 // name, one line, and the real trace on paper, taken with the typefaces and the stylesheet from the
 // page that shows it. The card is laid out in the browser only (social-card.css); no page is added
 // to the site for it. Beside the pictures, run.json says which run each one shows and which words
-// stand on it, so that a test can tell when a picture has grown old. The test compares the trace and
-// the words only: a change of a stylesheet or a typeface alone goes unnoticed, and whoever makes one
-// that a card would show runs this again.
+// stand on it, so that a test can tell when a picture has grown old, and keeps a digest of each file,
+// so that one changed by hand is seen. The test compares the trace, the words and the digests only: a
+// change of a stylesheet or a typeface alone goes unnoticed, and whoever makes one that a card would
+// show runs this again.
 // With `--repository <folder>` it draws the site's card once more, 1280 by 640 as GitHub asks, into
 // that folder and nowhere else.
 import { createHash } from 'node:crypto';
@@ -43,9 +44,17 @@ export type Drawn = Pick<Card, 'seed' | 'fingerprint' | 'line'> & {
   readonly title: string;
   /** The digest of the trace as it stood in the page. */
   readonly trace: string;
+  /** The digest of the file. */
+  readonly picture: string;
 };
 
 const inHex = (fingerprint: number): string => fingerprint.toString(16).padStart(8, '0');
+
+const digest = (of: string | Buffer): string =>
+  createHash('sha256').update(of).digest('hex').slice(0, 16);
+
+/** A digest of a picture's own bytes: a picture that was not drawn here has another. */
+export const pictureDigest = (file: Buffer): string => digest(file);
 
 /**
  * A digest of the wide trace of a built page, the one a card shows: it changes with every word and
@@ -62,7 +71,7 @@ export function traceDigest(html: string): string {
     .replaceAll(/\s(?:id|aria-labelledby|aria-describedby)="[^"]*"/g, '')
     .replaceAll(/\sdata-astro-[\w-]+(?:="[^"]*")?/g, '')
     .replaceAll(/url\(#[^)]*\)/g, 'url()');
-  return createHash('sha256').update(drawn).digest('hex').slice(0, 16);
+  return digest(drawn);
 }
 
 /** The site's own card, then one for each case. */
@@ -214,7 +223,14 @@ async function main(args: string[]): Promise<void> {
       const file = `${FOLDER}/${card.name}.png`;
       writeFileSync(file, picture);
       const { seed, fingerprint, line } = card;
-      drawn[card.name] = { seed, fingerprint, title, line, trace };
+      drawn[card.name] = {
+        seed,
+        fingerprint,
+        title,
+        line,
+        trace,
+        picture: pictureDigest(picture),
+      };
       console.log(`${file}: ${String(Math.ceil(picture.length / 1024))} KB`);
     }
     writeFileSync(`${FOLDER}/run.json`, `${JSON.stringify(drawn, null, 2)}\n`);
