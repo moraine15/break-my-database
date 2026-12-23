@@ -62,12 +62,35 @@ body:has(.lab) {
   clip-path: polygon(var(--tab-slope) 0, calc(100% - var(--tab-slope)) 0, 100% 100%, 0 100%);
 }
 
-/* The title row: the run and, beside it, the answer to the screen's one question so far. */
+/* The title row: the run, beside it the answer to the screen's one question so far, and the one
+   action. Which of them share a line depends on the window alone, with room for the widest seed: a
+   line that wrapped by itself would break or not with the letters of a seed, and jump when the
+   typeface comes. */
 .lab-title-row {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  justify-items: start;
   align-items: center;
   gap: var(--space-2) var(--space-4);
+}
+
+@media (min-width: 40rem) {
+  .lab-title-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .lab-cut {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 56rem) {
+  .lab-title-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .lab-cut {
+    grid-column: auto;
+  }
 }
 
 .lab-title {
@@ -386,9 +409,9 @@ body:has(.lab) {
   white-space: nowrap;
 }
 
-/* The one filled button, at the right end of the title row. */
+/* The one filled button, at the right end of its line. */
 .lab-cut {
-  margin-left: auto;
+  justify-self: end;
 }
 
 /* The transport, under the trace: back, play, step and the speed, then the time slider across
