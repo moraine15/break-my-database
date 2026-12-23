@@ -22,8 +22,8 @@ import type { Chaos, PlantedBug, RunDescription } from '../run.ts';
 //
 // The hunt found none for the other three in 5,000 seeds, because each needs things to fall
 // together that the random schedule almost never brings (src/content/cases.ts says which): those
-// are directed runs, a seed and a few faults at exact times, placed by a script that steps the run and looks at it (tests/engine/bugs/directed.ts).
-// Engine version 1.
+// are directed runs, a seed and a few faults at exact times, placed by a script that steps the run
+// and looks at it (tests/engine/bugs/directed.ts). Engine version 1.
 
 /** How a known run fails: the rule it breaks, or the shape of the checker's explanation. */
 export type KnownFailure =

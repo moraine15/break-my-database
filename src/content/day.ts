@@ -8,8 +8,8 @@ export const written = (day: string): string =>
   });
 
 /**
- * The day of a moment, "2026-12-30" of "2026-12-30T09:00:00+07:00": the day in the zone the moment is
- * given in, whatever the zone of the machine that builds the page.
+ * The day of a moment, "2026-12-30" of "2026-12-30T09:00:00+07:00": the day in the zone the moment
+ * is given in, whatever the zone of the machine that builds the page.
  */
 export function dayOf(moment: string): string {
   const day = /^(\d{4}-\d\d-\d\d)T\d\d:\d\d:\d\d[+-]\d\d:\d\d$/.exec(moment)?.[1];

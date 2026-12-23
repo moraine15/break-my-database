@@ -6,10 +6,10 @@ import type { Log } from '../raft/log.ts';
 import { index, term } from '../raft/types.ts';
 import type { Entry, Index, Role, Term } from '../raft/types.ts';
 
-// Raft's safety rules (paper, section 5 and Figure 3), watched from outside after every event that may have changed a server.
-// The step function does not assert them: the planted bugs (raft/bugs.ts) break them on purpose, and
-// this is what notices.
-// Each rule looks only at what the event changed, so a check costs about as much as the event.
+// Raft's safety rules (paper, section 5 and Figure 3), watched from outside after every event that
+// may have changed a server. The step function does not assert them: the planted bugs
+// (raft/bugs.ts) break them on purpose, and this is what notices. Each rule looks only at what the
+// event changed, so a check costs about as much as the event.
 //
 // Bounds: a run makes at most 60,000 log entries, so the checker remembers at most 60,000 pairs
 // of (position, term), committed positions and acknowledged positions, and terms stay below

@@ -397,8 +397,8 @@ test.describe('the deck', () => {
     }
   });
 
-  // A reader may set the letters wider and the lines further apart (WCAG 1.4.12). The smallest window
-  // the deck folds in, and two larger ones.
+  // A reader may set the letters wider and the lines further apart (WCAG 1.4.12). The smallest
+  // window the deck folds in, and two larger ones.
   for (const [width, height] of [
     [1280, 672],
     [1280, 720],

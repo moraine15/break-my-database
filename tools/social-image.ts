@@ -3,12 +3,11 @@
 // name, one line, and the real trace on paper, taken with the typefaces and the stylesheet from the
 // page that shows it. The card is laid out in the browser only (social-card.css); no page is added
 // to the site for it. Beside the pictures, run.json says which run each one shows and which words
-// stand on it, so that a test can tell when a picture has grown old, and keeps a digest of each file,
-// so that one changed by hand is seen. The test compares the trace, the words and the digests only: a
-// change of a stylesheet or a typeface alone goes unnoticed, and whoever makes one that a card would
-// show runs this again.
-// With `--repository <folder>` it draws the site's card once more, 1280 by 640 as GitHub asks, into
-// that folder and nowhere else.
+// stand on it, so that a test can tell when a picture has grown old, and keeps a digest of each
+// file, so that one changed by hand is seen. The test compares the trace, the words and the digests
+// only: a change of a stylesheet or a typeface alone goes unnoticed, and whoever makes one that a
+// card would show runs this again. With `--repository <folder>` it draws the site's card once more,
+// 1280 by 640 as GitHub asks, into that folder and nowhere else.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
