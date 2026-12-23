@@ -403,7 +403,7 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
           </li>
         </ul>
         <p class="lab-real-bug" id="lab-real-bug" hidden>
-          This is a real bug in the database: no planted bug is switched on.{' '}
+          This is a real bug, in the database or in its checks: no planted bug is switched on.{' '}
           <a id="lab-report">Report it with this run attached</a>
         </p>
       </LabPanel>
@@ -465,7 +465,7 @@ const verdict = anyBroken ? 'A rule was broken in this run' : 'No rule broken in
             Each seed is another run with other random faults. The hunt runs up to{' '}
             {HUNT_SEEDS.toLocaleString('en')} of them until the check catches a failure, then cuts
             that run down to the faults that matter. With no planted bug chosen, it looks for a real
-            bug in the database.
+            bug, in the database or in its checks.
           </p>
           <p class="num" id="lab-hunt-said" hidden></p>
           <div class="lab-buttons">

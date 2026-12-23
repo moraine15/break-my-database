@@ -47,6 +47,10 @@ describe('the issue form for a violation', () => {
     expect(form()).toMatch(/holds everything needed to replay the run and nothing about you/);
   });
 
+  it('lays the failure to the database or to its checks', () => {
+    expect(form()).toContain('a real bug, in the database or in its checks.');
+  });
+
   it('uses the same name for the form that the Lab links to', () => {
     const lab = readFileSync('src/lab/controls.ts', 'utf8');
     expect(lab).toContain('issues/new?template=violation.yml');

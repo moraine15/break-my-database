@@ -94,10 +94,11 @@ describe('every built page', () => {
     const foot = /<footer[\s\S]*<\/footer>/.exec(html)?.[0] ?? '';
     for (const words of [
       'Report what breaks',
+      'that is a real bug, in the database or in its checks.',
       'Made by Pierce Josse',
       '© 2026 Pierce Josse. Code under the MIT licence.',
     ]) {
-      expect(foot).toContain(words);
+      expect(plain(foot)).toContain(words);
     }
     const links = [...foot.matchAll(/<a href="([^"]+)">\s*([^<]*?)\s*<\/a>/g)].map((link) => [
       link[2],
@@ -111,6 +112,11 @@ describe('every built page', () => {
     ]);
     // Nothing in it speaks up by itself: the Lab has its own live regions.
     expect(foot).not.toMatch(/aria-live|role="(?:status|alert|log)"/);
+  });
+
+  // docs/found-bugs.md holds a mistake of a check: a failure may be either's.
+  it.each(pages)('$file lays a failure to the database or to its checks', ({ html }) => {
+    expect(plain(html).match(/bug,? in the database(?! or in its checks)/g)).toBeNull();
   });
 
   it.each(pages)(

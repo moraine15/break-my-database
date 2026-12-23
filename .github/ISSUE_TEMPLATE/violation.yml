@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        The Lab found a failure in a run with no planted bug switched on. That would be a real bug in the database. The run link holds everything needed to replay the run and nothing about you.
+        The Lab found a failure in a run with no planted bug switched on. That would be a real bug, in the database or in its checks. The run link holds everything needed to replay the run and nothing about you.
   - type: textarea
     id: run
     attributes:

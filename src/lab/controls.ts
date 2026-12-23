@@ -333,8 +333,8 @@ export const REPORT_FORM =
   'https://github.com/moraine15/break-my-database/issues/new?template=violation.yml';
 
 /**
- * A failure with no planted bug switched on is a real bug in the database: the address of the form
- * to report it, with the run's whole address attached. Null when there is nothing to report: no
+ * A failure with no planted bug switched on is a real bug, in the database or in its checks: the
+ * address of the form to report it, with the run's whole address attached. Null when there is nothing to report: no
  * verdict, no failure, or a planted bug that explains it.
  */
 export function reportAddress(

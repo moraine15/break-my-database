@@ -342,8 +342,8 @@ if (
     state = message;
     gaps = 0;
     changed = true;
-    // It stopped by itself: at its own stop, at a failure (which would be a real bug in the
-    // database: the Lab says more), or because the run is over.
+    // It stopped by itself: at its own stop, at a failure (which would be a real bug, in the
+    // database or in its checks: the Lab says more), or because the run is over.
     if (held === null && playing) {
       if (message.now >= stop) {
         held = 'itself';

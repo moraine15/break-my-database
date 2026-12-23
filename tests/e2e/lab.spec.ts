@@ -2286,7 +2286,7 @@ test('a failure with no planted bug is a real one: the page says so and links th
   await page.keyboard.press('ArrowRight');
   await expect(page.locator('#lab-real-bug')).toBeVisible();
   await expect(page.locator('#lab-real-bug')).toContainText(
-    'This is a real bug in the database: no planted bug is switched on.',
+    'This is a real bug, in the database or in its checks: no planted bug is switched on.',
   );
   await expect(page.locator('#lab-announce')).toHaveText(
     'A rule was broken: acknowledged write kept, at 0.04 s. The write acknowledged at position 5 is not on n2’s disk.',
