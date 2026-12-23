@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { MAX_RUN_MICROS } from '../../src/engine/kernel/sim.ts';
 import { micros } from '../../src/engine/kernel/units.ts';
 import { CALM, CHAOS, createRun, ENGINE_VERSION } from '../../src/engine/run.ts';
+import { invariantWords, seconds } from '../../src/engine/record/print.ts';
 import { failureOf } from '../../src/engine/search/hunt.ts';
 import { KNOWN_RUNS } from '../../src/engine/search/known.ts';
 
@@ -15,8 +16,9 @@ function trace(...args: string[]) {
   });
 }
 
-/** The line before the checker's answer: how far the run got and its fingerprint. */
-const endLine = (stdout: string): string => stdout.trimEnd().split('\n').at(-2) ?? '';
+/** The last three lines: how far the run got and its fingerprint, the rules, the checker's answer. */
+const lastLines = (stdout: string): string[] => stdout.trimEnd().split('\n').slice(-3);
+const endLine = (stdout: string): string => lastLines(stdout)[0] ?? '';
 
 describe('the trace command', { timeout: 60_000 }, () => {
   it('prints a run as lines of text', () => {
@@ -26,9 +28,10 @@ describe('the trace command', { timeout: 60_000 }, () => {
     const lines = stdout.trimEnd().split('\n');
     expect(lines[0]).toBe('  0.000000  n1 is a follower in term 0');
     expect(lines.some((line) => line.endsWith('is the leader of term 1'))).toBe(true);
-    const events = lines.slice(0, -2);
+    const events = lines.slice(0, -3);
     expect(events.filter((line) => !/^ *\d+\.\d{6}$/.test(line.slice(0, 10)))).toEqual([]);
-    expect(lines.at(-2)).toMatch(/^\d+ events to \d+\.\d{6} s, fingerprint [0-9a-f]{8}$/);
+    expect(lines.at(-3)).toMatch(/^\d+ events to \d+\.\d{6} s, fingerprint [0-9a-f]{8}$/);
+    expect(lines.at(-2)).toBe('no rule broken');
     expect(lines.at(-1)).toBe('linearizable');
   });
 
@@ -91,6 +94,27 @@ describe('the trace command', { timeout: 60_000 }, () => {
     expect(stdout).toContain('  2.001653  fault: cut off n2\n');
     expect(violation?.invariant).toBe('leader-completeness');
     expect(stdout).toContain(`  VIOLATION leader completeness: ${violation?.detail ?? ''}\n`);
+  });
+
+  // Its clients heard nothing wrong: without the line before it, "linearizable" would be the end.
+  it('says which rule was broken before the checker’s answer', () => {
+    expect(lastLines(trace('--known', 'forget-the-vote').stdout).slice(1)).toEqual([
+      '1 rule broken: one leader per term, at 0.168318 s',
+      'linearizable',
+    ]);
+  });
+
+  it('names every rule that was broken, each at its first time', () => {
+    const run = createRun(KNOWN_RUNS['keep-the-wrong-tail'].description);
+    run.runUntil(micros(MAX_RUN_MICROS));
+    const { violations } = run.verdict();
+    expect(violations.length).toBeGreaterThan(1);
+    const [, rules] = lastLines(trace('--known', 'keep-the-wrong-tail').stdout);
+    expect(rules).toBe(
+      `${String(violations.length)} rules broken: ${violations
+        .map(({ invariant, at }) => `${invariantWords(invariant)}, at ${seconds(at)} s`)
+        .join('; ')}`,
+    );
   });
 
   it('ends the known run of a bug only the checker sees with its sentence', () => {
