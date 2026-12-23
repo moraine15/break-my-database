@@ -62,8 +62,8 @@ const groups: { title: string; about: string; cases: CasePage[] }[] = [
                     {said}
                   </p>
                 </div>
-                <figure class="preview" aria-hidden="true">
-                  <div class="preview-frame">
+                <div class="preview" aria-hidden="true">
+                  <figure class="preview-frame">
                     <TracePicture
                       picture={detail.picture}
                       title={detail.title}
@@ -81,8 +81,8 @@ const groups: { title: string; about: string; cases: CasePage[] }[] = [
                       class="preview-narrow"
                     />
                     <figcaption>{said}</figcaption>
-                  </div>
-                </figure>
+                  </figure>
+                </div>
               </li>
             ))}
           </ul>

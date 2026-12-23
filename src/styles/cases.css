@@ -69,6 +69,10 @@
   margin: var(--space-4) 0 0;
 }
 
+.preview-frame {
+  margin: 0;
+}
+
 .preview figcaption {
   max-width: var(--measure);
   margin-top: var(--space-3);
@@ -183,14 +187,8 @@
   clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 0.75rem 50%);
 }
 
-/* Words for a screen reader alone. */
+/* Words for a screen reader alone are not copied with the code. */
 .unseen {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
   user-select: none;
 }
 

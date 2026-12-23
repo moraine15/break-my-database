@@ -109,6 +109,16 @@
   outline-offset: calc(var(--ring-width) * -1);
 }
 
+/* Words for a screen reader alone. */
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* What a run's own verdict says, as the last line of a slip: paper on a block of ink. */
 .verdict {
   width: 100%;
