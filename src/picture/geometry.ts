@@ -434,18 +434,21 @@ export function geometry(picture: Picture, layout: Layout): Drawing {
     if (tall) {
       lines.forEach((line, row) => {
         // A single word wider than the gutter runs on toward the first lane, which it does not
-        // reach.
+        // reach. There the mark of another fault may start, so that word gets paper behind it: one
+        // line high, for the next line's not to cut into it, and ending before a leader's lane.
         const wide = textWidth(line);
+        const x = Math.min(size.firstLane - 5, Math.max(room, wide));
+        const baseline = start + row * LINE;
+        const scale = Math.min(1, Math.floor(((size.firstLane - 5) / wide) * 100) / 100);
+        const left = x - wide * scale - 4;
         labels.push({
-          ...words(
-            Math.min(size.firstLane - 5, Math.max(room, wide)),
-            start + row * LINE,
-            line,
-            'end',
-          ),
+          ...words(x, baseline, line, 'end'),
           strong: true,
-          ground: null,
-          scale: Math.min(1, Math.floor(((size.firstLane - 5) / wide) * 100) / 100),
+          ground:
+            wide > gutter
+              ? box(left, baseline - 12, Math.min(x + 4, size.firstLane - 4) - left, LINE)
+              : null,
+          scale,
         });
       });
     } else {

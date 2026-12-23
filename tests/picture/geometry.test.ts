@@ -428,6 +428,35 @@ describe('the geometry of a picture', () => {
     }
   });
 
+  it('puts paper behind a word that runs out of the gutter of the tall picture, and behind no other', () => {
+    // The mark of the second fault starts at the gutter's end, inside the first one's long number.
+    const slow: Fault = { kind: 'slow-link', a: n(0), b: n(4), extraMicros: at(5_000_000) };
+    const drawing = geometry(
+      drawn([...elected, fault(400, slow), fault(500, { kind: 'heal-all' })], 0, 1_000),
+      { form: 'tall' },
+    );
+    const [firstMark, secondMark] = points(path(drawing, 'mark'));
+    const gutter = secondMark?.[0]?.[0] ?? 0;
+    const firstLane = Math.min(...drawing.names.map((name) => name.x));
+    const wide = drawing.labels.filter((label) => label.x > gutter);
+    expect(wide.map((label) => label.text)).toEqual(['5.000000']);
+    for (const label of drawing.labels) {
+      if (!wide.includes(label)) {
+        expect(label.ground, label.text).toBeNull();
+        continue;
+      }
+      const [ground, words] = [label.ground, labelBox(label)];
+      if (ground === null) throw new Error('no paper behind it');
+      expect(ground.x).toBeLessThan(words.x);
+      expect(ground.x + ground.width).toBeGreaterThan(words.x + words.width);
+      // It covers neither the lane, half a leader's line wide, nor the fault's own mark, nor a line
+      // of the name above it.
+      expect(ground.x + ground.width).toBeLessThanOrEqual(firstLane - 3.5);
+      expect(ground.y).toBeGreaterThan(firstMark?.[0]?.[1] ?? Infinity);
+      expect(ground).toMatchObject({ y: words.y, height: words.height });
+    }
+  });
+
   it("writes a fault's name in the tall picture's gutter, under its time and clear of the ticks", () => {
     // A tick every tenth of a second, one of them at the fault.
     const drawing = geometry(
@@ -728,6 +757,20 @@ describe('the names of faults close together', () => {
           }
         }
       };
+      // Every fault is named, or counted in the "and N more" beside those that are.
+      const FIRST_WORDS = /\b(?:cut|split|crash|restart|pause|clock|slow|heal)\b/g;
+      const accounted = (drawing: Drawing, faults: number, where: string): void => {
+        const said = drawing.labels
+          .filter((label) => label.strong)
+          .map((label) => label.text)
+          .join(' ');
+        const more = [...said.matchAll(/ and (\d+) more/g)].map((found) => Number(found[1]));
+        const names = said.match(FIRST_WORDS)?.length ?? 0;
+        expect(
+          more.reduce((sum, one) => sum + one, names),
+          `${where}: ${said}`,
+        ).toBe(faults);
+      };
       const SECOND = 1_000_000;
       for (let now = SECOND; now <= end; now += SECOND / 2) {
         for (const length of [780, 300]) {
@@ -746,12 +789,24 @@ describe('the names of faults close together', () => {
             ['tall', 640],
             ['tall', 980],
           ] as const) {
-            readable(
-              geometry(window, { form, length }),
-              `${form} ${String(length)}, ${String(width)} s to ${String(to)}`,
-            );
+            const drawing = geometry(window, { form, length });
+            const where = `${form} ${String(length)}, ${String(width)} s to ${String(to)}`;
+            readable(drawing, where);
+            accounted(drawing, window.marks.length, where);
           }
         }
+      }
+      // The whole run in one picture, where most of its faults can only be counted.
+      const whole = model.window(at(0), end, false);
+      for (const [form, length] of [
+        ['wide', 780],
+        ['tall', 640],
+      ] as const) {
+        const drawing = geometry(whole, { form, length });
+        const where = `${form}, the whole run`;
+        readable(drawing, where);
+        expect(drawing.labels.map((label) => label.text).join(' ')).toMatch(/ and \d+ more/);
+        accounted(drawing, whole.marks.length, where);
       }
     },
   );
