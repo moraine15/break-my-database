@@ -616,9 +616,24 @@ a:hover {
   *::after {
     background-color: transparent !important;
     color: var(--ink) !important;
+    /* What is printed while it still comes in is printed whole. */
+    animation: none !important;
   }
 
-  /* The back of the card stays in one piece. */
+  /* A heading never stands alone at the foot of a sheet, and what is said in a few lines (an item,
+     a drawing with its words, the back of the card) stays in one piece. */
+  h1,
+  h2,
+  h3 {
+    break-after: avoid;
+    break-inside: avoid;
+  }
+
+  li,
+  figure,
+  form,
+  tr,
+  dl > div,
   .card-back {
     break-inside: avoid;
   }

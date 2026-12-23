@@ -630,3 +630,24 @@ p + .facts-caption {
     }
   }
 }
+
+/* On paper: a sheet is too low for the trace whose time runs down, and a list or an item stays with
+   the words over it. */
+@media print {
+  [data-ui].timetable-wide {
+    display: block;
+  }
+
+  [data-ui].timetable-tall,
+  .timetable-turned {
+    display: none;
+  }
+
+  .facts-caption {
+    break-after: avoid;
+  }
+
+  .missed-stack .page-tab {
+    position: static;
+  }
+}

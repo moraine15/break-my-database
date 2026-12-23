@@ -519,3 +519,50 @@
     clip-path: inset(0 0 100% 0);
   }
 }
+
+/* On paper. */
+@media print {
+  /* A sheet is too low for the picture whose time runs down: the one across it, its words under it. */
+  .run {
+    display: block;
+  }
+
+  [data-ui].run-wide {
+    display: block;
+  }
+
+  [data-ui].run-tall {
+    display: none;
+  }
+
+  .run-told {
+    margin-top: var(--space-5);
+  }
+
+  /* A heading in a grid is parted from what follows it all the same. */
+  .case-code {
+    display: block;
+  }
+
+  .case-code > * + * {
+    margin-top: var(--space-5);
+  }
+
+  /* A long line of the code cannot be scrolled to: it goes on in the next. The block of ink behind
+     the bug's lines may not be printed, so a bar of it stands beside them, which always is. */
+  .code-box {
+    overflow: visible;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .code-box code {
+    width: auto;
+  }
+
+  .code-bug {
+    padding-left: calc(var(--pad) - 6px);
+    border-left: 6px solid var(--ink);
+    clip-path: none;
+  }
+}

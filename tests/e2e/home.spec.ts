@@ -430,6 +430,44 @@ for (const width of [700, 900, 1200]) {
   });
 }
 
+// As wide as the words of a sheet of A4 and of Letter.
+for (const width of [718, 740]) {
+  for (const which of ['still', 'live'] as const) {
+    test(`on paper the ${which} picture is whole, at ${String(width)} pixels`, async ({ page }) => {
+      if (which === 'still') {
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await page.goto('/');
+      } else {
+        await liveHome(page);
+      }
+      await page.setViewportSize({ width, height: 1000 });
+      await page.emulateMedia({ media: 'print', reducedMotion: 'no-preference' });
+      const seen = await page.locator('#trace').evaluate((figure, live) => {
+        const picture = figure.querySelector(live ? 'canvas' : 'svg.trace-picture--wide');
+        const [paper, drawn] = [figure, picture ?? figure].map((each) =>
+          each.getBoundingClientRect(),
+        );
+        return {
+          left: (drawn?.left ?? 0) - (paper?.left ?? 0),
+          right: (paper?.right ?? 0) - (drawn?.right ?? 0),
+          bottom: (paper?.bottom ?? 0) - (drawn?.bottom ?? 0),
+          shape: (drawn?.width ?? 0) / (drawn?.height ?? 1),
+          // Printed while it is still being drawn in, it is not cut by that either.
+          moves: picture?.getAnimations().length,
+        };
+      }, which === 'live');
+      expect(seen.left).toBeGreaterThanOrEqual(0);
+      expect(seen.right).toBeGreaterThanOrEqual(0);
+      expect(seen.bottom).toBeGreaterThanOrEqual(0);
+      expect(seen.moves).toBe(0);
+      const shape = await page
+        .locator('#trace svg.trace-picture--wide')
+        .evaluate((svg: SVGSVGElement) => svg.viewBox.baseVal.width / svg.viewBox.baseVal.height);
+      expect(seen.shape).toBeCloseTo(shape, 1);
+    });
+  }
+}
+
 test('three presses leave no majority: the page says so, and there is no leader left to cut off', async ({
   page,
 }) => {

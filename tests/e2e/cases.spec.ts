@@ -369,3 +369,47 @@ for (const bug of ['forget-the-vote', 'trust-the-clock'] as const) {
     await expect(page.locator('#lab-announce')).toContainText(said);
   });
 }
+
+// As wide as the words of a sheet of A4 and of Letter.
+for (const width of [718, 740]) {
+  test(`on paper every line of the code is whole, and the bug’s lines are marked, at ${String(width)} pixels`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.emulateMedia({ media: 'print' });
+    let marks = 0;
+    for (const bug of CASE_ORDER) {
+      await page.goto(`/cases/${bug}`);
+      // The sheet is about 1,000 pixels high: the picture across it fits, the one down it does not.
+      const picture = page.locator('.run-pictures svg:visible').last();
+      await expect(picture).toHaveClass(/trace-picture--wide/);
+      expect((await picture.boundingBox())?.height ?? Infinity).toBeLessThan(500);
+      const pieces = await page.locator('.code').evaluateAll((all) =>
+        all.map((piece) => {
+          const edge = piece.getBoundingClientRect().right;
+          const text = document.createRange();
+          return {
+            past: [...piece.querySelectorAll('.code-same, .code-bug')].filter((lines) => {
+              text.selectNodeContents(lines);
+              return [...text.getClientRects()].some(({ right }) => right > edge);
+            }).length,
+            // A printer leaves the block of ink out: the mark on paper is a bar beside the lines.
+            marks: [...piece.querySelectorAll('.code-bug')].map((lines) => {
+              const { borderLeftWidth, borderLeftStyle, clipPath } = getComputedStyle(lines);
+              return `${borderLeftWidth} ${borderLeftStyle} ${clipPath}`;
+            }),
+          };
+        }),
+      );
+      expect(
+        pieces.map(({ past }) => past),
+        bug,
+      ).toEqual(pieces.map(() => 0));
+      for (const mark of pieces.flatMap((piece) => piece.marks)) {
+        expect(mark, bug).toBe('6px solid none');
+        marks += 1;
+      }
+    }
+    expect(marks).toBeGreaterThanOrEqual(CASE_ORDER.length);
+  });
+}

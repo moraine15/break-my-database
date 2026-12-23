@@ -390,3 +390,10 @@
     min-height: 5lh;
   }
 }
+
+/* On paper there is no edge to run on past: the whole picture, as wide as the sheet's words. */
+@media print {
+  [data-ui].trace-picture--wide {
+    width: 100%;
+  }
+}

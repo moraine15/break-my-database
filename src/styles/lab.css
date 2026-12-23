@@ -754,3 +754,15 @@ button.lab-control:active:not(:disabled) {
 .lab-fault button {
   align-self: end;
 }
+
+/* On paper the panels follow one another, each in one piece. */
+@media print {
+  .lab-grid {
+    display: block;
+  }
+
+  .panel {
+    margin-top: var(--gap);
+    break-inside: avoid;
+  }
+}
