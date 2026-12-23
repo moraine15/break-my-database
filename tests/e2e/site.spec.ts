@@ -365,6 +365,45 @@ test('keyboard focus shows a ring that stands out from the page', async ({ page 
   expect(contrast(focus.colour, focus.paper)).toBeGreaterThanOrEqual(3);
 });
 
+test('with reduced motion a change of state is there at once: no colour in between is ever shown', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/lab');
+  // The live page, at rest at its start: nothing else changes the badge.
+  await expect(page.locator('#lab-verdict')).toHaveText('No rule broken so far', {
+    timeout: 15_000,
+  });
+  await expect(page.locator('#lab-step')).toBeEnabled();
+  // By keyboard, so that the focus shows its ring.
+  await page.keyboard.press('Tab');
+  const seen = await page.evaluate(async () => {
+    const badge = document.getElementById('lab-verdict');
+    // A slider's own colour, which its ring starts from, is the browser's black.
+    const field = document.getElementById('lab-time');
+    if (badge === null || field === null) throw new Error('no badge or no field');
+    const looks = () => ({
+      ring: getComputedStyle(field).outlineColor,
+      badge: getComputedStyle(badge).color,
+    });
+    const before = looks();
+    field.focus();
+    badge.classList.toggle('is-broken');
+    // In the same task as the change, and then when any transition is long over.
+    const atOnce = looks();
+    const moving = document
+      .getAnimations()
+      .filter((animation) => animation instanceof CSSTransition).length;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    return { before, atOnce, moving, after: looks() };
+  });
+  // Both change, or this would show nothing.
+  expect(seen.after.badge).not.toBe(seen.before.badge);
+  expect(seen.after.ring).not.toBe(seen.before.ring);
+  expect(seen.atOnce).toEqual(seen.after);
+  expect(seen.moving).toBe(0);
+});
+
 for (const path of ['/', '/lab']) {
   test(`every focusable element on ${path} shows a ring that stands out from what is behind it`, async ({
     page,

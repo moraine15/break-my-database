@@ -438,6 +438,11 @@ a:hover {
   font-size: var(--step-small);
 }
 
+/*
+ * No transition at all, and not a very short one: `transition-property` is `all` until a rule says
+ * otherwise, so a duration here, however short, would give every change of style on every element a
+ * transition, and what is painted or read in that moment is a colour between the old and the new.
+ */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -445,6 +450,6 @@ a:hover {
     animation-duration: 1ms !important;
     animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 1ms !important;
+    transition: none !important;
   }
 }

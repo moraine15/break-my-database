@@ -328,11 +328,14 @@ test.describe('the preview on /cases', () => {
       page
         .locator('.preview')
         .first()
-        .evaluate((picture) => getComputedStyle(picture).transitionDuration.split(', ')[0] ?? '');
+        .evaluate((picture) => {
+          const { transitionProperty, transitionDuration } = getComputedStyle(picture);
+          return transitionProperty === 'none' ? 'none' : (transitionDuration.split(', ')[0] ?? '');
+        });
     await page.goto('/cases');
     expect(await fade()).toBe('0.24s');
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    expect(await fade()).toBe('0.001s');
+    expect(await fade()).toBe('none');
   });
 });
 
