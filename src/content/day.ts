@@ -1,4 +1,4 @@
-/** A day as the pages write it: "2026-12-30" as "30 December 2026", its number kept to its month. */
+/** A day as the pages write it: "2026-12-30" as "30 December 2026", the 30 kept to its month. */
 export const written = (day: string): string =>
   new Date(`${day}T00:00:00Z`)
     .toLocaleDateString('en-GB', {

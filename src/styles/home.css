@@ -441,8 +441,8 @@
   }
 }
 
-/* A low window, a small laptop's or a phone's: less air above the folders, so that the answer and the
-   start of the trace stand in it with the button. */
+/* A low window, a small laptop's or a phone's: less air above the folders, so that the answer and
+   the start of the trace stand in it with the button. */
 @media (max-height: 55.99rem) {
   .hero {
     padding-top: var(--space-4);

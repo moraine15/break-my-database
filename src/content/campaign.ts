@@ -23,7 +23,7 @@ export const campaign: Campaign = recorded;
 
 const grouped = (count: number): string => count.toLocaleString('en');
 
-/** What a campaign found, in a sentence that stands after its size: the pages and the README say it. */
+/** What a campaign found: the sentence that stands after its size, on the pages and in the README. */
 export function whatItFound({ failed, undecided }: Campaign): string {
   if (failed > 0) {
     const left =

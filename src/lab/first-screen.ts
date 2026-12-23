@@ -89,9 +89,9 @@ export interface Checked {
 /**
  * What the caption may say of the checks at the run's newest moment; `waiting` until they have
  * spoken of what is to be said. While the run plays that is what the last cut led to, once it is
- * settled: a verdict given since then covers it, and stands until the next one, a quarter of a second
- * later at the most, which would pause the run where it failed. While the run rests it is the moment
- * it rests at, cut or no cut.
+ * settled: a verdict given since then covers it, and stands until the next one, about a quarter of
+ * a second later. That one would pause the run where it failed. While the run rests it is the
+ * moment it rests at, cut or no cut.
  */
 export function checksSay(
   checked: Checked | null,

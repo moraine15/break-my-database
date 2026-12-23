@@ -26,8 +26,8 @@ export interface LiveCaption {
   /** Who leads now, by the rule of leads.ts. */
   leader(): NodeId | null;
   /**
-   * When what the last cut led to was settled: the election of the next leader, or the cut itself if
-   * it left no majority to elect one. Null before the first cut, and until then.
+   * When what the last cut led to was settled: the election of the next leader, or the cut itself
+   * if it left no majority to elect one. Null before the first cut, and until then.
    */
   settledAt(): Micros | null;
   /**
