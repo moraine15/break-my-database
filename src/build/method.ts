@@ -1,4 +1,3 @@
-import type { Campaign } from '../content/campaign.ts';
 import type { Operation } from '../engine/clients/history.ts';
 import { micros } from '../engine/kernel/units.ts';
 import type { Micros } from '../engine/kernel/units.ts';
@@ -7,10 +6,12 @@ import { opText, resultText, seconds, seedText } from '../engine/record/print.ts
 import { createRun, SERVERS } from '../engine/run.ts';
 import type { RunDescription } from '../engine/run.ts';
 import { KNOWN_RUNS } from '../engine/search/known.ts';
+import { STRETCH } from '../lab/first-screen.ts';
 import { caption, picture } from '../picture/model.ts';
 import type { Picture } from '../picture/model.ts';
 import { curly } from '../picture/words.ts';
 import { recordedRun } from './recorded-run.ts';
+import type { RecordedRun } from './recorded-run.ts';
 
 // What the build works out for the method page: the recorded run beside the railway's timetable,
 // and a history of four operations in which one answer cannot be explained.
@@ -23,20 +24,31 @@ export interface RecordedPicture {
   readonly title: string;
   /** What the window shows, in the words of every page that shows this run. */
   readonly said: string;
+  /** What the five rules and the checker said of the whole recording. */
+  readonly checks: string;
   readonly picture: Picture;
   readonly from: Micros;
   /** The Lab with this run in it, stopped where the picture starts. */
   readonly href: string;
 }
 
+/** The pages have words for a recording in which every check held, and for no other. */
+function checksOf({ trace, linearizable }: RecordedRun): string {
+  if (trace.some(({ kind }) => kind === 'violation') || linearizable.kind !== 'linearizable') {
+    throw new Error('the pages say that every check held in the recorded run, and one did not');
+  }
+  return 'No rule broken in this run, and one order explains every answer.';
+}
+
 /**
- * The recorded run as the home page draws it, from the tenth of a second before the leader is cut
- * off, for seven tenths: the cut, the election and the first answers after it.
+ * The recorded run as the home page and the method page draw it, from the tenth of a second before
+ * the leader is cut off, for as long as the live picture shows (first-screen.ts): the cut, the
+ * election and the first answers after it.
  */
 export function recordedPicture(): RecordedPicture {
   const run = recordedRun();
   const from = micros(Math.floor((run.cutAt - TENTH) / TENTH) * TENTH);
-  const to = micros(from + 7 * TENTH);
+  const to = micros(from + STRETCH);
   const seed = seedText(run.description.seed);
   const tenths = (time: number): string => (time / (10 * TENTH)).toFixed(1);
 
@@ -51,6 +63,7 @@ export function recordedPicture(): RecordedPicture {
     seed,
     title: `The trace of run ${seed}, from ${tenths(from)}\u00a0s to ${tenths(to)}\u00a0s`,
     said: caption(run, { from, to }),
+    checks: checksOf(run),
     picture: picture(run.trace, SERVERS, { from, to, heartbeats: false }),
     from,
     href: `/lab#r=${encodeRunLink(link)}`,
@@ -167,16 +180,4 @@ export function downFor(): string {
     throw new Error('the known run of "forget-the-vote" is not a crash and a restart');
   }
   return ((restart.at - crash.at) / MILLISECOND).toFixed(1);
-}
-
-/** What the last campaign of random faults found. The page has words for a clean one only. */
-export function campaignSaid({ failed, undecided }: Campaign): string {
-  if (failed > 0) {
-    throw new Error(
-      `the method page says that the last campaign was clean, and ${String(failed)} of its seeds failed`,
-    );
-  }
-  return undecided === 0
-    ? 'It broke no rule, and every history could be explained by one order of its operations.'
-    : `It broke no rule, and every history but ${String(undecided)}, which the checker did not decide, could be explained by one order of its operations.`;
 }

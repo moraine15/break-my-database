@@ -1,6 +1,7 @@
 ---
-import { itinerary, inWords, numbers, outcome, slipRuns } from '../../build/runs.ts';
-import { campaign } from '../../content/campaign.ts';
+import { itinerary, inWords, numbers, slipRuns } from '../../build/runs.ts';
+import { campaign, whatItFound } from '../../content/campaign.ts';
+import { written } from '../../content/day.ts';
 import { tests } from '../../content/tests.ts';
 import { lasting } from '../../picture/words.ts';
 
@@ -10,15 +11,6 @@ import { lasting } from '../../picture/words.ts';
 const { events, answered, tests: all, caught, bugs, hunted, recovery } = numbers();
 const { code, build, browser } = tests.sums;
 const count = (value: number) => value.toLocaleString('en');
-
-const date = new Date(`${campaign.day}T00:00:00Z`)
-  .toLocaleDateString('en-GB', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC',
-  })
-  .replace(' ', '\u00a0');
 
 const figures: readonly { figure: string; caption: string; seed?: string }[] = [
   {
@@ -31,7 +23,7 @@ const figures: readonly { figure: string; caption: string; seed?: string }[] = [
   },
   {
     figure: count(campaign.seeds),
-    caption: `seeds in the last recorded campaign of random faults, on ${date}. ${outcome()}`,
+    caption: `seeds in the last recorded campaign of random faults, on ${written(campaign.day)}. ${whatItFound(campaign)}`,
   },
   {
     figure: count(all),

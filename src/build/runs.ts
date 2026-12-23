@@ -1,5 +1,3 @@
-import { campaign } from '../content/campaign.ts';
-import type { Campaign } from '../content/campaign.ts';
 import { tests } from '../content/tests.ts';
 import type { Linearizability } from '../engine/check/linearizable.ts';
 import type { Operation } from '../engine/clients/history.ts';
@@ -285,16 +283,6 @@ function count(): Numbers {
     hunted: known.filter(({ found }) => found.by === 'hunt').length,
     recovery: newLeaderWins(run).at - run.cutAt,
   };
-}
-
-/** How the last campaign of random faults ended, in one sentence. */
-export function outcome({ failed, undecided }: Campaign = campaign): string {
-  if (undecided > 0) {
-    return `${failed.toLocaleString('en')} failed, and ${counted(undecided, 'was', 'were')} not decided.`;
-  }
-  return failed === 0
-    ? 'None broke a rule, and every history could be explained by one order of its operations.'
-    : `${failed.toLocaleString('en')} failed.`;
 }
 
 let slips: readonly SlipRun[] | undefined;

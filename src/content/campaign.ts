@@ -20,3 +20,19 @@ export interface Campaign {
 }
 
 export const campaign: Campaign = recorded;
+
+const grouped = (count: number): string => count.toLocaleString('en');
+
+/** What a campaign found, in a sentence that stands after its size: the pages and the README say it. */
+export function whatItFound({ failed, undecided }: Campaign): string {
+  if (failed > 0) {
+    const left =
+      undecided === 0
+        ? ''
+        : `, and the checker did not decide ${grouped(undecided)} of the histories`;
+    return `In ${grouped(failed)} of its seeds a run failed${left}.`;
+  }
+  const but =
+    undecided === 0 ? '' : ` but ${grouped(undecided)}, which the checker did not decide,`;
+  return `It broke no rule, and every history${but} could be explained by one order of its operations.`;
+}

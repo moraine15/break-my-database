@@ -1,13 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { campaignSaid, downFor, recordedPicture, workedHistory } from '../../src/build/method.ts';
-import { campaign } from '../../src/content/campaign.ts';
+import { recordedRun } from '../../src/build/recorded-run.ts';
+import { downFor, recordedPicture, workedHistory } from '../../src/build/method.ts';
+import { campaign, whatItFound } from '../../src/content/campaign.ts';
 import { SEEDS_TRIED_ON_ENGINE, SEEDS_WITHOUT_A_FAILURE } from '../../src/content/cases.ts';
 import { decodeRunLink } from '../../src/engine/record/link.ts';
 import { createRun, ENGINE_VERSION } from '../../src/engine/run.ts';
 import { createRng } from '../../src/engine/kernel/rng.ts';
 import { KEYS } from '../../src/engine/kv/store.ts';
 import { KNOWN_RUNS } from '../../src/engine/search/known.ts';
+import { STRETCH } from '../../src/lab/first-screen.ts';
 import { validHistory, withImpossibleRead } from '../engine/check/drawn.ts';
 
 // What the build works out for the method page, and the numbers in its words that no value of the
@@ -63,7 +65,17 @@ describe('the worked history', { timeout: 60_000 }, () => {
   });
 });
 
-describe('the recorded run on the method page', { timeout: 60_000 }, () => {
+describe('the recorded run on the method page and the home page', { timeout: 60_000 }, () => {
+  it('is drawn for as long as the live picture shows, and said to have held every check', () => {
+    const { picture, checks } = recordedPicture();
+    expect(picture.to - picture.from).toBe(STRETCH);
+    expect(checks).toBe('No rule broken in this run, and one order explains every answer.');
+    const run = createRun(recordedRun().description);
+    run.runUntil(recordedRun().until);
+    const { violations, linearizable } = run.verdict();
+    expect([violations, linearizable.kind]).toEqual([[], 'linearizable']);
+  });
+
   it('opens in the Lab where the picture starts, before the leader is cut off', () => {
     const { from, href } = recordedPicture();
     const read = decodeRunLink(href.replace('/lab#r=', ''));
@@ -77,20 +89,20 @@ describe('the recorded run on the method page', { timeout: 60_000 }, () => {
   });
 });
 
-describe('what the page says of the last campaign', () => {
-  it('says that nothing failed only when nothing did', () => {
-    expect(campaignSaid({ ...campaign, failed: 0, undecided: 0 })).toBe(
+describe('what the pages and the README say of the last campaign', () => {
+  const said = (failed: number, undecided: number): string =>
+    whatItFound({ ...campaign, failed, undecided });
+
+  it('is that nothing failed only when nothing did, and how many were not decided', () => {
+    expect(said(0, 0)).toBe(
       'It broke no rule, and every history could be explained by one order of its operations.',
     );
-    expect(() => campaignSaid({ ...campaign, failed: 1 })).toThrow('1 of its seeds failed');
-  });
-
-  it('says how many histories were not decided', () => {
-    expect(campaignSaid({ ...campaign, failed: 0, undecided: 1 })).toBe(
-      'It broke no rule, and every history but 1, which the checker did not decide, could be explained by one order of its operations.',
+    expect(said(0, 1_200)).toBe(
+      'It broke no rule, and every history but 1,200, which the checker did not decide, could be explained by one order of its operations.',
     );
-    expect(campaignSaid({ ...campaign, failed: 0, undecided: 3 })).toBe(
-      'It broke no rule, and every history but 3, which the checker did not decide, could be explained by one order of its operations.',
+    expect(said(3, 0)).toBe('In 3 of its seeds a run failed.');
+    expect(said(1, 2)).toBe(
+      'In 1 of its seeds a run failed, and the checker did not decide 2 of the histories.',
     );
   });
 });

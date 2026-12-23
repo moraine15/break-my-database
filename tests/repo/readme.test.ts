@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { inWords } from '../../src/build/runs.ts';
-import { campaign } from '../../src/content/campaign.ts';
+import { campaign, whatItFound } from '../../src/content/campaign.ts';
 import { SEEDS_WITHOUT_A_FAILURE } from '../../src/content/cases.ts';
 import { tests } from '../../src/content/tests.ts';
 import type { TestCounts } from '../../src/content/tests.ts';
@@ -81,16 +81,11 @@ describe('the numbers in the README', () => {
   });
 
   it('are, for the last campaign, those in src/content/campaign.json', () => {
-    const { seeds, events, operations, failed, undecided } = campaign;
+    const { seeds, events, operations } = campaign;
     const says = `The last recorded campaign ran ${grouped(seeds)} seeds, ${grouped(events)} events and ${grouped(operations)} answered operations.`;
     expect(readme.includes(says), `the README must say: ${says}`).toBe(true);
-    // What the campaign found, in the sentence after its size.
-    const found =
-      failed > 0
-        ? `In ${grouped(failed)} of the seeds a run failed: docs/found-bugs.md has what was wrong.`
-        : undecided > 0
-          ? `It broke no rule. The checker could not decide ${grouped(undecided)} of the histories; every other one was linearizable.`
-          : 'It broke no rule, and every history was linearizable.';
+    // What the campaign found, in the pages' own sentence.
+    const found = whatItFound(campaign);
     expect(readme.includes(`${says} ${found}`), `after it, the README must say: ${found}`).toBe(
       true,
     );

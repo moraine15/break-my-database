@@ -79,22 +79,22 @@ The reasons for the other main choices are in [`docs/decisions`](docs/decisions)
 | [`tests/e2e`](tests/e2e)                                                                                                 | 326   | Chromium, Firefox and WebKit compute three whole runs exactly as Node does. The Lab works by keyboard, a copied link replays to the same moment, every page passes the axe accessibility checker, and no page breaks the content policy.                        |
 | [`tests/live`](tests/live)                                                                                               | 6     | The deployed site sends the headers this repository says it does. Runs after each deployment and once a week.                                                                                                                                                   |
 
-On every pull request and every push to `main`, CI runs `pnpm check` and then 90 seconds of seeds with random faults. Every night it runs 25 minutes more, from seeds that no earlier night has run. The last recorded campaign ran 10,000 seeds, 599,974,023 events and 39,608,573 answered operations. It broke no rule, and every history was linearizable.
+On every pull request and every push to `main`, CI runs `pnpm check` and then 90 seconds of seeds with random faults. Every night it runs 25 minutes more, from seeds that no earlier night has run. The last recorded campaign ran 10,000 seeds, 599,974,023 events and 39,608,573 answered operations. It broke no rule, and every history could be explained by one order of its operations.
 
 ## The eight planted bugs
 
 Each breaks or bends one part of the Raft paper and is switched on by its name ([`raft/bugs.ts`](src/engine/raft/bugs.ts)). The last column says what catches it first in its known run, which `pnpm trace --known <name>` prints.
 
-| Bug                    | The mistake                                                                                     | What catches it                                        |
-| ---------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| `vote-for-anyone`      | A vote is granted without comparing logs (5.4.1).                                               | Rule: leader completeness                              |
-| `count-old-terms`      | A leader commits an entry of an earlier term by counting its copies (5.4.2, Figure 8).          | Rule: leader completeness                              |
-| `forget-the-vote`      | A granted vote is not saved, so it does not survive a crash (5.2, Figure 2).                    | Rule: one leader per term                              |
-| `answer-before-saving` | A follower answers for new entries before they are safe on its disk (Figure 2).                 | Rule: acknowledged write kept                          |
-| `read-from-memory`     | A leader answers a read from its own memory without confirming that it still leads (section 8). | The checker: a stale read                              |
-| `trust-the-clock`      | A leader answers reads under a time lease, correct only while clocks agree (section 8).         | The checker: a stale read                              |
-| `apply-twice`          | A retried request is not recognised, so it can be applied twice (section 8).                    | The checker: a change reported as failed that happened |
-| `keep-the-wrong-tail`  | A follower keeps its own entry where the leader’s log has another of a different term (5.3).    | Rule: state machine safety                             |
+| Bug                    | The mistake                                                                                             | What catches it                                        |
+| ---------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `vote-for-anyone`      | A vote is granted without comparing logs (5.4.1).                                                       | Rule: leader completeness                              |
+| `count-old-terms`      | A leader commits an entry of an earlier term by counting its copies (5.4.2, Figure 8).                  | Rule: leader completeness                              |
+| `forget-the-vote`      | A granted vote is not saved, so it does not survive a crash (5.2, Figure 2).                            | Rule: one leader per term                              |
+| `answer-before-saving` | A follower answers for new entries before they are safe on its disk (Figure 2).                         | Rule: acknowledged write kept                          |
+| `read-from-memory`     | A leader answers a read from its own memory without confirming that it still leads (section 8).         | The checker: a stale read                              |
+| `trust-the-clock`      | A leader answers reads under a time lease, which fails when the clocks drift too far apart (section 8). | The checker: a stale read                              |
+| `apply-twice`          | A retried request is not recognised, so it can be applied twice (section 8).                            | The checker: a change reported as failed that happened |
+| `keep-the-wrong-tail`  | A follower keeps its own entry where the leader’s log has another of a different term (5.3).            | Rule: state machine safety                             |
 
 The sections are those of Ongaro and Ousterhout, “In Search of an Understandable Consensus Algorithm”, extended version. Three of the bugs break none of the five rules, so only the checker sees them.
 

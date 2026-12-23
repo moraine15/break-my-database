@@ -7,12 +7,10 @@ import {
   inWords,
   itinerary,
   numbers,
-  outcome,
   slipRuns,
   verdictWords,
 } from '../../src/build/runs.ts';
 import type { Itinerary, Numbers, SlipRun } from '../../src/build/runs.ts';
-import { campaign } from '../../src/content/campaign.ts';
 import { tests } from '../../src/content/tests.ts';
 import type { Violation } from '../../src/engine/check/invariants.ts';
 import { KEYS } from '../../src/engine/kv/store.ts';
@@ -258,21 +256,5 @@ describe('the runs of the home page', { timeout: 120_000 }, () => {
     expect(many(3_934, 'operation')).toBe('3,934 operations');
     expect(many(1, 'fault', 'faults and repairs')).toBe('1 fault');
     expect(many(74, 'fault', 'faults and repairs')).toBe('74 faults and repairs');
-  });
-
-  describe('the outcome of the campaign', () => {
-    const clean =
-      'None broke a rule, and every history could be explained by one order of its operations.';
-
-    it('is the clean sentence only where nothing failed and nothing was left undecided', () => {
-      expect(outcome({ ...campaign, failed: 0, undecided: 0 })).toBe(clean);
-      expect(outcome({ ...campaign, failed: 3, undecided: 0 })).toBe('3 failed.');
-      expect(outcome({ ...campaign, failed: 0, undecided: 2 })).toBe(
-        '0 failed, and 2 were not decided.',
-      );
-      expect(outcome({ ...campaign, failed: 1, undecided: 1 })).toBe(
-        '1 failed, and 1 was not decided.',
-      );
-    });
   });
 });

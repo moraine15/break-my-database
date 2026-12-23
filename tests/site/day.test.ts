@@ -3,8 +3,8 @@ import { dayOf, written } from '../../src/content/day.ts';
 
 describe('a day as the pages write it', () => {
   it('is the day in words', () => {
-    expect(written('2026-12-30')).toBe('30 December 2026');
-    expect(written('2027-01-02')).toBe('2 January 2027');
+    expect(written('2026-12-30')).toBe('30\u00a0December 2026');
+    expect(written('2027-01-02')).toBe('2\u00a0January 2027');
   });
 
   it('is the day of a moment in the moment’s own zone, not in the machine’s or in UTC', () => {

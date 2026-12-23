@@ -1,13 +1,14 @@
 ---
-import { campaignSaid, downFor, recordedPicture, workedHistory } from '../build/method.ts';
+import { downFor, recordedPicture, workedHistory } from '../build/method.ts';
 import { onGitHub } from '../build/repository.ts';
+import { inWords } from '../build/runs.ts';
 import CodeLink from '../components/CodeLink.astro';
 import Picture from '../components/Picture.astro';
 import PictureCredit from '../components/PictureCredit.astro';
 import Published from '../components/Published.astro';
 import TracePicture from '../components/TracePicture.astro';
 import TraceKey from '../components/lab/TraceKey.astro';
-import { campaign } from '../content/campaign.ts';
+import { campaign, whatItFound } from '../content/campaign.ts';
 import { cases, SEEDS_WITHOUT_A_FAILURE } from '../content/cases.ts';
 import { tests } from '../content/tests.ts';
 import type { InvariantName } from '../engine/check/invariants.ts';
@@ -30,25 +31,7 @@ const grouped = (count: number) => count.toLocaleString('en');
 const inMilliseconds = (time: number) => String(time / 1_000);
 const electionWait = `${inMilliseconds(ELECTION_MIN)} to ${inMilliseconds(ELECTION_MAX)}\u00a0ms`;
 
-/** How a sentence says a small number. */
-const spelled = (count: number) => {
-  const word = [
-    'zero',
-    'one',
-    'two',
-    'three',
-    'four',
-    'five',
-    'six',
-    'seven',
-    'eight',
-    'nine',
-    'ten',
-  ][count];
-  if (word === undefined) throw new Error(`the method page has no word for ${String(count)}`);
-  return word;
-};
-const majority = spelled(Math.floor(SERVERS / 2) + 1);
+const majority = inWords(Math.floor(SERVERS / 2) + 1);
 
 // By name, so that a rule without its words does not compile.
 const rules: Record<InvariantName, string> = {
@@ -56,7 +39,7 @@ const rules: Record<InvariantName, string> = {
   'log-matching': 'two logs with the same entry at one position agree on everything before it.',
   'state-machine-safety': 'no two servers apply different commands at the same position.',
   'leader-completeness': 'a new leader holds every entry committed in an earlier term.',
-  'acknowledged-write-kept': `a write a client was told about is on at least ${majority} of the ${spelled(SERVERS)} servers.`,
+  'acknowledged-write-kept': `a write a client was told about is on at least ${majority} of the ${inWords(SERVERS)} servers.`,
 };
 const named = (rule: InvariantName) => capital(invariantWords(rule));
 
@@ -310,7 +293,7 @@ const headline = 'How a run is made and checked';
         whether each message sets out, when it is due, and in how many copies. A copy is lost on its
         way, in <CodeLink path="src/engine/kernel/sim.ts" name="kernel/sim.ts" />, if its link is
         cut or its server is down when it is due. A fault can cut any of the{' '}
-        {spelled((SERVERS * (SERVERS - 1)) / 2)} links between the {spelled(SERVERS)} servers. It
+        {inWords((SERVERS * (SERVERS - 1)) / 2)} links between the {inWords(SERVERS)} servers. It
         never cuts a client off: if clients could not reach a leader the other servers no longer
         hear, a stale read could never be seen.
       </p>
@@ -323,7 +306,7 @@ const headline = 'How a run is made and checked';
       <p>
         A client’s write becomes an entry in the leader’s log. The leader answers when {majority} of
         the
-        {spelled(SERVERS)} servers have the entry on disk. A read goes through the log in the same
+        {inWords(SERVERS)} servers have the entry on disk. A read goes through the log in the same
         way, so a leader that has been replaced cannot answer it with an old value.
       </p>
       <p>
@@ -446,7 +429,7 @@ const headline = 'How a run is made and checked';
       </p>
       <p>
         The last recorded campaign, with no bug switched on, ran {grouped(campaign.seeds)} seeds and
-        {grouped(campaign.events)} events. {campaignSaid(campaign)} The two mistakes found so far,
+        {grouped(campaign.events)} events. {whatItFound(campaign)} The two mistakes found so far,
         one in a check and one in a planted bug, were both first seen by reading;
         <CodeLink path="docs/found-bugs.md" name="docs/found-bugs.md" /> tells how.
       </p>
@@ -496,8 +479,8 @@ const headline = 'How a run is made and checked';
     <h2>What it leaves out</h2>
     <div class="halves">
       <p>
-        There are always {spelled(SERVERS)} servers, {spelled(CLIENTS)} clients and{' '}
-        {spelled(KEYS.length)} keys. Servers cannot join or leave a cluster, and the log is never
+        There are always {inWords(SERVERS)} servers, {inWords(CLIENTS)} clients and{' '}
+        {inWords(KEYS.length)} keys. Servers cannot join or leave a cluster, and the log is never
         compacted: a server that restarts applies its log again from the first entry.
       </p>
       <p>
