@@ -2,6 +2,7 @@
 import { itinerary, inWords, numbers, outcome, slipRuns } from '../../build/runs.ts';
 import { campaign } from '../../content/campaign.ts';
 import { tests } from '../../content/tests.ts';
+import { lasting } from '../../picture/words.ts';
 
 // The figures in one column, aligned on the decimal point: a figure's whole part ends where the
 // others' do, and what comes after the point stands in a column of its own.
@@ -41,7 +42,7 @@ const figures: readonly { figure: string; caption: string; seed?: string }[] = [
     caption: `planted bugs caught, of\u00a0${count(bugs)}. Random faults found\u00a0${count(hunted)}; the others needed a run aimed at them`,
   },
   {
-    figure: (recovery / 1_000_000).toFixed(2),
+    figure: lasting(recovery),
     caption: 'seconds of simulated time from the cut to a new leader, in run',
     seed: itinerary().seed,
   },

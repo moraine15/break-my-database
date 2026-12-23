@@ -12,7 +12,8 @@ import type { TraceEvent } from '../engine/record/trace.ts';
 import { CHAOS, createRun, ENGINE_VERSION } from '../engine/run.ts';
 import type { RunDescription, Verdict } from '../engine/run.ts';
 import { KNOWN_RUNS } from '../engine/search/known.ts';
-import { moment, name } from './case-values.ts';
+import { capital, moment } from '../picture/words.ts';
+import { name } from './case-values.ts';
 import { casePages } from './cases.ts';
 import { recordedRun, SEED } from './recorded-run.ts';
 import type { RecordedRun } from './recorded-run.ts';
@@ -39,10 +40,7 @@ export function inWords(count: number): string {
   return words;
 }
 /** The same at the start of a sentence: "Eight". */
-export function atTheStart(count: number): string {
-  const words = inWords(count);
-  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
-}
+export const atTheStart = (count: number): string => capital(inWords(count));
 
 /** A count with what is counted: "1 fault", "2,000 faults". */
 export function counted(count: number, one: string, more = `${one}s`): string {
