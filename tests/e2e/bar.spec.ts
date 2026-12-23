@@ -177,7 +177,7 @@ test('the focus ring of a link in the Lab’s bar is seen on all four sides', as
   }
 });
 
-test('the bar wraps where the reader’s own font is very large, and the page stays as wide as the window', async ({
+test('the bar wraps where the reader’s own font is very large, and its links stay in the window', async ({
   page,
 }) => {
   const browser = await page.context().newCDPSession(page);
