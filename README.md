@@ -4,7 +4,7 @@ A replicated database that runs in your browser, built to be broken: you cut its
 
 Live at <https://breakmydb.piercejosse.my.id>.
 
-https://github.com/user-attachments/assets/09e8ef1a-c1c5-46d6-9113-9955260d6495
+https://github.com/user-attachments/assets/544b1927-d045-4233-8bd9-b699c929ddf1
 
 The video, in order: n4, the leader of a healthy run, is cut off and n5 is elected; then another run is loaded, led by n3 and with the bug `trust-the-clock` switched on, plays until a client reads an old value, and is taken back to before its faults.
 
