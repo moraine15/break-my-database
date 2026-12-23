@@ -170,7 +170,8 @@ const look: Look = {
   window: 'rgb(200, 200, 190)',
 };
 
-// A small drawing in the geometry's shape: its paths in the SVG's order, three of them cut to the frame.
+// A small drawing in the geometry's shape: its paths in the SVG's order, three of them cut to the
+// frame.
 const drawing: Drawing = {
   width: 400,
   height: 200,

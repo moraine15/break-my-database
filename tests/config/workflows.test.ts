@@ -126,7 +126,8 @@ describe('CI workflows', () => {
       }
     });
 
-    // The run number is read from the environment, so each night starts from seeds no night before ran.
+    // The run number is read from the environment, so each night starts from seeds no night before
+    // ran.
     it('fuzzes for 25 minutes from a first seed that moves with the run number', () => {
       expect(scripts(read('fuzz.yml'))).toContain(
         'node tools/fuzz.ts --seconds 1500 --from $(( GITHUB_RUN_NUMBER * 100000 ))',

@@ -17,8 +17,8 @@ import type { Failure, Trial } from './hunt.ts';
 // fault can be left out on its own. Then the faults after the time it fails by are left out.
 // Then delta debugging: the list without one chunk of faults, the chunk halving down to one fault,
 // a smaller list kept whenever it still fails the same way, until no single fault can be left
-// out. Last, the run without message chaos. Every candidate is one run without a trace (a trial, hunt.ts),
-// and a step object runs one at a time, whole or a slice at a time.
+// out. Last, the run without message chaos. Every candidate is one run without a trace (a trial,
+// hunt.ts), and a step object runs one at a time, whole or a slice at a time.
 
 export interface Shrunk {
   /** Schedule off, the faults that are still needed listed. */

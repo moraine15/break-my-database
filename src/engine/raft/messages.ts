@@ -22,7 +22,10 @@ export type PeerMessage =
       /** The leader's clock when it sent this; only with the planted bug "trust-the-clock". */
       readonly stamp?: Micros;
     }
-  /** `index`: on success the last position now known to match; on refusal the last position of the follower's log. */
+  /**
+   * `index`: on success the last position now known to match; on refusal the last position of the
+   * follower's log.
+   */
   | {
       readonly kind: 'append-result';
       readonly term: Term;

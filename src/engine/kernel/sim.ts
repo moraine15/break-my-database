@@ -113,9 +113,15 @@ export interface Sim<M, S> {
   /** The streams the layer above draws from. The network and chaos streams stay inside. */
   random(stream: 'timers' | 'clients'): Draws;
   fingerprint(): number;
-  /** For a fault from outside. It takes effect at now + 1, ahead of every other event at that instant. Never throws. */
+  /**
+   * For a fault from outside. It takes effect at now + 1, ahead of every other event at that
+   * instant. Never throws.
+   */
   inject(fault: Fault): InjectResult;
-  /** Every fault of this run with its time, the ones it was created with and the injected ones, in the order they take effect. */
+  /**
+   * Every fault of this run with its time, the ones it was created with and the injected ones, in
+   * the order they take effect.
+   */
   interventions(): readonly Intervention[];
   /** Everything the sim holds, as a value that later steps do not change. */
   snapshot(): SimSnapshot<M, S>;

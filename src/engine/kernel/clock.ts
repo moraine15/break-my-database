@@ -14,7 +14,10 @@ export interface Clocks {
   setRate(node: NodeId, now: Micros, partsPerMillion: number): void;
   /** The rate the node's clock runs at now, in parts per million. */
   rate(node: NodeId): number;
-  /** True time until the node's clock has moved on by `localDelay`, rounded up, so a timer never fires early by the clock that set it. */
+  /**
+   * True time until the node's clock has moved on by `localDelay`, rounded up, so a timer never
+   * fires early by the clock that set it.
+   */
   trueDelay(node: NodeId, localDelay: Micros): Micros;
   snapshot(): ClocksSnapshot;
   restore(snapshot: ClocksSnapshot): void;

@@ -165,7 +165,10 @@ async function draw(
   }
 }
 
-/** The folder the repository's picture goes to, null for the site's own pictures, or undefined for anything else. */
+/**
+ * The folder the repository's picture goes to, null for the site's own pictures, or undefined for
+ * anything else.
+ */
 export function folderAsked(args: readonly string[]): string | null | undefined {
   const [option, folder, ...more] = args;
   if (option === undefined) return null;

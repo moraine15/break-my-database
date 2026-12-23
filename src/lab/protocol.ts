@@ -27,7 +27,8 @@ import type { Failure } from '../engine/search/hunt.ts';
 //   the last slice posts its `trace-batch`, `replayed`, and then `state` and `cluster` at the link's
 //   moment; then comes the `verdict`. A `cancel` stops the replay where it is: `state` and
 //   `cluster` there, then `verdict`, and no `replayed`.
-// - A start some way into the run (`events` over 0) goes there as a link does, and in the same order,
+// - A start some way into the run (`events` over 0) goes there as a link does, and in the same
+// order,
 //   with `started` (opened 'fresh') and no `replayed`: there is no fingerprint to compare. What acts
 //   on the run waits until it is there, so the page may send `play` at once.
 // - The end of a run: the slice that reaches it posts its `trace-batch`, a `state` with `ending` set
@@ -135,8 +136,8 @@ export type FromWorker =
       readonly undecided: number;
       /**
        * How many faults the smallest failing run has, and how it fails. Null when no seed failed;
-       * for a hunt cancelled while shrinking, the smallest run found until then, which is not loaded.
-       * The seed that failed is the last one tried: `from` + `tried` - 1.
+       * for a hunt cancelled while shrinking, the smallest run found until then, which is not
+       * loaded. The seed that failed is the last one tried: `from` + `tried` - 1.
        */
       readonly faults: number | null;
       readonly failure: Failure | null;

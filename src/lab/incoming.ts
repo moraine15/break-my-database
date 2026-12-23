@@ -96,7 +96,8 @@ export function cleanFault(value: unknown): Fault | null {
 /**
  * A description from the page, rebuilt from its known fields, or null when it is not shaped like
  * one; `checkDescription` then says whether it can run. A for..of gives a hole in its faults as
- * undefined, so a hole is seen; at most MAX_INTERVENTIONS + 1 turns, since checkDescription refuses a longer list.
+ * undefined, so a hole is seen; at most MAX_INTERVENTIONS + 1 turns, since checkDescription refuses
+ * a longer list.
  */
 export function cleanDescription(value: unknown): RunDescription | null {
   if (!isRecord(value)) {

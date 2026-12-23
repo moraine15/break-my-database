@@ -119,7 +119,10 @@ export function createTrial(description: RunDescription): Trial {
  */
 export const WHOLE_TRIAL = 3;
 
-/** Runs a description without a trace until it breaks a rule or ends, and says how it failed, or undefined. */
+/**
+ * Runs a description without a trace until it breaks a rule or ends, and says how it failed, or
+ * undefined.
+ */
 export function failureOf(description: RunDescription): Failure | undefined {
   const trial = createTrial(description);
   for (let turn = 0; turn < WHOLE_TRIAL && !trial.done(); turn += 1) {
@@ -149,9 +152,9 @@ function between(value: number, low: number, high: number): boolean {
 }
 
 /**
- * Seeds `from`, `from + 1`, ... (the low half; the high half is 0), `seeds` of them at most, and none
- * past the last seed. A budget that is not a whole number, or a first seed that is no seed, leaves
- * nothing to try.
+ * Seeds `from`, `from + 1`, ... (the low half; the high half is 0), `seeds` of them at most, and
+ * none past the last seed. A budget that is not a whole number, or a first seed that is no seed,
+ * leaves nothing to try.
  */
 export function createHunt(options: {
   readonly plantedBug: PlantedBug | null;

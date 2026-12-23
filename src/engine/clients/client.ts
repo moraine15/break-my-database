@@ -57,7 +57,10 @@ export function startClient(id: NodeId, servers: number): ClientStepped {
   };
 }
 
-/** `draws` is the run's `clients` stream: a new request draws its kind, its key and, with no guess, its server. */
+/**
+ * `draws` is the run's `clients` stream: a new request draws its kind, its key and, with no guess,
+ * its server.
+ */
 export function stepClient(client: Client, input: ClientInput, draws: Draws): ClientStepped {
   switch (input.kind) {
     case 'timer':

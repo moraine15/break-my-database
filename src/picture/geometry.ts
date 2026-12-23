@@ -433,7 +433,8 @@ export function geometry(picture: Picture, layout: Layout): Drawing {
   for (const { lines, before, from: start, to: finish } of named) {
     if (tall) {
       lines.forEach((line, row) => {
-        // A single word wider than the gutter runs on toward the first lane, which it does not reach.
+        // A single word wider than the gutter runs on toward the first lane, which it does not
+        // reach.
         const wide = textWidth(line);
         labels.push({
           ...words(

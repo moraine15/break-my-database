@@ -33,7 +33,10 @@ export function seedInBothForms(n: number): string {
   return `${String(n)} (${seedText({ high: 0, low: n })})`;
 }
 
-/** The line a search of `tried` seeds ends with when none failed; `undecided` of them the checker could not decide. */
+/**
+ * The line a search of `tried` seeds ends with when none failed; `undecided` of them the checker
+ * could not decide.
+ */
 export function noFailureIn(tried: number, undecided: number): string {
   const all = `no failure in ${String(tried)} seeds`;
   return undecided === 0

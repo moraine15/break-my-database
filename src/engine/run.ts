@@ -243,7 +243,8 @@ export interface Run {
   cluster(): ClusterView;
   /**
    * Runs the checker if the history has grown since the last call; otherwise its answer then. The
-   * explanation is told whether the run is over: only then can it say that no later read saw a write.
+   * explanation is told whether the run is over: only then can it say that no later read saw a
+   * write.
    */
   verdict(): Verdict;
   /** The rules seen broken so far, as a copy, without running the checker: cheap to ask often. */

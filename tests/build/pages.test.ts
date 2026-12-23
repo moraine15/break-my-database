@@ -50,7 +50,8 @@ describe('every built page', () => {
     expect(html.match(/\(\s+<a\s|\s<\/code>\s*<\/a>|<\/code>\s+<\/a>/g)).toBeNull();
   });
 
-  // WCAG 3.1.2: a phrase in another language says which. The checker of the browser tests has no eye for it.
+  // WCAG 3.1.2: a phrase in another language says which. The checker of the browser tests has no
+  // eye for it.
   it('marks the French title of the timetable’s book as French, wherever a page prints it', () => {
     const title = 'La méthode graphique';
     const printed = pages.filter(({ html }) => html.includes(title));

@@ -301,7 +301,8 @@ if (
 
   let run = '';
   let notice = '';
-  // When the notice leaves the line: counted from the first line of the run that replaced the old one.
+  // When the notice leaves the line: counted from the first line of the run that replaced the old
+  // one.
   let noticeEnds: number | null = null;
   let state: State | null = null;
   let verdict: Verdict | null = null;
@@ -312,7 +313,8 @@ if (
   // another run from then on, whatever moment the visitor goes back to.
   let started: RunDescription | null = null;
   let opened: Extract<FromWorker, { kind: 'started' }>['opened'] | 'changed' | null = null;
-  // The run reopened after a lost stretch of trace was a known run, or one a hunt found: it still is.
+  // The run reopened after a lost stretch of trace was a known run, or one a hunt found: it still
+  // is.
   let keepAs: 'known' | 'hunt' | null = null;
   // The run aimed at a bug was asked for from the hunt's answer: the focus goes on to the way to its
   // failure once that is there.
@@ -362,7 +364,8 @@ if (
   let resting: Speed | null = null;
   // The last thing asked for was a fault: what became of it is said in the note or beside its form.
   let faultAsked = false;
-  // It was "Cut off the leader", and the next state says whom it cut off; and what the note says then.
+  // It was "Cut off the leader", and the next state says whom it cut off; and what the note says
+  // then.
   let cutAsked = false;
   let cutSaid = '';
   // Whether reduced motion was asked for when the page last looked, or last asked the run to play.
@@ -429,9 +432,9 @@ if (
   };
 
   /**
-   * Reduced motion was switched on while the run goes, or rests in a hidden tab: it pauses, as if the
-   * visitor had. The browser does not always say that the setting changed, so the page also looks
-   * for itself at every state.
+   * Reduced motion was switched on while the run goes, or rests in a hidden tab: it pauses, as if
+   * the visitor had. The browser does not always say that the setting changed, so the page also
+   * looks for itself at every state.
    */
   const heedReduced = (): void => {
     const turnedOn = reduced.matches && !wasReduced;
@@ -451,7 +454,10 @@ if (
     heading.focus({ preventScroll: true });
   };
 
-  /** The focus of a transport button that has nothing left to do goes to Play, or at the run's end to Back. */
+  /**
+   * The focus of a transport button that has nothing left to do goes to Play, or at the run's end
+   * to Back.
+   */
   const handOn = (): void => {
     if (!play.disabled) play.focus();
     else if (!back.disabled) back.focus();
@@ -552,8 +558,8 @@ if (
 
   /**
    * Announces that the visitor's run, or the one in the address, was lost and what came of it. The
-   * same loss again is the same words, and a region that already holds them would not be heard to say
-   * them: it is empty for a moment first.
+   * same loss again is the same words, and a region that already holds them would not be heard to
+   * say them: it is empty for a moment first.
    */
   const announceLoss = (words: string): void => {
     clearTimeout(lossLater);
@@ -576,8 +582,8 @@ if (
   };
 
   /**
-   * After a press of "Cut off the leader": who was cut off, once, from the run's link, which holds the
-   * fault a microsecond after the moment it was asked for; "" while the answer has not come.
+   * After a press of "Cut off the leader": who was cut off, once, from the run's link, which holds
+   * the fault a microsecond after the moment it was asked for; "" while the answer has not come.
    */
   const whoWasCut = ({ link, now }: State): string => {
     if (!cutAsked) return '';
@@ -659,7 +665,8 @@ if (
 
   /**
    * Says the verdict in the live region when it changes, and only then. That no rule is broken any
-   * more goes unsaid when a fault was asked for, whose own answer is announced: one press speaks once.
+   * more goes unsaid when a fault was asked for, whose own answer is announced: one press speaks
+   * once.
    */
   const announceVerdict = (): void => {
     if (verdict === null) return;
@@ -870,8 +877,8 @@ if (
   };
 
   /**
-   * With a run in the address, that this is not it, and why; without one, what happened, or, where no
-   * worker would start, the still page's own sentence, which says what the live Lab needs.
+   * With a run in the address, that this is not it, and why; without one, what happened, or, where
+   * no worker would start, the still page's own sentence, which says what the live Lab needs.
    */
   const sayStill = (why: keyof typeof NOT_SHOWN): void => {
     const recorded = 'This is a recorded run, held still.';
@@ -997,7 +1004,10 @@ if (
     showBug();
   };
 
-  /** What the page asks for at its start, and again after a restart: the run in the address, or a fresh one. */
+  /**
+   * What the page asks for at its start, and again after a restart: the run in the address, or a
+   * fresh one.
+   */
   const begin = (): void => {
     const link = linkIn(location.hash);
     if (link === null) {

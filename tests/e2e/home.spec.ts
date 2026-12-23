@@ -32,8 +32,9 @@ const RESTARTED_WITHIN = 25_000;
  * Wraps `Worker` in the page, so that a test can read what passes between the page and its worker:
  * the run's time and whether it plays, and what the page asked for. With `__speed` every run plays
  * at that speed. It keeps where each `pause` was asked for: the run's time in the state that made
- * the page ask, and in the one before. With `__silence` the first worker is not heard any more; with `__refuse` no later
- * one starts, as one whose file will not load. It counts the workers made, and those ended.
+ * the page ask, and in the one before. With `__silence` the first worker is not heard any more;
+ * with `__refuse` no later one starts, as one whose file will not load. It counts the workers made,
+ * and those ended.
  */
 const WATCH_WORKER = `
 (() => {

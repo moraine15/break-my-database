@@ -5,7 +5,10 @@ import type { Op, Result } from '../kv/store.ts';
 import type { Message } from '../raft/messages.ts';
 import type { Role, Term } from '../raft/types.ts';
 
-/** `id` numbers the messages of a run from 1 in the order they were sent; both copies of a doubled message share it. */
+/**
+ * `id` numbers the messages of a run from 1 in the order they were sent; both copies of a doubled
+ * message share it.
+ */
 export type TraceEvent =
   | {
       readonly kind: 'sent';

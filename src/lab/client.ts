@@ -4,9 +4,9 @@ import type { FromWorker, ToWorker } from './protocol.ts';
 // site allows, passes on what the worker says, and watches that it still answers.
 //
 // A worker that has spoken and then stays silent, or fails, is ended and a fresh one started in its
-// place, and the page is told. A worker that never comes up (its file is slow or missing, it fails as it
-// starts, or it cannot be made) is a failed start: the page is not told, and what it sent is sent
-// again to the next worker. After MOST_FAILED_STARTS in a row the client gives up, so that a
+// place, and the page is told. A worker that never comes up (its file is slow or missing, it fails
+// as it starts, or it cannot be made) is a failed start: the page is not told, and what it sent is
+// sent again to the next worker. After MOST_FAILED_STARTS in a row the client gives up, so that a
 // worker that cannot load is not fetched again for as long as the tab is open. It gives up too
 // after MOST_SHORT_LIVES workers in a row that spoke and were ended within SHORT_LIFE.
 

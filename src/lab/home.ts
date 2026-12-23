@@ -32,7 +32,10 @@ const LINK_EVERY = 250;
 const MOST_GAPS = 2;
 const PLAY_AGAIN = 'Play starts a new run.';
 
-/** The still picture's own measures, which the live one takes over: its size and its time axis, in its units. */
+/**
+ * The still picture's own measures, which the live one takes over: its size and its time axis, in
+ * its units.
+ */
 interface Still {
   readonly svg: SVGSVGElement;
   readonly form: Form;

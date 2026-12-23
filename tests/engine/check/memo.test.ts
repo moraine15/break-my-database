@@ -56,7 +56,8 @@ function linearizableByExactSearch(history: readonly Operation[]): boolean {
     return true;
   }
   const frames: Frame[] = [{ store: emptyStore(), options: options(), tried: 0, placed: null }];
-  // Each turn tries one operation or goes back one choice; far more turns than any history here needs.
+  // Each turn tries one operation or goes back one choice; far more turns than any history here
+  // needs.
   for (let turn = 0; turn < 50_000_000; turn += 1) {
     const frame = frames.at(-1);
     if (frame === undefined) {

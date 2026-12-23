@@ -20,10 +20,11 @@ import type { Blocked } from './linearizable.ts';
 // history shows it was set first (`shownSet`). That no later read saw a write is said only once the
 // run is over, and only where it means something (`wasLost`): while the run goes on, a read of an
 // old value is a stale read and no more. No sentence says that a write was lost: a server that is
-// cut off can hide one from every later reader, and the clients cannot tell the two apart. When in doubt the plain sentence, which is always true, is the
-// answer. No sentence says anything of the time to come: what is said of an answer that has not
-// come, or of later reads, depends on whether the run is over. Every time is when the client heard its answer, as the trace prints it ("c2 hears ..."),
-// and an explanation carries the latest of them as its own.
+// cut off can hide one from every later reader, and the clients cannot tell the two apart. When in
+// doubt the plain sentence, which is always true, is the answer. No sentence says anything of the
+// time to come: what is said of an answer that has not come, or of later reads, depends on whether
+// the run is over. Every time is when the client heard its answer, as the trace prints it ("c2
+// hears ..."), and an explanation carries the latest of them as its own.
 //
 // Bounds: each loop below is one turn per operation of the history or of the order, and a
 // history holds at most 60,000 operations.
@@ -201,8 +202,9 @@ function shownSet(history: readonly Operation[], key: Key): ReadonlyMap<number, 
 /**
  * Whether a write or change which had taken effect, and which the witness at `first` did not see,
  * was lost as far as the clients can tell: nobody was shown it again, though somebody who asked
- * should have been. The run must be over: until then a later read may still see it. A later answer is one to an operation asked for after the witness, or answered after it,
- * since the sentence gives answer times. Then two things are needed:
+ * should have been. The run must be over: until then a later read may still see it. A later answer
+ * is one to an operation asked for after the witness, or answered after it, since the sentence
+ * gives answer times. Then two things are needed:
  * (a) every later answer that shows what the key held, a read's value or the value a change found
  *     and replaced, shows nothing or a value set before this one. Any other may be this value, or
  *     may have been written after it, and then this one was overwritten, not lost;
@@ -291,8 +293,8 @@ function unansweredEffect(setter: Operation, servers: number, over: boolean): To
 
 /**
  * The write or change of the key acknowledged last by `time` (when the witness was asked for) that
- * `shownNewer` says is newer than the value the witness saw; at an equal time the later in the history.
- * It is the most recent proof that the read is stale, from the history alone.
+ * `shownNewer` says is newer than the value the witness saw; at an equal time the later in the
+ * history. It is the most recent proof that the read is stale, from the history alone.
  */
 function lastShownNewer(
   history: readonly Operation[],

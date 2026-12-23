@@ -1,11 +1,11 @@
 import type { InvariantName } from '../engine/check/invariants.ts';
 import type { PlantedBug } from '../engine/raft/bugs.ts';
 
-// The eight cases: for each planted bug, the words of its page and where its code stands. {{name}} in
-// a sentence is a value of the bug's known run, which src/build/cases.ts replays and reads: none is
-// written here. The build stops if it finds no value for one, or if the run no longer does what the
-// sentence around it says. The code is named by the text of its lines, so the page shows the real
-// source however far the lines move.
+// The eight cases: for each planted bug, the words of its page and where its code stands. {{name}}
+// in a sentence is a value of the bug's known run, which src/build/cases.ts replays and reads: none
+// is written here. The build stops if it finds no value for one, or if the run no longer does what
+// the sentence around it says. The code is named by the text of its lines, so the page shows the
+// real source however far the lines move.
 //
 // Sections and figures are those of the Raft paper (Ongaro and Ousterhout, "In Search of an
 // Understandable Consensus Algorithm (Extended Version)").

@@ -1,8 +1,9 @@
 // Prints one run of the database as text, one line per event of its trace, then how far it got
 // and its fingerprint, which of the rules inside the servers were broken, and last whether one order
-// of its operations explains every answer: a run can break a rule and its clients hear nothing. Seed n
-// is the same seed the fuzz command names; `--bug <name>` makes every server make that planted mistake.
-// `--known <name>` runs the one run known to show that planted bug (src/engine/search/known.ts).
+// of its operations explains every answer: a run can break a rule and its clients hear nothing.
+// Seed n is the same seed the fuzz command names; `--bug <name>` makes every server make that
+// planted mistake. `--known <name>` runs the one run known to show that planted bug
+// (src/engine/search/known.ts).
 import { parseArgs } from 'node:util';
 import { unreachable } from '../src/engine/assert.ts';
 import { micros } from '../src/engine/kernel/units.ts';
@@ -80,7 +81,10 @@ function runAsked(args: string[]): Asked | undefined {
     : { description: describeSeed(seed, calms.length === 1 ? CALM : CHAOS, bug), until };
 }
 
-/** The rules that were broken, each at its first time: "1 rule broken: one leader per term, at 0.168318 s". */
+/**
+ * The rules that were broken, each at its first time: "1 rule broken: one leader per term, at
+ * 0.168318 s".
+ */
 function rulesBroken({ violations }: Verdict): string {
   if (violations.length === 0) {
     return 'no rule broken';

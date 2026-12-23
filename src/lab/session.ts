@@ -42,8 +42,8 @@ import type { FromWorker, Speed, ToWorker } from './protocol.ts';
 // A failure pauses a playing run at its own moment, the first event after which the verdict fails.
 // A slice stops on the event that breaks a rule; a failure only the checker sees is noticed up to
 // VERDICT_EVERY later, and the session then looks for its moment between the last verdict that held
-// and there, by halves: once an answer cannot be explained, none that follows explains it. So the run
-// stops at the same event every time, whatever its speed and the machine's.
+// and there, by halves: once an answer cannot be explained, none that follows explains it. So the
+// run stops at the same event every time, whatever its speed and the machine's.
 //
 // A hunt runs beside the Lab's run, which stays as it was until the hunt has a smaller failing run
 // to put in its place: each call of `work` is one slice of a seed or of a candidate of the shrink,
@@ -69,7 +69,10 @@ export const MOST_WAITING = 256;
 export interface Session {
   /** A message from the page. What to send back comes out of `work`. */
   take(message: ToWorker): void;
-  /** Does a slice of work: `elapsed` is real time since the last call, in milliseconds. Returns what to post, in order. */
+  /**
+   * Does a slice of work: `elapsed` is real time since the last call, in milliseconds. Returns what
+   * to post, in order.
+   */
   work(elapsed: number): readonly FromWorker[];
   /** True while there is something to do without a new message (playing, hunting, shrinking). */
   busy(): boolean;
@@ -105,7 +108,10 @@ const NOT_A_MOMENT = 'a moment is a whole number of events from 0';
 const NOT_REACHED = 'the run has not reached that moment';
 const HUNTING = 'a hunt is under way';
 
-/** A moment a new run is brought to before anything acts on it: a link's, or where a start asked it to begin. */
+/**
+ * A moment a new run is brought to before anything acts on it: a link's, or where a start asked it
+ * to begin.
+ */
 interface Goal {
   readonly events: number;
   /** What the run must give there; null when there is nothing to compare. */

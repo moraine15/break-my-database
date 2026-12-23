@@ -7,8 +7,8 @@ import { meta } from '../support/meta-tags';
 import { pages } from '../support/pages';
 
 // The pictures a link is shown with. `pnpm social` draws them from the built site, and a person
-// commits them: these tests say when that has to be done again. They read the pictures in dist, which
-// a build copies there, so the site is built once more after it.
+// commits them: these tests say when that has to be done again. They read the pictures in dist,
+// which a build copies there, so the site is built once more after it.
 const AGAIN = 'draw the social images again: pnpm build && pnpm social && pnpm build';
 
 const FOLDER = 'dist/social';

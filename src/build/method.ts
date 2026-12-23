@@ -67,7 +67,10 @@ export interface HistoryRow {
 }
 
 export interface WorkedHistory {
-  /** The write of the old value, the write of the new one, a read that may see the old value, and one that may not. */
+  /**
+   * The write of the old value, the write of the new one, a read that may see the old value, and
+   * one that may not.
+   */
   readonly rows: readonly HistoryRow[];
   /** The one key they are all on. */
   readonly key: string;

@@ -33,11 +33,17 @@ export const DEFAULT_BUDGET = 2_000_000; // search steps over all keys
 /** What the search found for one key that cannot be explained. */
 export interface Blocked {
   readonly key: Key;
-  /** The longest order of this key's operations the search found that a single register could have produced, as positions in the history given. */
+  /**
+   * The longest order of this key's operations the search found that a single register could have
+   * produced, as positions in the history given.
+   */
   readonly order: readonly number[];
   /** The value the register holds after that order; null if never written. */
   readonly value: number | null;
-  /** The answered operations that could come next by time, none of which fits: positions in the history. At least one. */
+  /**
+   * The answered operations that could come next by time, none of which fits: positions in the
+   * history. At least one.
+   */
   readonly stuck: readonly number[];
 }
 
@@ -446,7 +452,10 @@ function searchKey(keyed: KeyHistory, budget: number): KeyAnswer {
   assert(false, 'the search ends within its budget');
 }
 
-/** Is there one order of all answered operations, consistent with real time, that a single-machine store could have produced? */
+/**
+ * Is there one order of all answered operations, consistent with real time, that a single-machine
+ * store could have produced?
+ */
 export function checkLinearizable(
   history: readonly Operation[],
   budget: number = DEFAULT_BUDGET,

@@ -22,7 +22,10 @@ export const SPEED_CHOICES: readonly { readonly speed: Speed; readonly label: st
 /** How long the slider rests before the worker is asked to go where it points, in milliseconds. */
 export const SEEK_AFTER = 150;
 
-/** A moment of the run the page has heard of: after `events` events, the run's time and the trace entries it held. */
+/**
+ * A moment of the run the page has heard of: after `events` events, the run's time and the trace
+ * entries it held.
+ */
 export interface Moment {
   readonly events: number;
   readonly now: Micros;
@@ -232,7 +235,8 @@ export function faultFromForm(
     }
     case 'partition': {
       const ticked = fields.side ?? [];
-      // A side longer than the cluster is refused before the loop, so it makes at most `servers` turns.
+      // A side longer than the cluster is refused before the loop, so it makes at most `servers`
+      // turns.
       if (ticked.length > servers) return refuse('a split names each server once');
       const side: NodeId[] = [];
       for (const value of ticked) {

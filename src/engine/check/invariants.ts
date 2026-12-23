@@ -252,11 +252,11 @@ function leaderCompleteness(
 }
 
 /**
- * 5. An acknowledged write stays with a majority of the servers. What is counted is the servers whose
- * log holds the write's entry at its position: for a server that is up, the log it has in memory,
- * whether or not that is safe on its disk yet; for one that is down, the log on its disk, which is
- * what it would come back with. A log that only grew lost nothing, so only new acknowledgements are
- * counted then; any other change counts them all again.
+ * 5. An acknowledged write stays with a majority of the servers. What is counted is the servers
+ * whose log holds the write's entry at its position: for a server that is up, the log it has in
+ * memory, whether or not that is safe on its disk yet; for one that is down, the log on its disk,
+ * which is what it would come back with. A log that only grew lost nothing, so only new
+ * acknowledgements are counted then; any other change counts them all again.
  */
 function acknowledgedWriteKept(
   kept: Acknowledged[],

@@ -4,9 +4,9 @@ import { createSession } from './session.ts';
 // The worker that runs the database: a thin shell around one session. A message from the page is
 // taken and worked on at once. While the session is busy the shell works again: every TICK
 // milliseconds while a run plays, which keeps time with the clock; and for a hunt, or while it looks
-// for the moment of a failure, which have no clock to keep, one slice after another for about HURRY milliseconds, then again as soon as the
-// messages that came in between are taken. Each call of `work` stays within one slice, so a
-// `pause` or a `cancel` is always answered soon.
+// for the moment of a failure, which have no clock to keep, one slice after another for about HURRY
+// milliseconds, then again as soon as the messages that came in between are taken. Each call of
+// `work` stays within one slice, so a `pause` or a `cancel` is always answered soon.
 
 // The project's types are the page's, where `self` is a window: what a worker's scope has that
 // this file uses.

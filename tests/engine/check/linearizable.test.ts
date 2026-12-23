@@ -183,7 +183,10 @@ function sameResult(a: Result, b: Result): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** Every order of the items, built without recursion: each item is put in every place of each order so far. */
+/**
+ * Every order of the items, built without recursion: each item is put in every place of each order
+ * so far.
+ */
 function orders<T>(items: readonly T[]): T[][] {
   let all: T[][] = [[]];
   for (const item of items) {

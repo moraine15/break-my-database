@@ -12,7 +12,10 @@ import { caption } from '../../src/picture/model.ts';
 // and operations at the moment it is said, never against another reading of the trace.
 
 const SEEDS = [1, 2, 3, 0x9c4107e2, 0xffff_ffff];
-/** The longest a message is on its way in a calm run: an answer already sent when a leader is cut off still arrives. */
+/**
+ * The longest a message is on its way in a calm run: an answer already sent when a leader is cut
+ * off still arrives.
+ */
 const LONGEST_TRIP = 10_000;
 
 const calm = (low: number): Run =>

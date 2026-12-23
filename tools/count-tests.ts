@@ -35,8 +35,8 @@ function tally(names: readonly string[]): Record<string, number> {
 }
 
 /**
- * `files` has the file of every test Vitest lists, once for each test, as "tests/engine/run.test.ts";
- * `browser` is how many tests Playwright lists.
+ * `files` has the file of every test Vitest lists, once for each test, as
+ * "tests/engine/run.test.ts"; `browser` is how many tests Playwright lists.
  */
 export function countTests(files: readonly string[], browser: number): TestCounts {
   const paths = files.map((file) => file.split('/').slice(1));

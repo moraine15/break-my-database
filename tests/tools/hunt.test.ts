@@ -14,7 +14,8 @@ function hunt(...args: string[]) {
 const USAGE =
   'usage: node tools/hunt.ts --bug <name, or none> [--seeds <1 to 100000>] [--from <0 to 4294967295, or 0000-0000 to FFFF-FFFF>] [--shrink <0 to 2000>]\n';
 
-// Seed 1 breaks a rule with "vote-for-anyone": the first seed the hunt tries (src/engine/search/known.ts).
+// Seed 1 breaks a rule with "vote-for-anyone": the first seed the hunt tries
+// (src/engine/search/known.ts).
 const SEED_ONE: RunDescription = {
   engineVersion: ENGINE_VERSION,
   plantedBug: 'vote-for-anyone',

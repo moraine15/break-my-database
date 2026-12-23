@@ -98,7 +98,10 @@ function seedsAsked(args: string[]): Asked | undefined {
   return { length, from: first, bug, record };
 }
 
-/** Whether a file can be written under this name: it has one, in a folder that is there, and is none itself. */
+/**
+ * Whether a file can be written under this name: it has one, in a folder that is there, and is none
+ * itself.
+ */
 function canBeFile(name: string): boolean {
   const isFolder = (path: string) =>
     statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;

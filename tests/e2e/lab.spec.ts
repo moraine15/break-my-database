@@ -1304,8 +1304,8 @@ test('a link put into the address while the old run plays at full speed opens on
 });
 
 // The hunt, by keyboard. The page's random numbers are fixed: the first makes the fresh run's seed,
-// and every later one is 4: a new run's seed is 4, and each hunt begins at seed 2, half of it, and is
-// the same every time.
+// and every later one is 4: a new run's seed is 4, and each hunt begins at seed 2, half of it, and
+// is the same every time.
 
 const FIX_THE_SEEDS = `
 (() => {
@@ -1621,7 +1621,8 @@ test.describe('the hunt', () => {
     await expect(page.locator('#lab-hunt-about')).toBeVisible();
     await expect(page.locator('#lab-hunt-cancel')).toBeHidden();
     await expect(page.locator('#lab-step')).toBeEnabled();
-    // Its buttons wait while the link replays: the focus is on the panel's name, and goes on from there.
+    // Its buttons wait while the link replays: the focus is on the panel's name, and goes on from
+    // there.
     await expect(page.locator('#hunt')).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(huntButton(page)).toBeFocused();

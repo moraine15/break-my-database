@@ -39,7 +39,10 @@ export interface Network {
   /** Every link whole, no link slow. */
   heal(): void;
   connected(a: NodeId, b: NodeId): boolean;
-  /** One delay for each copy of a message that goes on the wire: none if the link is cut or chaos dropped it, two if chaos doubled it. */
+  /**
+   * One delay for each copy of a message that goes on the wire: none if the link is cut or chaos
+   * dropped it, two if chaos doubled it.
+   */
   transit(from: NodeId, to: NodeId): readonly Micros[];
   /** Links only; the streams belong to whoever made them. */
   snapshot(): NetworkSnapshot;

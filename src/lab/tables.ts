@@ -9,8 +9,9 @@ import { highest } from '../picture/leads.ts';
 import { called, capital, curly, hundredths, sentence } from '../picture/words.ts';
 
 // The Lab's tables and lists, live: the cluster, the faults, the verdict and the events, in the
-// same words as the still page and the tools (print.ts), with the page's own apostrophes. The rows are worked out as plain data;
-// the page fills its own table bodies and lists with them, through `createElement` and text.
+// same words as the still page and the tools (print.ts), with the page's own apostrophes. The rows
+// are worked out as plain data; the page fills its own table bodies and lists with them, through
+// `createElement` and text.
 
 /** How many events the events table shows: the last ones up to the moment shown. */
 export const SHOWN_EVENTS = 12;
