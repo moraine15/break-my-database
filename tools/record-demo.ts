@@ -28,7 +28,7 @@ const VIDEO = 'demo.webm';
 const STILL = 'demo.png';
 
 const SIZE = { width: 1280, height: 720 } as const;
-/** Of the frames the browser hands to the encoder. The best: a lower one makes the video no smaller. */
+/** Of the frames the encoder is given. The best: a lower one makes the video no smaller. */
 const QUALITY = 100;
 const FPS = 25;
 /** Its own, so that a server left running for the tests is never the one that is filmed. */
@@ -50,21 +50,13 @@ export const ELECTED = 'n5';
 const BUG: PlantedBug = 'trust-the-clock';
 /** Where the run goes back to, in microseconds: just before the faults, with one leader. */
 const BACK_TO = 1_990_000;
-/**
- * The run of the planted bug plays, out of the picture, while the mistake is read: up to each of
- * these times, in seconds, at the speed beside it. It fails at 2.298 s, which is left to the button.
- * The page can only draw the moments it has heard of, so without this the way back would be blank.
- */
-const PLAYED = [
-  { until: 2, speed: 'Real time' },
-  { until: 2.22, speed: '1/5' },
-] as const;
 
 // The rests, in milliseconds.
 const REST_FIRST_FRAME = 600;
 const REST_ELECTION = 2_000;
 const REST_BUG_PANEL = 500;
 const REST_MISTAKE = 3_200;
+const REST_PRESSED = 700;
 const REST_FAILURE = 4_600;
 const REST_BACK = 2_200;
 
@@ -75,11 +67,13 @@ const PRESS = 80;
 const WAY_BACK = 2_200;
 /** How wide the slider's thumb is, in pixels. */
 const THUMB = 16;
-/** What stays free above a panel that is scrolled to, in pixels: beside the verdict, the trace's times. */
-const ABOVE_BUG = 36;
-const ABOVE_VERDICT = 84;
+/**
+ * What stays free above a panel that is scrolled to, in pixels: beside the verdict, the trace's
+ * times. Above the planted bug, room for the panel to move up when the list of faults empties.
+ */
+const ABOVE = 84;
 
-/** How often the page is looked at while something is waited for, and for how long, in milliseconds. */
+/** How often the page is looked at during a wait, and for how long at most, in milliseconds. */
 const LOOK_EVERY = 20;
 const LONGEST_WAIT = 30_000;
 
@@ -155,23 +149,18 @@ async function secondsShown(page: Page): Promise<number> {
   return Number.parseFloat((await slider(page).getAttribute('aria-valuetext')) ?? '');
 }
 
-/** Plays the run, or pauses it. The space bar does that only while no control has the keyboard. */
-async function playOrPause(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-  });
-  await page.keyboard.press('Space');
-}
-
-/** Scrolls until a panel's top is `above` pixels under the window's, as a hand would, and waits for the page to rest. */
-async function scrollTo(page: Page, heading: string, above: number): Promise<void> {
+/**
+ * Scrolls until a panel's top is ABOVE pixels under the window's, as a hand would, and waits for
+ * the page to rest.
+ */
+async function scrollTo(page: Page, heading: string): Promise<void> {
   const panel = page.locator('section', {
     has: page.getByRole('heading', { name: heading, exact: true }),
   });
   await panel.evaluate((element, free) => {
     const { top } = element.getBoundingClientRect();
     window.scrollTo({ top: window.scrollY + top - free, behavior: 'smooth' });
-  }, above);
+  }, ABOVE);
   let before = -1;
   await until(page, `"${heading}" at rest`, async () => {
     await page.waitForTimeout(5 * LOOK_EVERY);
@@ -180,27 +169,6 @@ async function scrollTo(page: Page, heading: string, above: number): Promise<voi
     before = now;
     return rests;
   });
-}
-
-/** Holds the place of what is in the window while the list of faults above it grows; gives what lets go. */
-async function holdStill(control: Locator): Promise<() => Promise<void>> {
-  const held = await control.evaluateHandle((element) => {
-    const { top } = element.getBoundingClientRect();
-    const hold = { on: true };
-    // After the page's own change and before it is painted.
-    const look = (): void => {
-      if (!hold.on) return;
-      const moved = element.getBoundingClientRect().top - top;
-      if (moved !== 0) window.scrollBy({ top: moved, behavior: 'instant' });
-      requestAnimationFrame(look);
-    };
-    requestAnimationFrame(look);
-    return hold;
-  });
-  return () =>
-    held.evaluate((hold) => {
-      hold.on = false;
-    });
 }
 
 /**
@@ -218,9 +186,16 @@ async function pointAt(
   await page.screencast.showActions({ ...actions, duration: 0 });
 }
 
-/** Presses what the pointer is on. */
+/**
+ * Presses what the pointer is on, and leaves the keyboard's focus nowhere. A button that goes when
+ * it is pressed would hand its focus to Play, and the page would jump there before anybody has seen
+ * what was pressed: the video glides there after a rest.
+ */
 async function press(page: Page): Promise<void> {
   await page.mouse.down();
+  await page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  });
   await page.waitForTimeout(PRESS);
   await page.mouse.up();
 }
@@ -258,7 +233,7 @@ async function goBackTo(page: Page, events: number): Promise<void> {
 async function play(page: Page, still: string): Promise<void> {
   const cut = page.getByRole('button', { name: 'Cut off the leader' });
   await page.waitForTimeout(REST_FIRST_FRAME);
-  await playOrPause(page);
+  await page.keyboard.press('Space');
   await pointAt(page, cut);
   await until(page, `${String(CUT_AT)} s`, async () => (await secondsShown(page)) >= CUT_AT);
   await press(page);
@@ -274,37 +249,27 @@ async function play(page: Page, still: string): Promise<void> {
   await page.waitForTimeout(REST_ELECTION);
   await page.screenshot({ path: still });
 
-  await scrollTo(page, 'Planted bug', ABOVE_BUG);
+  await scrollTo(page, 'Planted bug');
   await page.waitForTimeout(REST_BUG_PANEL);
   const choice = page.getByRole('combobox', { name: 'Planted bug' });
   await pointAt(page, choice);
   await choice.selectOption(BUG);
-  await page.getByText('This run is known to fail with this bug.').waitFor();
-  const letGo = await holdStill(choice);
-  const began = performance.now();
-  for (const [place, { until: time, speed }] of PLAYED.entries()) {
-    await page.getByRole('combobox', { name: 'Speed' }).selectOption({ label: speed });
-    if (place === 0) await playOrPause(page);
-    await until(page, `${String(time)} s`, async () => (await secondsShown(page)) >= time);
-  }
-  await playOrPause(page);
-  await page.waitForTimeout(Math.max(0, REST_MISTAKE - (performance.now() - began)));
+  const known = page.getByText('This run is known to fail with this bug.');
+  await until(page, `the known run of ${BUG}`, () => known.isVisible());
+  await page.waitForTimeout(REST_MISTAKE);
   const toFailure = page.getByRole('button', { name: 'Run to the failure' });
   await pointAt(page, toFailure);
   await press(page);
   const verdict = page.getByRole('list', { name: 'Verdict' });
-  await verdict.getByText('broken', { exact: true }).waitFor({ timeout: LONGEST_WAIT });
-  await letGo();
-  await scrollTo(page, 'Verdict', ABOVE_VERDICT);
+  const broken = verdict.getByText('broken', { exact: true });
+  await until(page, `the failure of ${BUG}`, async () => (await broken.count()) > 0);
+  await page.waitForTimeout(REST_PRESSED);
+  await scrollTo(page, 'Verdict');
   await pointAtThumb(page);
   await page.waitForTimeout(REST_FAILURE);
 
   await goBackTo(page, eventsBefore());
-  await until(
-    page,
-    'the run with nothing broken in it',
-    async () => (await verdict.getByText('broken', { exact: true }).count()) === 0,
-  );
+  await until(page, 'the run with nothing broken in it', async () => (await broken.count()) === 0);
   await page.waitForTimeout(REST_BACK);
 }
 
