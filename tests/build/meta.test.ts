@@ -19,7 +19,6 @@ const words = (html: string): string =>
     .join('')
     .replaceAll(/\s+/g, ' ')
     .trim();
-const headline = (html: string): string => words(/<h1[^>]*>([\s\S]*?)<\/h1>/.exec(html)?.[1] ?? '');
 
 type Item = Record<string, unknown> & { '@type': string };
 
@@ -84,18 +83,21 @@ describe('what a page says about itself', () => {
     if (address !== '/') expect(canonicals(html)[0]).not.toMatch(/\/$/);
   });
 
+  it('names on the method page what a searcher asks for', () => {
+    expect(titles(page('/method'))).toEqual([
+      'How a Raft run is simulated and checked · Break My Database',
+    ]);
+  });
+
   it('is told by no two pages in the same words', () => {
     const said = shown.map(({ html }) => meta(html, 'description'));
     expect(new Set(said).size).toBe(said.length);
   });
 
   it.each(shown)('$file has the tags of a link preview', ({ address, html }) => {
-    // The name of the site has a tag of its own, so the title goes without it. The method page's
-    // title is one word: its preview has the page's headline.
+    // The name of the site has a tag of its own, so the title goes without it.
     const [title = ''] = titles(html);
-    expect(meta(html, 'og:title')).toBe(
-      address === '/method' ? headline(html) : title.replace(' · Break My Database', ''),
-    );
+    expect(meta(html, 'og:title')).toBe(title.replace(' · Break My Database', ''));
     expect(meta(html, 'og:description')).toBe(meta(html, 'description'));
     expect(meta(html, 'og:type')).toBe(typeOf(address) === 'Article' ? 'article' : 'website');
     expect(meta(html, 'og:url')).toBe(`${site.url}${address}`);

@@ -17,29 +17,24 @@ export type PageFacts = {
       readonly path: '/' | null;
       readonly kind?: undefined;
       readonly name?: undefined;
-      readonly headline?: undefined;
     }
   | {
       readonly path: SectionPath;
       /** The Lab is an app; a list or a colophon is a page. */
       readonly kind: 'app' | 'page';
       readonly name?: undefined;
-      readonly headline?: undefined;
     }
   | {
       readonly path: SectionPath;
       /** A page that explains something. */
       readonly kind: 'article';
       readonly name?: undefined;
-      /** The page's own headline, where its title is only the word the bar has for it. */
-      readonly headline: string;
     }
   | {
       readonly path: CasePath;
       readonly kind: 'article';
       /** What the page is called in the trail that leads to it, and in its picture's description. */
       readonly name: string;
-      readonly headline?: undefined;
     }
 );
 
@@ -51,8 +46,7 @@ type Item = Readonly<Record<string, unknown>>;
 const absolute = (path: string): string => `${site.url}${path}`;
 
 /** The page's title without the name of the site, which has a place of its own beside it. */
-const ownTitle = ({ title, headline }: PageFacts): string =>
-  headline ?? title.replace(` · ${site.name}`, '');
+const ownTitle = ({ title }: PageFacts): string => title.replace(` · ${site.name}`, '');
 
 export interface SocialImage {
   /** From the top of the site. */
