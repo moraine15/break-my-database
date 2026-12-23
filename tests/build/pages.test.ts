@@ -114,7 +114,7 @@ describe('every built page', () => {
     expect(foot).not.toMatch(/aria-live|role="(?:status|alert|log)"/);
   });
 
-  // The verdict of a run, in the checker's words or a rule's: no line of it begins with a unit alone.
+  // The verdict of a run, in the checker's words or a rule's: no line of it begins with a unit.
   it.each(pages)('$file keeps each number of a verdict with its unit', ({ html }) => {
     const verdicts = [
       ...html.matchAll(

@@ -40,8 +40,8 @@ export interface Layout {
    */
   readonly seen?: number;
   /**
-   * The answer that no order explains: whose it is and when it was heard. A line from the end of its
-   * bar leads to its words, under the picture. Wide and tall form only.
+   * The answer that no order explains: whose it is and when it was heard. A line from the end of
+   * its bar leads to its words, under the picture. Wide and tall form only.
    */
   readonly wrong?: Answer;
 }

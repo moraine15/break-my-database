@@ -375,8 +375,8 @@ body:has(.lab) {
   }
 }
 
-/* The line that says what a press led to, while it is empty: there before its words, as a live region
-   has to be, and without room on the page. */
+/* The line that says what a press led to, while it is empty: there before its words, as a live
+   region has to be, and without room on the page. */
 .lab .lab-copy-said:empty {
   position: absolute;
   width: 1px;

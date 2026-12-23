@@ -139,8 +139,8 @@ function firstUnexplained(operations: readonly Operation[]): Micros {
 }
 
 /**
- * The answer the checker's sentence is about: it begins with the client that heard it, and the first
- * time in it is when.
+ * The answer the checker's sentence is about: it begins with the client that heard it, and the
+ * first time in it is when.
  */
 function wrongAnswer(bug: PlantedBug, sentence: string, operations: readonly Operation[]): Answer {
   const [, client, time] = /^(c\d)\b.*? at (\d+\.\d+) s\b/.exec(sentence) ?? [];

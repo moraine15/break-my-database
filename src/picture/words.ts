@@ -47,8 +47,9 @@ export function sentence(words: string): string {
 export const curly = (words: string): string => words.replaceAll("'", '’');
 
 /**
- * What the checker or a rule says, as a page prints it: with the page's apostrophes, and with no line
- * broken between a number and its unit, or on either side of "=". The engine keeps plain spaces.
+ * What the checker or a rule says, as a page prints it: with the page's apostrophes, and with no
+ * line broken between a number and its unit, or on either side of "=". The engine keeps plain
+ * spaces.
  */
 export const printed = (words: string): string =>
   curly(words)
