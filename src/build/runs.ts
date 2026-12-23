@@ -14,14 +14,14 @@ import type { RunDescription, Verdict } from '../engine/run.ts';
 import { KNOWN_RUNS } from '../engine/search/known.ts';
 import { moment, name } from './case-values.ts';
 import { casePages } from './cases.ts';
-import { recordedRun } from './recorded-run.ts';
+import { recordedRun, SEED } from './recorded-run.ts';
+import type { RecordedRun } from './recorded-run.ts';
 
 // What the home page prints under its first screen: the six runs of the slips, the recorded run as
 // an itinerary, and the numbers. All of it comes from runs made in this build and from the two
 // files that tools write; nothing is typed here.
 
-/** The first of six seeds in a row: 9C41-07E2, the recorded run's own. */
-const FIRST_SEED = 0x9c4107e2;
+/** Six seeds in a row, from the recorded run's own. */
 const SLIPS = 6;
 
 /** A time of the run as the page prints it: cut, as `moment` says, with its unit. */
@@ -42,6 +42,11 @@ export function inWords(count: number): string {
 export function atTheStart(count: number): string {
   const words = inWords(count);
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+}
+
+/** A count with what is counted: "1 fault", "2,000 faults". */
+export function counted(count: number, one: string, more = `${one}s`): string {
+  return `${count.toLocaleString('en')} ${count === 1 ? one : more}`;
 }
 
 /** One run of random faults, played to its end, as its slip prints it. */
@@ -80,7 +85,7 @@ function slipRun(low: number): SlipRun {
     engineVersion: ENGINE_VERSION,
     plantedBug: null,
     chaos: CHAOS,
-    seed: { high: 0, low },
+    seed: { high: SEED.high, low },
     interventions: [],
   };
   const run = createRun(description);
@@ -121,10 +126,24 @@ export interface Itinerary {
   readonly href: string;
 }
 
-function itineraryOf(run: ReturnType<typeof recordedRun>): Itinerary {
+type Of<Kind extends TraceEvent['kind']> = Extract<TraceEvent, { kind: Kind }>;
+
+/** The election the new leader wins after the cut, or a build that stops. */
+function newLeaderWins({ trace, cutAt, newLeader }: RecordedRun): Of<'role'> {
+  const won = trace.find(
+    (event): event is Of<'role'> =>
+      event.kind === 'role' &&
+      event.node === newLeader &&
+      event.role === 'leader' &&
+      event.at > cutAt,
+  );
+  if (won === undefined) throw new Error('the recorded run has no leader after the cut');
+  return won;
+}
+
+function itineraryOf(run: RecordedRun): Itinerary {
   const { trace, cutAt, healedAt, stoppedAt, oldLeader, newLeader } = run;
 
-  type Of<Kind extends TraceEvent['kind']> = Extract<TraceEvent, { kind: Kind }>;
   /** The first event of this kind that is so, or a build that stops. */
   function first<Kind extends TraceEvent['kind']>(
     kind: Kind,
@@ -156,11 +175,7 @@ function itineraryOf(run: ReturnType<typeof recordedRun>): Itinerary {
   if (oldWon.node !== oldLeader) throw new Error('the recorded run’s first leader is not cut off');
   const oldStood = standing(oldWon);
   const heard = first('completed', 'answer', () => true);
-  const newWon = first(
-    'role',
-    'leader after the cut',
-    ({ node, role, at: when }) => node === newLeader && role === 'leader' && when > cutAt,
-  );
+  const newWon = newLeaderWins(run);
   const newStood = standing(newWon);
   const heardAfter = first('completed', 'answer after the cut', ({ at: when }) => when > cutAt);
   const follows = first(
@@ -173,7 +188,7 @@ function itineraryOf(run: ReturnType<typeof recordedRun>): Itinerary {
   const [old, next] = [name(oldLeader), name(newLeader)];
   // Three decimals: at two, the request for votes and the election it wins read the same.
   const timed = (what: string, when: Micros): Row => ({ what, value: moment(when, 3), at: when });
-  const counted = (what: string, value: string): Row => ({ what, value, at: null });
+  const amount = (what: string, value: string): Row => ({ what, value, at: null });
   const words: Readonly<Record<Linearizability['kind'], string>> = {
     linearizable: 'Every answer is explained by one order',
     violation: 'No one order explains every answer',
@@ -212,8 +227,8 @@ function itineraryOf(run: ReturnType<typeof recordedRun>): Itinerary {
         title: 'The check',
         rows: [
           timed('The recording stops', stoppedAt),
-          counted('Operations answered', answeredOf(run.operations).toLocaleString('en')),
-          counted('Rules broken', broken === 0 ? 'none' : String(broken)),
+          amount('Operations answered', answeredOf(run.operations).toLocaleString('en')),
+          amount('Rules broken', broken === 0 ? 'none' : String(broken)),
         ],
       },
     ],
@@ -246,15 +261,8 @@ function count(): Numbers {
   const run = recordedRun();
   // Stops the build at the first bug that is not caught as it is known to be.
   const cases = casePages();
-  const won = run.trace.find(
-    (event) =>
-      event.kind === 'role' &&
-      event.node === run.newLeader &&
-      event.role === 'leader' &&
-      event.at > run.cutAt,
-  );
-  if (won === undefined || cases.length !== PLANTED_BUGS.length) {
-    throw new Error('the numbers of the home page are not all there');
+  if (cases.length !== PLANTED_BUGS.length) {
+    throw new Error('not every planted bug has a case');
   }
   const runs = [
     { events: run.events, answered: answeredOf(run.operations) },
@@ -271,14 +279,14 @@ function count(): Numbers {
     bugs: PLANTED_BUGS.length,
     byRule: cases.filter(({ failure }) => failure.kind === 'rule').length,
     hunted: known.filter(({ found }) => found.by === 'hunt').length,
-    recovery: won.at - run.cutAt,
+    recovery: newLeaderWins(run).at - run.cutAt,
   };
 }
 
 /** How the last campaign of random faults ended, in one sentence. */
 export function outcome({ failed, undecided }: Campaign = campaign): string {
   if (undecided > 0) {
-    return `${failed.toLocaleString('en')} failed, and ${undecided.toLocaleString('en')} were not decided.`;
+    return `${failed.toLocaleString('en')} failed, and ${counted(undecided, 'was', 'were')} not decided.`;
   }
   return failed === 0
     ? 'None broke a rule, and one order explained every history.'
@@ -293,7 +301,7 @@ let numbered: Numbers | undefined;
 
 /** The runs of six seeds in a row, with random faults, each to its end. */
 export function slipRuns(): readonly SlipRun[] {
-  slips ??= Array.from({ length: SLIPS }, (_, place) => slipRun(FIRST_SEED + place));
+  slips ??= Array.from({ length: SLIPS }, (_, place) => slipRun(SEED.low + place));
   return slips;
 }
 

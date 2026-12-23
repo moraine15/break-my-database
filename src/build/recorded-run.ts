@@ -15,7 +15,7 @@ const CUT = 2 * SECOND;
 const HEAL = 4 * SECOND;
 const UNTIL = 6 * SECOND;
 // The seed the design's own sketches show: a run link reads it as 9C41-07E2.
-const SEED = { high: 0, low: 0x9c4107e2 } as const;
+export const SEED = { high: 0, low: 0x9c4107e2 } as const;
 
 export interface RecordedRun {
   /** Replays this run exactly. */

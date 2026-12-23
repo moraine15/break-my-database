@@ -3,6 +3,7 @@ import { casePages } from '../../src/build/cases.ts';
 import { recordedRun } from '../../src/build/recorded-run.ts';
 import {
   atTheStart,
+  counted as many,
   inWords,
   itinerary,
   numbers,
@@ -241,6 +242,14 @@ describe('the runs of the home page', { timeout: 120_000 }, () => {
     expect(() => inWords(11)).toThrow('no word for 11');
   });
 
+  it('counts one thing as one', () => {
+    expect(many(1, 'operation')).toBe('1 operation');
+    expect(many(0, 'operation')).toBe('0 operations');
+    expect(many(3_934, 'operation')).toBe('3,934 operations');
+    expect(many(1, 'fault', 'faults and repairs')).toBe('1 fault');
+    expect(many(74, 'fault', 'faults and repairs')).toBe('74 faults and repairs');
+  });
+
   describe('the outcome of the campaign', () => {
     const clean = 'None broke a rule, and one order explained every history.';
 
@@ -249,6 +258,9 @@ describe('the runs of the home page', { timeout: 120_000 }, () => {
       expect(outcome({ ...campaign, failed: 3, undecided: 0 })).toBe('3 failed.');
       expect(outcome({ ...campaign, failed: 0, undecided: 2 })).toBe(
         '0 failed, and 2 were not decided.',
+      );
+      expect(outcome({ ...campaign, failed: 1, undecided: 1 })).toBe(
+        '1 failed, and 1 was not decided.',
       );
     });
   });

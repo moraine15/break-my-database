@@ -1,5 +1,5 @@
 ---
-import { inWords, slipRuns } from '../../build/runs.ts';
+import { counted, inWords, slipRuns } from '../../build/runs.ts';
 import Picture from '../Picture.astro';
 
 // Six runs as printed slips, standing at the foot of the picture of a room full of cards. The dark
@@ -10,7 +10,6 @@ const slips = slipRuns();
 const [first, last] = [slips[0], slips.at(-1)];
 if (first === undefined || last === undefined) throw new Error('there are no slips');
 
-const count = (value: number) => value.toLocaleString('en');
 /** The slip's width in units of the drawing, and how wide one bar is. */
 const WIDTH = 200;
 const BAR = 1.4;
@@ -45,10 +44,10 @@ const bars = (faults: readonly number[], end: number) =>
         <li class="slip paper">
           <p class="slip-title">
             <a href={slip.href} aria-label={`Open run ${slip.seed} in the Lab`}>
-              Run {slip.seed}
+              Run <span class="seed">{slip.seed}</span>
             </a>
           </p>
-          <p>{count(slip.faults.length)} faults and repairs</p>
+          <p>{counted(slip.faults.length, 'fault', 'faults and repairs')}</p>
           <svg
             class="slip-faults"
             viewBox={`0 0 ${String(WIDTH)} 1`}
@@ -58,9 +57,9 @@ const bars = (faults: readonly number[], end: number) =>
             <path d={bars(slip.faults, slip.endedAt)} />
           </svg>
           <p>
-            {count(slip.events)} events in {slip.length}
+            {counted(slip.events, 'event')} in {slip.length}
           </p>
-          <p>{count(slip.answered)} operations answered</p>
+          <p>{counted(slip.answered, 'operation')} answered</p>
           <p class="slip-verdict">{slip.verdict}</p>
         </li>
       ))}
