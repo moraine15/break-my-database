@@ -8,6 +8,7 @@ const KB = 1024;
 const LIMITS = new Map([
   [264, 40 * KB],
   [800, 150 * KB],
+  [1100, 200 * KB],
   [1600, 400 * KB],
   [2400, 600 * KB],
 ]);
@@ -55,7 +56,11 @@ describe('the archive pictures', () => {
     expect(widths.map(({ width }) => width)).toEqual(
       widths.map(({ width }) => width).sort((a, b) => a - b),
     );
-    expect(new Set(widths.map(({ width, height }) => width / height)).size).toBe(1);
+    // To the nearest whole pixel.
+    const [first] = widths;
+    for (const { width, height } of widths) {
+      expect(height).toBe(Math.round((width * first.height) / first.width));
+    }
   });
 
   it.each(entries)('%s has a licence from the list, linked to its text', (_, { licence }) => {

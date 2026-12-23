@@ -47,3 +47,22 @@ for (const width of [390, 768, 1440]) {
     }
   });
 }
+
+test('a phone with three pixels to the point is sent a timetable of its own size', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 3,
+  });
+  const page = await context.newPage();
+  for (const path of ['/', '/method']) {
+    await page.goto(path);
+    const timetable = page.locator('main img[src*="train-schedule"]');
+    await timetable.scrollIntoViewIfNeeded();
+    await expect
+      .poll(() => timetable.evaluate((image: HTMLImageElement) => image.currentSrc))
+      .toMatch(/\/pictures\/train-schedule-1100\.webp$/);
+  }
+  await context.close();
+});

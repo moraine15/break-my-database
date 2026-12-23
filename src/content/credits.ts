@@ -43,6 +43,8 @@ export const credits = {
   trainSchedule: {
     files: [
       { file: 'train-schedule-800.webp', width: 800, height: 426 },
+      // A phone with three pixels to the point draws it so wide.
+      { file: 'train-schedule-1100.webp', width: 1100, height: 586 },
       { file: 'train-schedule-1600.webp', width: 1600, height: 852 },
     ],
     stamp: { file: 'train-schedule-stamp.webp', width: 264, height: 352 },
