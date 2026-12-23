@@ -42,7 +42,7 @@ const PINNED: Readonly<Record<PlantedBug, { fingerprint: number; caption: string
       fingerprint: 0xa4f5ad6d,
       caption:
         'n4 leads from 0.16 s to the end. n1 crashes at 8.08 s, n5 at 11.17 s and n3 at 13.17 s, and each loses its whole log. c2’s write of y = 22, acknowledged at 0.21 s, is then held by n2 and n4 only.',
-      said: 'A rule was broken: acknowledged write kept, at 13.17 s. The write acknowledged at position 5 is on 2 of 5 disks.',
+      said: 'A rule was broken: acknowledged write kept, at 13.17 s. The write acknowledged at position 5 is on 2 of 5 servers.',
     },
     'keep-the-wrong-tail': {
       fingerprint: 0xdc47e934,

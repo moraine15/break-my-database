@@ -227,7 +227,7 @@ describe('the invariants', () => {
       {
         invariant: 'acknowledged-write-kept',
         at: micros(1_000),
-        detail: 'the write acknowledged at position 2 is on 2 of 5 disks',
+        detail: 'the write acknowledged at position 2 is on 2 of 5 servers',
       },
     ]);
   });
@@ -240,7 +240,7 @@ describe('the invariants', () => {
       {
         invariant: 'acknowledged-write-kept',
         at: micros(1_000),
-        detail: 'the write acknowledged at position 2 is on 2 of 5 disks',
+        detail: 'the write acknowledged at position 2 is on 2 of 5 servers',
       },
     ]);
   });

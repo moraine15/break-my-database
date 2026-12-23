@@ -56,7 +56,7 @@ const rules: Record<InvariantName, string> = {
   'log-matching': 'two logs with the same entry at one position agree on everything before it.',
   'state-machine-safety': 'no two servers apply different commands at the same position.',
   'leader-completeness': 'a new leader holds every entry committed in an earlier term.',
-  'acknowledged-write-kept': `a write a client was told about is on at least ${majority} of the ${spelled(SERVERS)} disks.`,
+  'acknowledged-write-kept': `a write a client was told about is on at least ${majority} of the ${spelled(SERVERS)} servers.`,
 };
 const named = (rule: InvariantName) => capital(invariantWords(rule));
 

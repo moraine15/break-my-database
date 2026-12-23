@@ -252,8 +252,11 @@ function leaderCompleteness(
 }
 
 /**
- * 5. An acknowledged write stays on a majority of disks. A log that only grew lost nothing, so
- * only new acknowledgements are counted then; any other change counts them all again.
+ * 5. An acknowledged write stays with a majority of the servers. What is counted is the servers whose
+ * log holds the write's entry at its position: for a server that is up, the log it has in memory,
+ * whether or not that is safe on its disk yet; for one that is down, the log on its disk, which is
+ * what it would come back with. A log that only grew lost nothing, so only new acknowledgements are
+ * counted then; any other change counts them all again.
  */
 function acknowledgedWriteKept(
   kept: Acknowledged[],
@@ -272,16 +275,16 @@ function acknowledgedWriteKept(
   for (let at = grewFrom(now.log, before) ? fresh : 0; at < kept.length; at += 1) {
     const write = kept[at];
     assert(write !== undefined, 'an acknowledgement is remembered');
-    let disks = 0;
+    let holders = 0;
     for (let node = 0; node < servers; node += 1) {
       if (holds(view(nodeId(node)).log, write.position, write.entry)) {
-        disks += 1;
+        holders += 1;
       }
     }
-    if (disks < quorum) {
+    if (holders < quorum) {
       report(
         'acknowledged-write-kept',
-        `the write acknowledged at position ${String(write.position)} is on ${String(disks)} of ${String(servers)} disks`,
+        `the write acknowledged at position ${String(write.position)} is on ${String(holders)} of ${String(servers)} servers`,
       );
     }
   }
