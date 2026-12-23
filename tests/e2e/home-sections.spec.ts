@@ -26,9 +26,22 @@ const cards = (page: Page): Locator => page.locator('.case-card');
 /** A card's own link; the other one, on its spine, is for the pointer. */
 const linkOf = (card: Locator): Locator => card.getByRole('link', { name: /^Read the case: / });
 
+/** Waits until the cards stand still: the scroll says which is open, and they then take their time. */
+const settled = (page: Page): Promise<void> =>
+  page.evaluate(async () => {
+    const frame = () => new Promise((done) => requestAnimationFrame(done));
+    for (;;) {
+      // Two frames: one for the scroll to be heard, one for the cards to start.
+      await frame();
+      await frame();
+      const moving = document.getAnimations().filter((each) => each instanceof CSSTransition);
+      if (moving.length === 0) return;
+      await Promise.allSettled(moving.map(({ finished }) => finished));
+    }
+  });
+
 /**
- * Scrolls to a share of the way the deck is held for: 0 where it is caught, 1 where it is let go. The
- * cards then take a quarter of a second to their places.
+ * Scrolls to a share of the way the deck is held for: 0 where it is caught, 1 where it is let go.
  */
 async function holdAt(page: Page, share: number): Promise<void> {
   await page.evaluate((part) => {
@@ -40,7 +53,7 @@ async function holdAt(page: Page, share: number): Promise<void> {
     const top = scrollY + hold.getBoundingClientRect().top - from + part * way;
     scrollTo({ top, behavior: 'instant' });
   }, share);
-  await page.waitForTimeout(350);
+  await settled(page);
 }
 
 /** How far through its hold the deck is, as `holdAt` counts it. */
@@ -316,7 +329,7 @@ test.describe('the deck', () => {
           return before === last;
         })
         .toBe(true);
-      await page.waitForTimeout(350);
+      await settled(page);
       if (before > 1) break;
       stops += 1;
       expect(await readable(page), `Page Down to ${String(before)}`).toEqual(OPEN(turnAt(before)));
@@ -327,7 +340,9 @@ test.describe('the deck', () => {
     await page.mouse.move(700, 450);
     for (let turns = 0; turns < 17; turns += 1) {
       await page.mouse.wheel(0, 100);
+      // The wheel scrolls smoothly too.
       await page.waitForTimeout(450);
+      await settled(page);
       const now = await held(page);
       expect(await readable(page), `the wheel at ${String(now)}`).toEqual(OPEN(turnAt(now)));
     }
