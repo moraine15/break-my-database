@@ -480,8 +480,11 @@ a:hover {
   gap: var(--space-4);
 }
 
+/* A long address breaks rather than push the stamp off a narrow screen. */
 .card-address address {
+  min-width: 0;
   font-style: normal;
+  overflow-wrap: anywhere;
 }
 
 .card-address ul {
@@ -601,6 +604,17 @@ a:hover {
 
   .card-stamp {
     width: min(5rem, 20vw);
+  }
+}
+
+/* On paper: a printer leaves the grounds out, or paints them, as its owner asks, so every word is in
+   the ink, on nothing. The words of a drawing keep their own colours: its shapes are always printed. */
+@media print {
+  *,
+  *::before,
+  *::after {
+    background-color: transparent !important;
+    color: var(--ink) !important;
   }
 }
 

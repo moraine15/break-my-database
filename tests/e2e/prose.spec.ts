@@ -31,7 +31,7 @@ test.describe('without script', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(
       'How a run is made and checked',
     );
-    await expect(page.getByRole('heading', { level: 2 })).toHaveText([
+    await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveText([
       'One seed, one run',
       'A trace reads like a timetable',
       'Messages between servers',
@@ -107,7 +107,7 @@ test.describe('without script', () => {
   }) => {
     await page.goto('/colophon');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Colophon');
-    await expect(page.getByRole('heading', { level: 2 })).toHaveText([
+    await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveText([
       'What it is built with',
       'Response headers',
       'Tested on every change',
