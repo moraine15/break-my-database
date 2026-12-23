@@ -9,18 +9,13 @@ import type { PictureName } from '../content/credits.ts';
 import { site } from '../site.config';
 
 type Props = PageFacts & {
-  /**
-   * How the page's content sits on the cobalt ground: on one paper sheet (a reading page), or
-   * laid out by the page itself.
-   */
-  layout?: 'sheet' | 'own';
   /** The archive pictures the page shows, for the credits at its foot. */
   pictures?: readonly PictureName[];
   /** The page prints each picture's credit beside it, so its foot leaves them out. */
   creditedBeside?: boolean;
 };
 
-const { layout = 'sheet', pictures = [], creditedBeside = false, ...facts } = Astro.props;
+const { pictures = [], creditedBeside = false, ...facts } = Astro.props;
 const { title, description, path } = facts;
 const data = structuredData(facts);
 ---
@@ -41,10 +36,11 @@ const data = structuredData(facts);
     {data !== null && <StructuredData data={data} />}
     <meta name="theme-color" content="#062b8a" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   </head>
   <body>
     <SiteBar path={path} />
-    <main class={layout === 'sheet' ? 'sheet paper' : undefined}>
+    <main>
       <slot />
     </main>
     <SiteFooter pictures={pictures} creditedBeside={creditedBeside} />

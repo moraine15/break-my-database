@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CASE_ORDER } from '../../src/content/cases.ts';
 import { site } from '../../src/site.config';
+import { pages } from '../support/pages';
 
 describe('files for crawlers and researchers', () => {
   it('security.txt has a contact and an expiry between 60 days and a year away', () => {
@@ -12,6 +13,17 @@ describe('files for crawlers and researchers', () => {
     const days = (Date.parse(/^Expires: (.+)$/m.exec(text)?.[1] ?? '') - Date.now()) / 86_400_000;
     expect(days).toBeGreaterThan(60);
     expect(days).toBeLessThan(366);
+  });
+
+  it('the icon for a phone’s home screen is 180 pixels square, and every page names it', () => {
+    const icon = readFileSync('dist/apple-touch-icon.png');
+    expect(icon.toString('latin1', 1, 4)).toBe('PNG');
+    expect([icon.readUInt32BE(16), icon.readUInt32BE(20)]).toEqual([180, 180]);
+    // Opaque: a phone paints the clear parts of an icon black.
+    expect([0, 2, 3]).toContain(icon.readUInt8(25));
+    for (const { file, html } of pages) {
+      expect(html, file).toContain('<link rel="apple-touch-icon" href="/apple-touch-icon.png">');
+    }
   });
 
   it('robots.txt allows everything and names the sitemap', () => {
