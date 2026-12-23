@@ -33,7 +33,7 @@ export const PLANTED_BUG_MISTAKES: Readonly<Record<PlantedBug, string>> = {
   'read-from-memory':
     'A leader answers a read from its own memory without confirming that it still leads (section 8).',
   'trust-the-clock':
-    'A leader answers reads under a time lease, correct only while clocks agree (section 8).',
+    'A leader answers reads under a time lease, which fails when the clocks drift too far apart (section 8).',
   'apply-twice': 'A retried request is not recognised, so it can be applied twice (section 8).',
   'keep-the-wrong-tail':
     'A follower keeps its own entry where the leader’s log has another of a different term (5.3).',

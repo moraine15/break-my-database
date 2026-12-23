@@ -54,7 +54,7 @@ The fix, made before the check first ran: a new leader is asked only for the pos
 
 ## The lease of "trust the clock" forgot its promise across a restart
 
-The mistake was in the rule of a planted case, not in the correct database, and it was seen by reading, not by the simulator's random runs. It is written down because the case is meant to teach one thing only: its lease is correct while clocks agree and can be wrong after a clock fault.
+The mistake was in the rule of a planted case, not in the correct database, and it was seen by reading, not by the simulator's random runs. It is written down because the case is meant to teach one thing only: its lease holds while clocks agree and fails when they drift too far apart.
 
 Under that lease, a follower that takes a leader's append-entries promises not to vote for another candidate for 150 ms of its own clock, and the leader answers reads from its own store until 100 ms after the newest time stamp a majority has echoed. As first written, a follower kept its promise only in memory. A follower that crashed and restarted had forgotten it and could vote at once, inside the promise its echo stood for, with every clock agreeing.
 

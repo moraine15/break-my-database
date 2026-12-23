@@ -551,7 +551,7 @@ function readsFromMemory(leader: Server, clock: Micros): boolean {
     return true;
   }
   // Planted bug "trust-the-clock" (section 8, leases): it answers while its lease runs, once an
-  // entry of its own term has committed. Correct only while the clocks agree.
+  // entry of its own term has committed. It fails when the clocks drift too far apart.
   return (
     leader.bug === 'trust-the-clock' &&
     clock < leader.leaseUntil &&

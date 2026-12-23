@@ -306,14 +306,14 @@ export const cases: Readonly<Record<PlantedBug, Case>> = {
   'trust-the-clock': {
     title: 'Trust the clock',
     line: 'A read lease outlives its promise when the servers’ clocks drift far apart.',
-    card: 'A leader answers reads under a time lease that fails when clocks disagree.',
+    card: 'A leader answers reads under a time lease that fails when the clocks drift too far apart.',
     meta: {
       title: 'Trust the clock: a planted Raft bug · Break My Database',
       description:
         'A Raft read lease that holds while clocks agree. In this run the leader’s clock slows, and it answers a read after a new leader has taken writes.',
     },
     caughtBy: 'checker',
-    lead: 'A leader answers reads under a time lease, which is correct only while the servers’ clocks agree.',
+    lead: 'A leader answers reads under a time lease, which fails when the servers’ clocks drift too far apart.',
     consequence:
       'The lease is a real shortcut. When a majority has heard from the leader, those servers promise not to vote for another for {{promise}}\u00a0ms, and for {{lease}}\u00a0ms the leader answers reads without asking again. Where the clocks drift far enough apart, its {{lease}}\u00a0ms outlast their {{promise}}, and it can answer from old data after a new leader has taken writes.',
     window: { from: 1.98, to: 2.32 },
