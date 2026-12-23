@@ -56,6 +56,17 @@ p + p {
   margin-top: 0.9em;
 }
 
+/* Words for a screen reader alone: not seen, and not copied with what stands around them. */
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  user-select: none;
+}
+
 a {
   color: inherit;
   text-decoration-thickness: 0.07em;

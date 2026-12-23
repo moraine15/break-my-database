@@ -22,16 +22,6 @@
   white-space: nowrap;
 }
 
-/* Words for a screen reader alone. */
-.unseen {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 /* Runs: a room full of cards across the whole screen, the words on a slip of paper on its wall, and
    six printed runs standing along its foot. */
 .runs {

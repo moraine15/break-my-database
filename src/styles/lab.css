@@ -375,10 +375,8 @@ body:has(.lab) {
   }
 }
 
-/* Said to a screen reader only: the verdict's change, once. And the lines that say what a press led
-   to, while they are empty: there before their words, as a live region has to be, and without room
-   on the page. */
-.lab .visually-hidden,
+/* The line that says what a press led to, while it is empty: there before its words, as a live region
+   has to be, and without room on the page. */
 .lab .lab-copy-said:empty {
   position: absolute;
   width: 1px;
