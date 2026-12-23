@@ -1,17 +1,17 @@
 {
   "folders": {
-    "build": 231,
-    "config": 48,
-    "e2e": 326,
+    "build": 274,
+    "config": 49,
+    "e2e": 340,
     "engine": 546,
-    "lab": 197,
+    "lab": 199,
     "lint": 10,
     "live": 6,
-    "picture": 116,
-    "repo": 22,
-    "site": 135,
-    "support": 32,
-    "tools": 153
+    "picture": 120,
+    "repo": 12,
+    "site": 139,
+    "support": 34,
+    "tools": 149
   },
   "engine": {
     "bugs": 56,
@@ -25,9 +25,9 @@
     "top": 53
   },
   "sums": {
-    "code": 1259,
-    "build": 231,
-    "browser": 326,
+    "code": 1258,
+    "build": 274,
+    "browser": 340,
     "live": 6
   }
 }
