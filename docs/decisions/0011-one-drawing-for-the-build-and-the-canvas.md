@@ -8,4 +8,4 @@ Both start from `src/picture`. `model.ts` turns trace events into lanes, lines a
 
 The look is in the stylesheet alone, by class. A canvas has no classes, so `lab/canvas.ts` puts a hidden sample of each kind of mark beside the picture and reads the colour, width, dash and font the browser computed for it. A colour changed in the stylesheet changes in both.
 
-The cost: the canvas builds its paths from text at every drawing. The look of a mark is read once, so a style that depends on something that changes later, such as the width of the window, would not reach the canvas.
+The cost: the canvas builds its paths from text at every drawing. The look of a mark is read when the picture starts, and again when the system's colours change. A style that depends on anything else that changes later, such as the width of the window, would not reach the canvas.
