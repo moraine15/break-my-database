@@ -1,16 +1,18 @@
 # Break My Database
 
-A replicated database that runs in your browser, built to be broken: you cut its network and crash its servers, and a checker tells you whether it lost your data.
-
-![The Lab: a trace of five servers in which the leader n4 is cut off and n5 is elected.](docs/demo.png)
+A replicated database that runs in your browser, built to be broken: you cut its network and crash its servers, and a checker tells you whether any data was lost.
 
 Live at <https://breakmydb.piercejosse.my.id>.
 
+![The Lab: a trace of five servers in which the leader n4 is cut off and n5 is elected.](docs/demo.png)
+
+The demo in order: n4, the leader of a healthy run, is cut off and n5 is elected, as in the picture; then another run is loaded, led by n3 and with the bug `trust-the-clock` switched on, plays until a client reads an old value, and is taken back to before its faults.
+
 ## What it is
 
-Five servers keep the same three keys in step with the Raft consensus algorithm, and four clients read and write them. The servers, their disks, their clocks and the network between them are simulated in one deterministic program. The same seed and the same faults always give the same run, so any run can be replayed from a link.
+Five servers keep the same three keys in step with the Raft consensus algorithm, and four clients read and write them. The servers, their disks, their clocks and the network between them are simulated in one deterministic program. A run starts from a seed, the number that all its random choices are made from. On the same version of the engine, the same seed and the same faults always give the same run, so any run can be replayed from a link.
 
-In [the Lab](https://breakmydb.piercejosse.my.id/lab) you can cut links, crash, pause and restart servers, slow a link, or make a server’s clock run fast or slow. After every event that may have changed a server, five rules are checked inside the servers. A separate checker looks only at what the clients were told, and asks whether a single machine could have given those answers. Eight bugs can be switched on, one at a time, to see the check catch them.
+In [the Lab](https://breakmydb.piercejosse.my.id/lab) you can cut links, crash, pause and restart servers, slow a link, or make a server’s clock run fast or slow. After every event that may have changed a server, five rules are checked inside the servers. A separate checker looks only at what the clients were told, and asks whether a single machine could have given those answers, doing one operation at a time, each between its request and its answer. Answers for which that is possible are called linearizable. Eight bugs can be switched on, one at a time, to see the check catch them.
 
 If a run fails with no bug switched on, that is a real bug, in the database or in its checks, and the Lab links to [a form](.github/ISSUE_TEMPLATE/violation.yml) with the run’s address filled in.
 
@@ -31,7 +33,7 @@ pnpm exec playwright install             # once: the three browsers the tests dr
 pnpm check                               # lint, types, tests, build, browser tests
 pnpm fuzz                                # 100 seeds with random faults; names the first that fails
 pnpm trace --seed 9C41-07E2              # one run, printed line by line
-pnpm hunt --bug read-from-memory         # a seed that shows the bug, cut down to the fewest faults it finds
+pnpm hunt --bug read-from-memory         # finds a run that shows the bug, shrinks it, and exits 1
 pnpm trace --known count-old-terms       # the known run that shows the bug
 pnpm bench                               # simulated events per second on this machine
 pnpm count-tests                         # after a build: counts the tests, for the pages to print
@@ -39,19 +41,25 @@ pnpm social                              # after a build: draws the pictures tha
 pnpm demo                                # after a build: records the demo video
 ```
 
+A trace has a line for everything that happens, over a hundred thousand of them for a whole run. A broken rule is a line with `VIOLATION`. Near the end one line says how many rules were broken, and which. The very last line is the checker’s answer, which is about the clients alone: it can say “linearizable” when a rule was broken and no client was given a wrong answer. This prints only the broken rules:
+
+```sh
+pnpm trace --known count-old-terms | grep VIOLATION    # in PowerShell: | Select-String VIOLATION
+```
+
 ## How it works
 
 **The simulator** is a loop over one queue of events in virtual time ([`kernel/sim.ts`](src/engine/kernel/sim.ts)). Everything random comes from one seed, in a separate stream for each part ([`kernel/rng.ts`](src/engine/kernel/rng.ts)). A fault is an event in the same queue ([`kernel/faults.ts`](src/engine/kernel/faults.ts)). Every event is folded into a fingerprint, which shows whether a replay is the same run. The engine may not read a clock, wait or call the machine it runs on; the compiler and the linter together hold it to that ([decision 4](docs/decisions/0004-the-engine-is-fenced-twice.md)).
 
-**The database** is one function per server, [`raft/step.ts`](src/engine/raft/step.ts): it takes the server’s state and one input, and returns the new state and what to send, save or answer. [`run.ts`](src/engine/run.ts) carries that out, the save first. Each server builds its key-value store from the log and applies a retried request once ([`kv/sessions.ts`](src/engine/kv/sessions.ts)).
+**The database** follows Raft, which numbers its elections: a term is the time from one election to the next, and has one leader at most. It is one function per server, [`raft/step.ts`](src/engine/raft/step.ts): it takes the server’s state and one input, and returns the new state and what to send, save or answer. [`run.ts`](src/engine/run.ts) carries that out, the save first. Each server builds its key-value store from the log and applies a retried request once ([`kv/sessions.ts`](src/engine/kv/sessions.ts)).
 
 **The checks** are the five rules in [`check/invariants.ts`](src/engine/check/invariants.ts) and the linearizability checker in [`check/linearizable.ts`](src/engine/check/linearizable.ts), a Wing and Gong search with Lowe’s memoisation, one key at a time. When no order of the operations explains the answers, [`check/explain.ts`](src/engine/check/explain.ts) says why in one sentence.
 
 **The hunt** runs seeds with random faults until one fails ([`search/hunt.ts`](src/engine/search/hunt.ts)), then leaves faults out while the run still fails in the same way ([`search/shrink.ts`](src/engine/search/shrink.ts)). It stops when no single fault can be left out, or after 300 runs, so what is left is not always the fewest faults there are. The Lab has the same hunt in a panel, over up to 2,000 seeds.
 
-**The Lab** runs all this in a web worker, so the page stays responsive. [`lab/session.ts`](src/lab/session.ts) plays the run, keeps a snapshot every 500 events and goes back in time from the nearest one. A run link holds the seed, the faults, a count of events and the fingerprint. It sits after the `#` in the address, so opening it sends it to no server. [`record/link.ts`](src/engine/record/link.ts) decodes it strictly.
+**The Lab** runs all this in a web worker, so the page stays responsive. [`lab/session.ts`](src/lab/session.ts) plays the run, keeps a snapshot every 500 events and goes back in time from the nearest one. A run link holds the version of the engine, the seed, the planted bug, the two chaos switches (messages lost, repeated or late at random; faults at random), the faults with their times, a count of events, and the fingerprint the run has there. It sits after the `#` in the address, so opening it sends it to no server. [`record/link.ts`](src/engine/record/link.ts) decodes it strictly.
 
-**The site** is static pages. No page has inline script or style, so one fixed content policy in [`vercel.json`](vercel.json) covers them all ([decision 1](docs/decisions/0001-one-static-security-policy.md)). There are no cookies, and nothing is loaded from another site.
+**The site** is static pages. No page runs inline code or carries inline style, so one fixed content policy in [`vercel.json`](vercel.json) covers them all ([decision 1](docs/decisions/0001-one-static-security-policy.md)). There are no cookies, and nothing is loaded from another site.
 
 The reasons for the other main choices are in [`docs/decisions`](docs/decisions).
 
@@ -60,18 +68,18 @@ The reasons for the other main choices are in [`docs/decisions`](docs/decisions)
 | Tests                                                                                                                    | Count | What they prove                                                                                                                                                                                                                                                 |
 | ------------------------------------------------------------------------------------------------------------------------ | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`tests/engine`](tests/engine)                                                                                           | 530   | The same seed gives the same run. Raft keeps its rules through 100 rounds of 400 random steps. The checker agrees with a search that tries every order on 2,000 small histories. Each planted bug fails in its known run, and the same run is clean without it. |
-| [`tests/lab`](tests/lab), [`tests/picture`](tests/picture), [`tests/site`](tests/site)                                   | 375   | Going back in time and on again ends where the run would have, and the pictures show what the trace holds.                                                                                                                                                      |
-| [`tests/tools`](tests/tools)                                                                                             | 148   | The command-line tools compute the same runs under plain Node as the tests do.                                                                                                                                                                                  |
-| [`tests/lint`](tests/lint), [`tests/config`](tests/config), [`tests/repo`](tests/repo), [`tests/support`](tests/support) | 109   | The engine’s fence refuses what it should, every security header has its expected value, every CI action is pinned to a commit, and no secret or build output is tracked.                                                                                       |
-| [`tests/build`](tests/build)                                                                                             | 213   | No built page has inline script or style, and each has its title, description and address.                                                                                                                                                                      |
-| [`tests/e2e`](tests/e2e)                                                                                                 | 224   | The Lab works by keyboard, a copied link replays to the same moment, every page passes the axe accessibility checker, and no page breaks the content policy.                                                                                                    |
+| [`tests/lab`](tests/lab), [`tests/picture`](tests/picture), [`tests/site`](tests/site)                                   | 396   | Going back in time and on again ends where the run would have, and the pictures show what the trace holds.                                                                                                                                                      |
+| [`tests/tools`](tests/tools)                                                                                             | 151   | The command-line tools compute the same runs under plain Node as the tests do.                                                                                                                                                                                  |
+| [`tests/lint`](tests/lint), [`tests/config`](tests/config), [`tests/repo`](tests/repo), [`tests/support`](tests/support) | 112   | The engine’s fence refuses what it should, every security header has its expected value, every CI action is pinned to a commit, and no build output and no file named like a secret is tracked.                                                                 |
+| [`tests/build`](tests/build)                                                                                             | 216   | No built page runs inline code or carries inline style, and each has its title, description and address.                                                                                                                                                        |
+| [`tests/e2e`](tests/e2e)                                                                                                 | 228   | Chromium, Firefox and WebKit compute the same runs as Node, to the last event. The Lab works by keyboard, a copied link replays to the same moment, every page passes the axe accessibility checker, and no page breaks the content policy.                     |
 | [`tests/live`](tests/live)                                                                                               | 6     | The deployed site sends the headers this repository says it does. Runs after each deployment and once a week.                                                                                                                                                   |
 
 On every pull request and every push to `main`, CI runs `pnpm check` and then 90 seconds of seeds with random faults. Every night it runs 25 minutes more, from seeds that no earlier night has run. The last recorded campaign ran 10,000 seeds, 599,974,023 events and 39,608,573 answered operations. It broke no rule, and every history was linearizable.
 
 ## The eight planted bugs
 
-Each gets one part of the Raft paper wrong and is switched on by its name ([`raft/bugs.ts`](src/engine/raft/bugs.ts)). The last column says what catches it first in its known run, which `pnpm trace --known <name>` prints.
+Each breaks or bends one part of the Raft paper and is switched on by its name ([`raft/bugs.ts`](src/engine/raft/bugs.ts)). The last column says what catches it first in its known run, which `pnpm trace --known <name>` prints.
 
 | Bug                    | The mistake                                                                                     | What catches it                                        |
 | ---------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
@@ -101,15 +109,16 @@ Random runs have not yet found a bug in the database itself. Two mistakes were f
 ## Limits
 
 - Five servers, four clients, three keys. Servers cannot join or leave a cluster, and the log is never compacted.
-- A run ends at 120 virtual seconds or 60,000 events.
-- A disk can lose what was not yet saved, and a message can be lost, repeated or late. Neither is ever damaged, and a link is always cut in both directions.
+- A run ends at 120 virtual seconds or 60,000 events. With random faults on, it is nearly always the events.
+- A link made by another version of the engine may give another run. Its fingerprint shows that, and the Lab says so.
+- A disk can lose what was not yet saved, but a save takes no time, and a crash comes between two events, never in the middle of a save. A message can be lost, repeated or late. Neither a disk nor a message is ever damaged, and a link is always cut in both directions.
 - The checker has a budget of 2,000,000 steps for a history. Past it the answer is “not decided”, which is not counted as a failure.
 - A clean fuzz run says that random faults found nothing in those seeds. The three bugs above show what they can miss.
 - Every read goes through the log. That is correct and slower than a lease or a read index.
 
 ## Development dependencies
 
-The site ships no runtime dependency. These build and test it:
+`dependencies` in `package.json` is empty. These are for development:
 
 | Package                               | Why it is here                                                                                                |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------- |

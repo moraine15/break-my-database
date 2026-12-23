@@ -5,9 +5,13 @@ import { campaign } from '../../src/content/campaign.ts';
 import { tests } from '../../src/content/tests.ts';
 import type { TestCounts } from '../../src/content/tests.ts';
 import type { Shape } from '../../src/engine/check/explain.ts';
+import { DEFAULT_BUDGET } from '../../src/engine/check/linearizable.ts';
+import { MAX_EVENTS, MAX_RUN_MICROS } from '../../src/engine/kernel/sim.ts';
 import { PLANTED_BUG_MISTAKES, PLANTED_BUGS } from '../../src/engine/raft/bugs.ts';
 import { invariantWords } from '../../src/engine/record/print.ts';
 import { KNOWN_RUNS } from '../../src/engine/search/known.ts';
+import { HUNT_SEEDS } from '../../src/lab/hunt.ts';
+import { SHRINK_RUNS, SNAPSHOT_EVERY } from '../../src/lab/session.ts';
 
 // The README is written by hand. This holds what it says to the files that know: when one of its
 // facts is out of date, the failure says what the README must say instead.
@@ -40,6 +44,14 @@ function table(heading: string): string[][] {
 
 /** Where each link and picture of the README leads. */
 const targets = [...readme.matchAll(/\]\(([^)\s]+)\)/g)].map(([, target = '']) => target);
+/** The names GitHub gives the headings of a Markdown file, for a link to lead to. */
+const anchors = (file: string): string[] =>
+  [...readFileSync(file, 'utf8').matchAll(/^#+ (.+)$/gm)].map(([, heading = '']) =>
+    heading
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}\s_-]/gu, '')
+      .replaceAll(' ', '-'),
+  );
 /** The names a cell holds as code. */
 const inCode = (cell = ''): string[] =>
   [...cell.matchAll(/`([^`]+)`/g)].map(([, name = '']) => name);
@@ -68,10 +80,27 @@ describe('the numbers in the README', () => {
     const { seeds, events, operations, failed, undecided } = campaign;
     const says = `The last recorded campaign ran ${grouped(seeds)} seeds, ${grouped(events)} events and ${grouped(operations)} answered operations.`;
     expect(readme.includes(says), `the README must say: ${says}`).toBe(true);
-    // The sentence after it is true of a campaign that found nothing and decided everything.
-    expect(readme.includes('It broke no rule, and every history was linearizable.')).toBe(
-      failed === 0 && undecided === 0,
+    // What the campaign found, in the sentence after its size.
+    const found =
+      failed > 0
+        ? `In ${grouped(failed)} of the seeds a run failed: docs/found-bugs.md has what was wrong.`
+        : undecided > 0
+          ? `It broke no rule. The checker could not decide ${grouped(undecided)} of the histories; every other one was linearizable.`
+          : 'It broke no rule, and every history was linearizable.';
+    expect(readme.includes(`${says} ${found}`), `after it, the README must say: ${found}`).toBe(
+      true,
     );
+  });
+
+  it('are, for what the code limits, the values in the code', () => {
+    const must = [
+      `keeps a snapshot every ${grouped(SNAPSHOT_EVERY)} events`,
+      `or after ${grouped(SHRINK_RUNS)} runs`,
+      `over up to ${grouped(HUNT_SEEDS)} seeds`,
+      `ends at ${grouped(MAX_RUN_MICROS / 1_000_000)} virtual seconds or ${grouped(MAX_EVENTS)} events`,
+      `a budget of ${grouped(DEFAULT_BUDGET)} steps`,
+    ];
+    expect(must.filter((words) => !readme.includes(words))).toEqual([]);
   });
 });
 
@@ -107,10 +136,13 @@ describe('what the README names', () => {
   it('is in the repository, wherever a link leads into it', () => {
     const inside = targets.filter((target) => !/^https?:/.test(target));
     expect(inside.length).toBeGreaterThan(0);
-    // Asked of git, which tells upper case from lower on every machine.
-    const missing = inside.filter(
-      (path) => !tracked.some((file) => file === path || file.startsWith(`${path}/`)),
-    );
+    const missing = inside.filter((target) => {
+      const [path = '', part] = target.split('#');
+      const file = path === '' ? 'README.md' : path;
+      // Asked of git, which tells upper case from lower on every machine.
+      if (!tracked.some((each) => each === file || each.startsWith(`${file}/`))) return true;
+      return part !== undefined && file.endsWith('.md') && !anchors(file).includes(part);
+    });
     expect(missing).toEqual([]);
   });
 
