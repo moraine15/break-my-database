@@ -29,7 +29,7 @@ test.describe('without script', () => {
   test('/method follows a run from its seed to its limits', async ({ page }) => {
     await page.goto('/method');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-      'How a run is made and checked',
+      'How a Raft run is made and checked',
     );
     await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveText([
       'One seed, one run',

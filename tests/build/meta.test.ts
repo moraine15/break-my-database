@@ -85,7 +85,7 @@ describe('what a page says about itself', () => {
 
   it('names on the method page what a searcher asks for', () => {
     expect(titles(page('/method'))).toEqual([
-      'How a Raft run is simulated and checked · Break My Database',
+      'How a Raft run is made and checked · Break My Database',
     ]);
   });
 
