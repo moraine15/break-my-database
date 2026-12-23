@@ -22,9 +22,10 @@ import {
 } from '../content/cases.ts';
 import type { Case } from '../content/cases.ts';
 import { verdictSaid } from '../lab/tables.ts';
+import type { Answer } from '../picture/geometry.ts';
 import { createPictureModel } from '../picture/model.ts';
 import type { Picture } from '../picture/model.ts';
-import { moment } from '../picture/words.ts';
+import { called, moment } from '../picture/words.ts';
 import { cutCode } from './case-code.ts';
 import type { CodeCut } from './case-code.ts';
 import { questions, VALUES } from './case-values.ts';
@@ -65,6 +66,8 @@ export interface CasePage {
   /** Where the rest of the mistake is, on GitHub, if the excerpts are not all of it. */
   readonly rest: { readonly text: string; readonly href: string } | null;
   readonly failure: Failure;
+  /** The answer that no order explains, for the picture to mark; null where a rule was broken. */
+  readonly wrong: Answer | null;
   /** Of the whole run, at its end. */
   readonly fingerprint: number;
   readonly events: number;
@@ -133,6 +136,20 @@ function firstUnexplained(operations: readonly Operation[]): Micros {
     }
   }
   return answers[low] ?? micros(0);
+}
+
+/**
+ * The answer the checker's sentence is about: it begins with the client that heard it, and the first
+ * time in it is when.
+ */
+function wrongAnswer(bug: PlantedBug, sentence: string, operations: readonly Operation[]): Answer {
+  const [, client, time] = /^(c\d)\b.*? at (\d+\.\d+) s\b/.exec(sentence) ?? [];
+  for (const { client: asker, completedAt } of operations) {
+    if (completedAt !== null && called(asker) === client && seconds(completedAt) === time) {
+      return { client: asker, at: completedAt };
+    }
+  }
+  return stop(bug, 'its run has no answer that its verdict begins with');
 }
 
 /**
@@ -234,6 +251,7 @@ export function casePage(bug: PlantedBug, known: KnownRun = KNOWN_RUNS[bug]): Ca
     code: told.code.map((excerpt) => cutCode(bug, readFileSync(excerpt.file, 'utf8'), excerpt)),
     rest: told.rest === undefined ? null : { text: told.rest.text, href: onGitHub(told.rest.file) },
     failure,
+    wrong: failure.kind === 'rule' ? null : wrongAnswer(bug, failure.sentence, run.operations()),
     fingerprint: run.fingerprint(),
     events: run.events(),
     answered: run.operations().filter(({ result }) => result !== null).length,

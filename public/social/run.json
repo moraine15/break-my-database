@@ -52,23 +52,23 @@
     "fingerprint": "fa494ed3",
     "title": "Read from memory",
     "line": "A leader that was replaced without knowing it goes on answering reads with old values.",
-    "trace": "996550646998f1eb",
-    "picture": "7e931322308b1ac8"
+    "trace": "28fc4b86d06668cc",
+    "picture": "f5f16e5d7d928e2c"
   },
   "trust-the-clock": {
     "seed": "0000-0043",
     "fingerprint": "365bef32",
     "title": "Trust the clock",
     "line": "A read lease outlives its promise when the servers’ clocks drift far apart.",
-    "trace": "0ef5d714a0ee38a0",
-    "picture": "120771d3ba5f8090"
+    "trace": "ba09fe0e16945d12",
+    "picture": "2f4fa1a6a84bcd4e"
   },
   "apply-twice": {
     "seed": "0000-0001",
     "fingerprint": "68ee3443",
     "title": "Apply twice",
     "line": "A change succeeds, its answer is lost, and the retry is told that it failed.",
-    "trace": "059a2fb001258c09",
-    "picture": "a4af8536a3ae0846"
+    "trace": "6cd19859a8dd3019",
+    "picture": "d3ad46b7c46e3b98"
   }
 }

@@ -16,7 +16,7 @@ export function getStaticPaths() {
 }
 
 const { page, next } = Astro.props;
-const { bug, told, said, detail, strip, href, earlier, code, rest } = page;
+const { bug, told, said, detail, strip, href, earlier, code, rest, wrong } = page;
 const marked = { from: detail.from, to: detail.to };
 ---
 
@@ -73,6 +73,7 @@ const marked = { from: detail.from, to: detail.to };
             title={detail.title}
             describedBy="run-caption"
             length={880}
+            wrong={wrong}
             class="run-wide"
           />
           <TracePicture
@@ -80,6 +81,7 @@ const marked = { from: detail.from, to: detail.to };
             title={detail.title}
             describedBy="run-caption"
             form="tall"
+            wrong={wrong}
             class="run-tall"
           />
         </div>

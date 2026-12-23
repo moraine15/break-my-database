@@ -1,6 +1,6 @@
 ---
 import { geometry } from '../picture/geometry.ts';
-import type { Form, Path } from '../picture/geometry.ts';
+import type { Answer, Form, Path } from '../picture/geometry.ts';
 import type { Picture } from '../picture/model.ts';
 import type { Micros } from '../engine/kernel/units.ts';
 
@@ -27,6 +27,8 @@ interface Props {
   faultNames?: boolean;
   /** On a strip: the stretch a detailed picture shows. */
   marked?: { from: Micros; to: Micros };
+  /** The answer that no order explains, marked with its words under the picture. */
+  wrong?: Answer | null;
   /** A class of the page's own, to choose where the picture shows. */
   class?: string;
 }
@@ -40,6 +42,7 @@ const {
   roles = true,
   faultNames = true,
   marked,
+  wrong = null,
   class: own,
 } = Astro.props;
 const drawing = geometry(picture, {
@@ -48,6 +51,7 @@ const drawing = geometry(picture, {
   roles,
   faultNames,
   ...(marked === undefined ? {} : { marked }),
+  ...(wrong === null ? {} : { wrong }),
 });
 const { width, height, frame, ticks, names, paths, operationLabels, labels } = drawing;
 const id = `trace-${form}-${String(width)}-${String(picture.from)}-${String(picture.to)}`;

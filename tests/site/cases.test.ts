@@ -108,6 +108,22 @@ describe('the eight cases', { timeout: 120_000 }, () => {
     expect(failure.at).toBeLessThanOrEqual(detail.to);
   });
 
+  it('marks the one answer that no order explains, where only the checker sees the mistake', () => {
+    const marked = CASE_ORDER.flatMap((bug) => {
+      const { wrong, detail, told } = page(bug);
+      expect(wrong === null, bug).toBe(told.caughtBy !== 'checker');
+      const bar = detail.picture.bars.find(
+        ({ client, to }) => client === wrong?.client && to === wrong.at,
+      );
+      return bar === undefined ? [] : [`${bar.name} ${bar.label}`];
+    });
+    expect(marked).toEqual([
+      'c1 read x: 12374',
+      'c4 read z: 293',
+      'c3 x from 10711 to 10727: not swapped',
+    ]);
+  });
+
   it.each(BUGS)('the run of "%s" passes every rule and the checker without the bug', (bug) => {
     expect(failureOf({ ...KNOWN_RUNS[bug].description, plantedBug: null })).toBeUndefined();
   });

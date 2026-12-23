@@ -39,6 +39,16 @@ export interface Layout {
    * out. The whole of it if not given.
    */
   readonly seen?: number;
+  /**
+   * The answer that no order explains: whose it is and when it was heard. A line from the end of its
+   * bar leads to its words, under the picture. Wide and tall form only.
+   */
+  readonly wrong?: Answer;
+}
+
+export interface Answer {
+  readonly client: NodeId;
+  readonly at: Micros;
 }
 
 export interface Box {
@@ -317,7 +327,7 @@ function operation(
 
 /** One picture, laid out in one form. */
 export function geometry(picture: Picture, layout: Layout): Drawing {
-  const { form, roles = false, faultNames = true, marked, seen = Infinity } = layout;
+  const { form, roles = false, faultNames = true, marked, seen = Infinity, wrong } = layout;
   const { from, to, lanes, lines, bars, marks, knownUntil } = picture;
   const size = sizes(form, layout.length);
   const tall = form === 'tall';
@@ -487,6 +497,34 @@ export function geometry(picture: Picture, layout: Layout): Drawing {
       ? lastLane + 10
       : lastClient + size.opWidth / 2 + 14;
 
+  // The answer no order explains: its words stand under all the rest, beside a line that comes from
+  // its bar's own end, as a fault's name stands beside its mark.
+  const pointed = ((): { from: [number, number]; to: [number, number] } | null => {
+    if (wrong === undefined) return null;
+    const bar = bars.find(({ client, to: end }) => client === wrong.client && end === wrong.at);
+    if (bar === undefined) throw new Error('the picture holds no answer to mark');
+    const across = clientAt(bar.client - servers);
+    const place = along(wrong.at);
+    const said = `${bar.label}, which no order explains`;
+    // In the middle of the bar's end, which is as thick as this line.
+    const x = tall ? across : place - CAP_LENGTH / 2;
+    const before = tall || x - 8 - textWidth(said) >= 0;
+    const lines = tall ? wrap(said, x - 8) : [said];
+    lines.forEach((line, row) => {
+      labels.push({
+        ...words(before ? x - 8 : x + 8, height + 12 + row * LINE, line, before ? 'end' : 'start'),
+        strong: true,
+        ground: null,
+        scale: 1,
+      });
+    });
+    return {
+      from: [x, tall ? place : across + size.opWidth / 2 + CAP],
+      to: [x, height + lines.length * LINE],
+    };
+  })();
+  const foot = pointed === null ? height : pointed.to[1] + 6;
+
   // The paths, one per class, filled in drawing order.
   const strokes = new Map<string, string[]>();
   const stroke = (kind: string, a: [number, number], b: [number, number]): void => {
@@ -508,6 +546,8 @@ export function geometry(picture: Picture, layout: Layout): Drawing {
       stroke('mark', [x, 24], [x, height]);
     }
   }
+
+  if (pointed !== null) stroke('mark mark--answer', pointed.from, pointed.to);
 
   // Only the messages between servers are drawn; a client's request and its answer are its bar.
   const between = strip ? [] : lines.filter((line) => line.from < servers && line.to < servers);
@@ -580,6 +620,7 @@ export function geometry(picture: Picture, layout: Layout): Drawing {
 
   const order = [
     'mark',
+    'mark mark--answer',
     ...MESSAGE_KINDS.map((kind) => `message message--${kind}`),
     'message message--cross',
     ...LANE_STATES.map((state) => `lane lane--${state}`),
@@ -646,7 +687,7 @@ export function geometry(picture: Picture, layout: Layout): Drawing {
 
   return {
     width: Math.ceil(width),
-    height: Math.ceil(height),
+    height: Math.ceil(foot),
     frame,
     ticks,
     names,

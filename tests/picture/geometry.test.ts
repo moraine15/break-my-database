@@ -500,6 +500,69 @@ describe('the geometry of a picture', () => {
     },
   );
 
+  describe('with an answer that no order explains', () => {
+    // c2 reads an old value; c1's write lasts past the window.
+    const read: TraceEvent[] = [
+      asked(100, 5, 1),
+      { kind: 'invoked', at: at(300), client: n(6), number: 1, op: { kind: 'read', key: 'z' } },
+      {
+        kind: 'completed',
+        at: at(400),
+        client: n(6),
+        number: 1,
+        result: { kind: 'read', value: 293 },
+      },
+      asked(500, 6, 2),
+      asked(150, 8, 1),
+    ];
+    const trace = drawn([...elected, ...read], 0, 1_000);
+    const wrong = { client: n(6), at: at(400) };
+
+    it.each(['wide', 'tall'] as const)('marks it, and says it beside the mark, %s', (form) => {
+      const plain = geometry(trace, { form });
+      const drawing = geometry(trace, { form, wrong });
+      const [[from, to] = []] = points(path(drawing, 'mark mark--answer'));
+      if (from === undefined || to === undefined) throw new Error('no mark');
+      const said = drawing.labels.filter((label) => !plain.labels.some((l) => l.y === label.y));
+      expect(said.map((label) => label.text).join(' ')).toBe(
+        'read z: 293, which no order explains',
+      );
+      // From the answer's own end, across the picture's foot, to the words' last line.
+      const [time, across] = form === 'wide' ? [0, 1] : [1, 0];
+      const length = form === 'wide' ? 1160 : 980;
+      expect(from[time]).toBeCloseTo(40 + 0.4 * length - (form === 'wide' ? 1 : 0), 1);
+      const row = drawing.names.find((name) => name.text === 'c2');
+      const place = form === 'wide' ? (row?.y ?? 0) - 5 + 14 : (row?.x ?? 0);
+      expect(from[across]).toBeCloseTo(place, 1);
+      expect(to[1]).toBeGreaterThan(from[1]);
+      expect(to[0]).toBe(from[0]);
+      for (const label of said) {
+        const words = labelBox(label);
+        // Under everything the picture had, whole, and clear of the mark.
+        expect(words.y).toBeGreaterThanOrEqual(plain.height - 4);
+        expect(words.y + words.height).toBeLessThanOrEqual(drawing.height);
+        expect(words.y + words.height).toBeLessThanOrEqual(to[1] + 4);
+        expect(words.x).toBeGreaterThanOrEqual(0);
+        expect(words.x + words.width <= from[0] - 4 || words.x >= from[0] + 4).toBe(true);
+        expect(words.x + words.width).toBeLessThanOrEqual(drawing.width);
+      }
+      // Nothing else has changed.
+      expect(drawing.width).toBe(plain.width);
+      expect(drawing.paths.filter(({ kind }) => kind !== 'mark mark--answer')).toEqual(plain.paths);
+    });
+
+    it('stops where the picture does not hold that answer', () => {
+      for (const other of [
+        { client: n(6), at: at(401) },
+        { client: n(5), at: at(400) },
+      ]) {
+        expect(() => geometry(trace, { form: 'wide', wrong: other })).toThrow(
+          'the picture holds no answer to mark',
+        );
+      }
+    });
+  });
+
   it("leaves the faults' names out where the page asks, and keeps their marks", () => {
     const trace = [...elected, fault(500, { kind: 'isolate', node: n(2) })];
     for (const form of ['wide', 'tall'] as const) {
