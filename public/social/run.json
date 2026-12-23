@@ -4,7 +4,7 @@
     "fingerprint": "c072826f",
     "title": "Break my database",
     "line": "A replicated database that runs in your browser, built to be broken.",
-    "trace": "e30e7578dd5dc7c4"
+    "trace": "1a5b4470e4972631"
   },
   "vote-for-anyone": {
     "seed": "0000-0001",
@@ -18,7 +18,7 @@
     "fingerprint": "9ee87a7a",
     "title": "Count old terms",
     "line": "A leader counts copies of an old entry, calls it committed, and the next leader erases it.",
-    "trace": "824aa3d86d799dbe"
+    "trace": "f2e296fb07c03df2"
   },
   "forget-the-vote": {
     "seed": "0000-000E",
@@ -53,7 +53,7 @@
     "fingerprint": "365bef32",
     "title": "Trust the clock",
     "line": "A read lease outlives its promise because the leader’s clock runs slow.",
-    "trace": "2f80a5bb2831578d"
+    "trace": "0ef5d714a0ee38a0"
   },
   "apply-twice": {
     "seed": "0000-0001",
