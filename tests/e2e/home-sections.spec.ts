@@ -325,20 +325,24 @@ test.describe('the deck', () => {
       await holdAt(page, share);
       expect(await readable(page), String(share)).toEqual(OPEN(turnAt(share)));
     }
+    // The page scrolls smoothly: it is at rest once its place is the same twice.
+    const atRest = async (): Promise<number> => {
+      let place = -1;
+      await expect
+        .poll(async () => {
+          const last = place;
+          place = await held(page);
+          return place === last;
+        })
+        .toBe(true);
+      return place;
+    };
     // Where Page Down stops, from the start of the hold until the deck is let go.
     await holdAt(page, 0);
     let stops = 0;
     for (let presses = 0; presses < 4; presses += 1) {
       await page.keyboard.press('PageDown');
-      // The page scrolls smoothly: it is at rest once its place is the same twice.
-      let before = -1;
-      await expect
-        .poll(async () => {
-          const last = before;
-          before = await held(page);
-          return before === last;
-        })
-        .toBe(true);
+      const before = await atRest();
       await settled(page);
       if (before > 1) break;
       stops += 1;
@@ -349,9 +353,21 @@ test.describe('the deck', () => {
     await holdAt(page, 0);
     await page.mouse.move(700, 450);
     for (let turns = 0; turns < 17; turns += 1) {
+      // The wheel scrolls smoothly too, and the browser says when that is over.
+      const over = page.evaluate(
+        () =>
+          new Promise((done) => {
+            document.addEventListener(
+              'scrollend',
+              () => {
+                done(null);
+              },
+              { once: true },
+            );
+          }),
+      );
       await page.mouse.wheel(0, 100);
-      // The wheel scrolls smoothly too.
-      await page.waitForTimeout(450);
+      await over;
       await settled(page);
       const now = await held(page);
       expect(await readable(page), `the wheel at ${String(now)}`).toEqual(OPEN(turnAt(now)));
