@@ -50,7 +50,11 @@ export function counted(count: number, one: string, more = `${one}s`): string {
 /** One run of random faults, played to its end, as its slip prints it. */
 export interface SlipRun {
   readonly seed: string;
-  /** When its schedule put in a fault, or a repair, in order. */
+  /**
+   * When its schedule put in a fault, or a repair, in order: those the run applied, which are the
+   * ones the Lab does not mark "not applied". A crash or a pause that finds its server down is not,
+   * nor is a restart that finds it up.
+   */
   readonly faults: readonly Micros[];
   readonly events: number;
   readonly endedAt: Micros;
@@ -92,7 +96,9 @@ function slipRun(low: number): SlipRun {
   const events = run.events();
   return {
     seed: seedText(description.seed),
-    faults: run.trace().flatMap((event) => (event.kind === 'fault' ? [event.at] : [])),
+    faults: run
+      .trace()
+      .flatMap((event) => (event.kind === 'fault' && event.applied ? [event.at] : [])),
     events,
     endedAt: run.now(),
     length: at(run.now()),
@@ -287,7 +293,7 @@ export function outcome({ failed, undecided }: Campaign = campaign): string {
     return `${failed.toLocaleString('en')} failed, and ${counted(undecided, 'was', 'were')} not decided.`;
   }
   return failed === 0
-    ? 'None broke a rule, and one order explained every history.'
+    ? 'None broke a rule, and every history could be explained by one order of its operations.'
     : `${failed.toLocaleString('en')} failed.`;
 }
 

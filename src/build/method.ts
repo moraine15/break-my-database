@@ -177,6 +177,6 @@ export function campaignSaid({ failed, undecided }: Campaign): string {
     );
   }
   return undecided === 0
-    ? 'It broke no rule, and one order explained every history.'
-    : `It broke no rule, and one order explained every history but ${String(undecided)}, which the checker did not decide.`;
+    ? 'It broke no rule, and every history could be explained by one order of its operations.'
+    : `It broke no rule, and every history but ${String(undecided)}, which the checker did not decide, could be explained by one order of its operations.`;
 }

@@ -27,12 +27,12 @@ import { KNOWN_RUNS } from '../../src/engine/search/known.ts';
 // The six runs of the slips, in the order of their seeds. They move whenever the engine's behaviour
 // does, and the slips with them: when one changes, read the new slips before writing it here.
 const PINNED = [
-  { seed: '9C41-07E2', fingerprint: 1_443_291_332, faults: 74, answered: 3_934 },
+  { seed: '9C41-07E2', fingerprint: 1_443_291_332, faults: 72, answered: 3_934 },
   { seed: '9C41-07E3', fingerprint: 1_434_753_029, faults: 60, answered: 3_713 },
-  { seed: '9C41-07E4', fingerprint: 4_263_386_401, faults: 69, answered: 3_876 },
+  { seed: '9C41-07E4', fingerprint: 4_263_386_401, faults: 67, answered: 3_876 },
   { seed: '9C41-07E5', fingerprint: 2_998_628_271, faults: 63, answered: 3_847 },
-  { seed: '9C41-07E6', fingerprint: 4_268_368_456, faults: 69, answered: 3_941 },
-  { seed: '9C41-07E7', fingerprint: 1_840_399_601, faults: 58, answered: 3_997 },
+  { seed: '9C41-07E6', fingerprint: 4_268_368_456, faults: 68, answered: 3_941 },
+  { seed: '9C41-07E7', fingerprint: 1_840_399_601, faults: 57, answered: 3_997 },
 ];
 
 /** The run in an address of the Lab. */
@@ -89,12 +89,22 @@ describe('the runs of the home page', { timeout: 120_000 }, () => {
       expect(first.faults).toEqual(
         replay
           .trace()
-          .filter(({ kind }) => kind === 'fault')
-          .map(({ at }) => at),
+          .flatMap((event) => (event.kind === 'fault' && event.applied ? event.at : [])),
       );
       const answered = replay.operations().filter(({ result }) => result !== null).length;
       expect(first.answered).toBe(answered);
       expect(first.verdict).toBe(verdictWords(replay.verdict()));
+    });
+
+    it('leave out the faults that found their server down, or up, already', () => {
+      const { description } = linked(slips[2]?.href ?? '');
+      const replay = createRun(description);
+      while (replay.step());
+      const refused = replay
+        .trace()
+        .flatMap((event) => (event.kind === 'fault' && !event.applied ? [event] : []));
+      expect(refused.map(({ fault }) => fault.kind)).toEqual(['crash', 'restart']);
+      for (const { at } of refused) expect(slips[2]?.faults).not.toContain(at);
     });
 
     it('say every verdict there can be', () => {
@@ -251,7 +261,8 @@ describe('the runs of the home page', { timeout: 120_000 }, () => {
   });
 
   describe('the outcome of the campaign', () => {
-    const clean = 'None broke a rule, and one order explained every history.';
+    const clean =
+      'None broke a rule, and every history could be explained by one order of its operations.';
 
     it('is the clean sentence only where nothing failed and nothing was left undecided', () => {
       expect(outcome({ ...campaign, failed: 0, undecided: 0 })).toBe(clean);

@@ -2,8 +2,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { campaignSaid, downFor, recordedPicture, workedHistory } from '../../src/build/method.ts';
 import { campaign } from '../../src/content/campaign.ts';
+import { SEEDS_TRIED_ON_ENGINE, SEEDS_WITHOUT_A_FAILURE } from '../../src/content/cases.ts';
 import { decodeRunLink } from '../../src/engine/record/link.ts';
-import { createRun } from '../../src/engine/run.ts';
+import { createRun, ENGINE_VERSION } from '../../src/engine/run.ts';
 import { createRng } from '../../src/engine/kernel/rng.ts';
 import { KEYS } from '../../src/engine/kv/store.ts';
 import { KNOWN_RUNS } from '../../src/engine/search/known.ts';
@@ -79,18 +80,41 @@ describe('the recorded run on the method page', { timeout: 60_000 }, () => {
 describe('what the page says of the last campaign', () => {
   it('says that nothing failed only when nothing did', () => {
     expect(campaignSaid({ ...campaign, failed: 0, undecided: 0 })).toBe(
-      'It broke no rule, and one order explained every history.',
+      'It broke no rule, and every history could be explained by one order of its operations.',
     );
     expect(() => campaignSaid({ ...campaign, failed: 1 })).toThrow('1 of its seeds failed');
   });
 
   it('says how many histories were not decided', () => {
     expect(campaignSaid({ ...campaign, failed: 0, undecided: 1 })).toBe(
-      'It broke no rule, and one order explained every history but 1, which the checker did not decide.',
+      'It broke no rule, and every history but 1, which the checker did not decide, could be explained by one order of its operations.',
     );
     expect(campaignSaid({ ...campaign, failed: 0, undecided: 3 })).toBe(
-      'It broke no rule, and one order explained every history but 3, which the checker did not decide.',
+      'It broke no rule, and every history but 3, which the checker did not decide, could be explained by one order of its operations.',
     );
+  });
+});
+
+// What was measured on an engine that is gone says nothing of this one.
+describe('the measurements that no test repeats', () => {
+  it('has a campaign of the engine as it is', () => {
+    expect(
+      campaign.engineVersion,
+      'the home page, the method page and the README print what a campaign on another engine found: run `node tools/fuzz.ts --seeds 10000 --record src/content/campaign.json` again (20 to 30 minutes)',
+    ).toBe(ENGINE_VERSION);
+  });
+
+  it('tried the three bugs that random faults miss on the engine as it is', () => {
+    const missed = Object.entries(KNOWN_RUNS).flatMap(([bug, { found }]) =>
+      found.by === 'directed' ? [bug] : [],
+    );
+    const again = missed.map(
+      (bug) => `node tools/hunt.ts --bug ${bug} --seeds ${String(SEEDS_WITHOUT_A_FAILURE)}`,
+    );
+    expect(
+      SEEDS_TRIED_ON_ENGINE,
+      `the case pages, the method page and the README say what random faults missed on another engine: run these again, then set the version beside the number in src/content/cases.ts:\n${again.join('\n')}`,
+    ).toBe(ENGINE_VERSION);
   });
 });
 
