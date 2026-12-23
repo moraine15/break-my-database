@@ -1,32 +1,18 @@
 ---
-import { caption, picture } from '../picture/model.ts';
-import { recordedRun } from '../build/recorded-run.ts';
+import { recordedPicture } from '../build/method.ts';
 import CaseDeck from '../components/home/CaseDeck.astro';
 import Itinerary from '../components/home/Itinerary.astro';
 import Numbers from '../components/home/Numbers.astro';
 import Runs from '../components/home/Runs.astro';
 import TracePicture from '../components/TracePicture.astro';
-import { micros } from '../engine/kernel/units.ts';
-import { seedText } from '../engine/record/print.ts';
-import { SERVERS } from '../engine/run.ts';
-import { STRETCH } from '../lab/first-screen.ts';
 import Base from '../layouts/Base.astro';
 import '../styles/home.css';
 import '../styles/home-sections.css';
 
-const run = recordedRun();
-
-// The window that holds the cut, the election and the first answers after it: from the tenth of a
-// second before the cut, for seven tenths. The live run that takes its place shows as much.
-const TENTH = 100_000;
-const from = micros(Math.floor((run.cutAt - TENTH) / TENTH) * TENTH);
-const to = micros(from + STRETCH);
-const shown = picture(run.trace, SERVERS, { from, to, heartbeats: false });
-const said = caption(run, { from, to });
-
-const seed = seedText(run.description.seed);
-const tenths = (time: number) => (time / (10 * TENTH)).toFixed(1);
-const title = `The trace of run ${seed}, from ${tenths(from)} s to ${tenths(to)} s`;
+// The cut, the election and the first answers after it. The live run that takes its place shows as
+// much time.
+const run = recordedPicture();
+const drawn = { picture: run.picture, title: run.title, describedBy: 'trace-caption' };
 
 // Back to front: a tab leads to its page, or to its place further down this one.
 const closed = [
@@ -84,18 +70,20 @@ const closed = [
           Pause
         </button>
         <p class="run-seed">
-          run <span id="run-id">{seed}</span>
+          run <span id="run-id">{run.seed}</span>
         </p>
       </div>
       <figure class="trace" id="trace">
-        <div class="trace-stage" id="trace-stage">
-          <TracePicture picture={shown} title={title} describedBy="trace-caption" length={1040} />
-          <TracePicture picture={shown} title={title} describedBy="trace-caption" form="tall" />
-        </div>
         <figcaption class="trace-summary" id="trace-caption">
-          {said}
+          {run.said} <strong>{run.checks}</strong>
         </figcaption>
+        <div class="trace-stage" id="trace-stage">
+          <TracePicture {...drawn} length={1040} />
+          <TracePicture {...drawn} form="tall" />
+        </div>
       </figure>
+      {/* What a press of "Break it" led to, told once to a screen reader. */}
+      <p class="unseen" id="trace-told" aria-live="polite"></p>
     </section>
   </div>
 

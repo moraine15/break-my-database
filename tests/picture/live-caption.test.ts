@@ -123,6 +123,7 @@ describe('the live caption', { timeout: 120_000 }, () => {
         throw new Error('nothing was cut');
       }
       expect(at.live.cuts()).toEqual([{ node: old, at: cutAt }]);
+      expect(at.live.settledAt()).toBeNull();
       const alone = `${called(old)} was cut off at ${clock(cutAt)}.`;
       expect(at.live.said()).toBe(alone);
       // Until another server leads, by the engine's account, the caption says no more than that.
@@ -131,12 +132,14 @@ describe('the live caption', { timeout: 120_000 }, () => {
         () => leading(at.run, cut) !== null,
         () => {
           if (leading(at.run, cut) === null) {
+            expect(at.live.settledAt()).toBeNull();
             expect(at.live.said()).toBe(alone);
             expect(at.live.leader()).toBeNull();
           }
         },
       );
       const wonAt = at.run.now();
+      expect(at.live.settledAt()).toBe(wonAt);
       const won = leading(at.run, cut);
       expect(at.live.leader()).toBe(won?.node);
       expect(at.live.said()).toContain(
@@ -189,6 +192,8 @@ describe('the live caption', { timeout: 120_000 }, () => {
       cutTheLeader(at, cut);
       const third = cutTheLeader(at, cut);
       expect(new Set(cut).size).toBe(3);
+      // Nobody is left to elect: what the third cut led to is settled as it comes.
+      expect(at.live.settledAt()).toBe(third);
       // Once the run has stopped by itself the page says how to go on, in fewer words.
       expect(at.live.said(true)).toBe(
         `${called(cut[2] ?? nodeId(0))} was cut off at ${clock(third)}. Three of the five servers are cut off now: the two left cannot elect a leader.`,

@@ -11,7 +11,17 @@ import type { Look } from './canvas.ts';
 import { placeBatch, RESTARTED, startLab } from './client.ts';
 import type { Ended, LabClient } from './client.ts';
 import { newRun, randomLow } from './controls.ts';
-import { BEGINS_AT, seenTo, shareSeen, stopsAt, stretchAt } from './first-screen.ts';
+import {
+  BEGINS_AT,
+  CHECK_FAILED,
+  checksSay,
+  HELD_SO_FAR,
+  seenTo,
+  shareSeen,
+  stopsAt,
+  stretchAt,
+} from './first-screen.ts';
+import type { Checked } from './first-screen.ts';
 import type { FromWorker } from './protocol.ts';
 import workerUrl from './worker.ts?worker&url';
 
@@ -23,6 +33,9 @@ import workerUrl from './worker.ts?worker&url';
 // motion asked for, the still picture stays until "Break it" is pressed; asked for while the run
 // plays, it pauses it. If no worker will start, the page is the still page again, and "Break it"
 // the link to the Lab it was.
+//
+// The caption tells what a cut led to, and ends with what the rules and the checker say of it. A
+// screen reader is told once for each press, in a region of its own: when all of that is known.
 
 type State = Extract<FromWorker, { kind: 'state' }>;
 
@@ -65,6 +78,7 @@ const folder = document.getElementById('lab')?.closest('section') ?? null;
 const figure = document.getElementById('trace');
 const stage = document.getElementById('trace-stage');
 const caption = document.getElementById('trace-caption');
+const told = document.getElementById('trace-told');
 const breakLink = document.getElementById('break-link');
 const breakIt = document.getElementById('break-it');
 const toLab = document.getElementById('to-lab');
@@ -78,6 +92,7 @@ if (
   figure !== null &&
   stage !== null &&
   caption !== null &&
+  told !== null &&
   breakLink !== null &&
   breakIt !== null &&
   toLab !== null &&
@@ -86,7 +101,7 @@ if (
   wideStill !== null &&
   tallStill !== null
 ) {
-  const stillCaption = caption.textContent;
+  const stillCaption = [...caption.childNodes];
   const stillId = runId.textContent;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const narrow = matchMedia('(max-width: 39.99rem)');
@@ -123,6 +138,22 @@ if (
   // The worker was restarted: said at the head of the caption, for as long as the caption says
   // what it said first of the fresh run (null until it speaks).
   let restarted: { readonly why: Ended; said: string | null } | null = null;
+  // The last verdict of this run, and the moment it is about: that of the state before it.
+  let checked: Checked | null = null;
+  // The visitor has pressed "Break it", so what comes of it is announced; and whether that is owed.
+  let pressed = false;
+  let owed = false;
+
+  // The live caption: what happened, what the checks say (a piece of its own, or none), and what
+  // the run does now.
+  const happened = new Text();
+  const doing = new Text();
+  const allHeld = document.createElement('strong');
+  allHeld.textContent = HELD_SO_FAR;
+  const oneFailed = document.createElement('strong');
+  const door = document.createElement('a');
+  door.textContent = CHECK_FAILED[1];
+  oneFailed.append(CHECK_FAILED[0], door, CHECK_FAILED[2]);
 
   const still = (): Still => (narrow.matches ? tallStill : wideStill);
 
@@ -143,6 +174,32 @@ if (
     state !== null &&
     (state.ending !== null || (held === 'itself' && live.cuts().length >= NO_MAJORITY));
 
+  /** The live caption, in its three pieces: each is changed only when its words are others. */
+  const write = (first: string, checks: HTMLElement | null, last: string): void => {
+    const pieces = [
+      happened,
+      ...(checks === null ? [] : [checks]),
+      ...(last === '' ? [] : [doing]),
+    ];
+    const words = checks === null && last === '' ? first : `${first} `;
+    if (happened.data !== words) happened.data = words;
+    const after = checks === null ? last : ` ${last}`;
+    if (doing.data !== after) doing.data = after;
+    const now = [...caption.childNodes];
+    if (now.length === pieces.length && now.every((node, place) => node === pieces[place])) return;
+    // Another run took this one's place, and the link in the words goes with it.
+    if (checks !== oneFailed && document.activeElement === door) {
+      breakIt.focus({ preventScroll: true });
+    }
+    caption.replaceChildren(...pieces);
+  };
+
+  /** Has a screen reader say this, once the visitor has pressed "Break it" on this page. */
+  const tell = (words: string): void => {
+    owed = false;
+    if (pressed) told.textContent = words;
+  };
+
   const say = (): void => {
     // Until a fresh run has spoken, what was said last stands.
     if (!shown || state === null) return;
@@ -154,16 +211,24 @@ if (
       restarted.said ??= said;
       if (restarted.said !== said) restarted = null;
     }
-    const words = [
-      ...(restarted === null ? [] : [RESTARTED[restarted.why]]),
-      said,
-      // Asked for while nobody leads: the press was heard, and waits.
-      ...(asked && live.leader() === null ? ['Waiting for a leader to cut off.'] : []),
-      ...((stopped || held === 'itself') && !saysSo ? ['Paused.'] : []),
-      ...(stopped ? [PLAY_AGAIN] : []),
-    ].join(' ');
-    // Written only when it changes: after the first press a change is announced.
-    if (caption.textContent !== words) caption.textContent = words;
+    const checks = checksSay(checked, {
+      events: state.events,
+      rests: held !== null && !state.playing,
+      settledAt: live.settledAt(),
+    });
+    write(
+      restarted === null ? said : `${RESTARTED[restarted.why]} ${said}`,
+      checks === 'held' ? allHeld : checks === 'failed' ? oneFailed : null,
+      [
+        // Asked for while nobody leads: the press was heard, and waits.
+        ...(asked && live.leader() === null ? ['Waiting for a leader to cut off.'] : []),
+        ...((stopped || held === 'itself') && !saysSo ? ['Paused.'] : []),
+        ...(stopped ? [PLAY_AGAIN] : []),
+      ].join(' '),
+    );
+    if (checks === 'failed') door.setAttribute('href', `/lab#r=${state.link}`);
+    // A press is answered once, when what came of it is settled and checked.
+    if (owed && !asked && checks !== 'waiting') tell(caption.textContent);
   };
 
   /** "Break it" has a leader to cut off, now or as soon as one is elected. */
@@ -271,16 +336,17 @@ if (
   const goStill = (): void => {
     if (frame !== null) cancelAnimationFrame(frame);
     frame = null;
+    const focused = document.activeElement;
     shown = false;
     figure.classList.remove('is-live');
     canvas?.element.remove();
     stage.querySelector('.lab-sample')?.remove();
     canvas = null;
-    caption.removeAttribute('aria-live');
-    caption.textContent = stillCaption;
+    caption.replaceChildren(...stillCaption);
+    owed = false;
+    told.textContent = '';
     runId.textContent = stillId;
-    const focused = document.activeElement;
-    if (focused === pause || focused === toLab) {
+    if (focused === pause || focused === toLab || focused === door) {
       (breakIt.hidden ? breakLink : breakIt).focus({ preventScroll: true });
     }
     pause.hidden = true;
@@ -302,6 +368,7 @@ if (
   const begin = (): void => {
     between = true;
     state = null;
+    checked = null;
     // Nobody is cut off in the run to come, so "Break it" can be pressed before it speaks.
     live = createLiveCaption();
     playing = false;
@@ -348,9 +415,11 @@ if (
     if (held === null && playing) {
       if (message.now >= stop) {
         held = 'itself';
+        owed = true;
         sync();
       } else if (!message.playing && (message.pausedBy !== null || message.ending !== null)) {
         held = 'itself';
+        owed = true;
         playing = false;
       }
     }
@@ -385,6 +454,7 @@ if (
         trace = [];
         model = createPictureModel(SERVERS);
         live = createLiveCaption();
+        checked = null;
         stop = stopsAt([]);
         if (shown) {
           runId.textContent = run;
@@ -409,9 +479,17 @@ if (
         model.keep(message.events);
         live = createLiveCaption();
         live.add(trace);
+        checked = null;
         break;
       case 'state':
         onState(message);
+        break;
+      case 'verdict':
+        // The worker gives it of the moment the last state told of.
+        if (state !== null) {
+          checked = { verdict: message.verdict, at: state.now, events: state.events };
+          say();
+        }
         break;
       case 'refused':
         // Nobody led at that very moment: asked for again when somebody does.
@@ -431,8 +509,9 @@ if (
 
   breakIt.addEventListener('click', () => {
     if (live.cuts().length >= NO_MAJORITY) return;
-    // The visitor asked for what comes next, so it is announced from now on.
-    caption.setAttribute('aria-live', 'polite');
+    // The visitor asked for what comes next, so it is announced, once it has come.
+    pressed = true;
+    owed = true;
     if (state?.ending != null) begin();
     asked = true;
     held = null;
@@ -442,6 +521,8 @@ if (
     sync();
     say();
     showControls();
+    // In a window lower than most the answer would come under its edge: just as far as is needed.
+    caption.scrollIntoView({ block: 'nearest' });
   });
 
   pause.addEventListener('click', () => {
@@ -506,7 +587,8 @@ if (
       }
       if (!shown) return;
       restarted = { why, said: null };
-      caption.textContent = RESTARTED[why];
+      write(RESTARTED[why], null, '');
+      tell(RESTARTED[why]);
       showControls();
     });
     seen.observe(folder);

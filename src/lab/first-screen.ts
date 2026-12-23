@@ -1,9 +1,11 @@
 import type { Micros } from '../engine/kernel/units.ts';
+import type { Verdict } from '../engine/run.ts';
 import type { Form } from '../picture/geometry.ts';
 import type { Cut } from '../picture/live-caption.ts';
 
 // The home page's live picture, the parts that need no page: which stretch of the run it shows and
-// where its newest moment stands, and when the run stops by itself.
+// where its newest moment stands, when the run stops by itself, and what the caption says of the
+// checks.
 
 /** How much of a run the first screen's picture shows, still or live: seven tenths of a second. */
 export const STRETCH = 700_000;
@@ -70,4 +72,37 @@ export function stretchAt(now: Micros, share: number): { from: Micros; to: Micro
 export function stopsAt(cuts: readonly Cut[]): number {
   const last = cuts.at(-1);
   return last === undefined ? WITH_NO_CUT : last.at + AFTER_A_CUT;
+}
+
+/** What the caption ends with once the rules and the checker have held. */
+export const HELD_SO_FAR = 'No rule broken so far, and one order explains every answer.';
+/** And where one of them did not, which would be a real bug: the second part is a link there. */
+export const CHECK_FAILED = ['A check failed in this run: ', 'open it in the Lab', '.'] as const;
+
+/** A verdict of the worker's, and the moment of the run it was given at. */
+export interface Checked {
+  readonly verdict: Verdict;
+  readonly at: Micros;
+  readonly events: number;
+}
+
+/**
+ * What the caption may say of the checks at the run's newest moment; `waiting` until they have
+ * spoken of what is to be said. While the run plays that is what the last cut led to, once it is
+ * settled: a verdict given since then covers it, and stands until the next one, a quarter of a second
+ * later at the most, which would pause the run where it failed. While the run rests it is the moment
+ * it rests at, cut or no cut.
+ */
+export function checksSay(
+  checked: Checked | null,
+  run: { readonly events: number; readonly rests: boolean; readonly settledAt: Micros | null },
+): 'waiting' | 'held' | 'failed' | 'undecided' {
+  if (checked === null) return 'waiting';
+  const { violations, linearizable } = checked.verdict;
+  if (violations.length > 0 || linearizable.kind === 'violation') return 'failed';
+  const spoken =
+    (run.settledAt !== null && checked.at >= run.settledAt) ||
+    (run.rests && checked.events === run.events);
+  if (!spoken) return 'waiting';
+  return linearizable.kind === 'linearizable' ? 'held' : 'undecided';
 }

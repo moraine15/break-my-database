@@ -26,6 +26,11 @@ export interface LiveCaption {
   /** Who leads now, by the rule of leads.ts. */
   leader(): NodeId | null;
   /**
+   * When what the last cut led to was settled: the election of the next leader, or the cut itself if
+   * it left no majority to elect one. Null before the first cut, and until then.
+   */
+  settledAt(): Micros | null;
+  /**
    * The caption at the newest event. `stopped`: the run has stopped by itself, and with no majority
    * left the caption leaves out what can no longer happen in it.
    */
@@ -122,6 +127,7 @@ export function createLiveCaption(): LiveCaption {
     },
     cuts: () => cuts,
     leader,
+    settledAt: () => (cuts.length >= NO_MAJORITY ? cuts.at(-1)?.at : won?.at) ?? null,
     said(stopped = false) {
       const last = cuts.at(-1);
       if (last === undefined) {

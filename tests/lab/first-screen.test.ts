@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import type { Verdict } from '../../src/engine/run.ts';
 import { micros, nodeId } from '../../src/engine/kernel/units.ts';
 import {
   AFTER_A_CUT,
+  checksSay,
   LEAST_SHARE,
   seenTo,
   shareSeen,
@@ -66,5 +68,52 @@ describe('when the live run stops by itself', () => {
       { node: nodeId(2), at: micros(29_000_000) },
     ];
     expect(stopsAt(cuts)).toBe(29_000_000 + AFTER_A_CUT);
+  });
+});
+
+describe('what the caption may say of the checks', () => {
+  const given = (kind: Verdict['linearizable']['kind'], broken = false): Verdict => ({
+    violations: broken
+      ? [{ invariant: 'log-matching', at: micros(1_900_000), detail: 'n1 and n2 differ' }]
+      : [],
+    linearizable: { kind } as Verdict['linearizable'],
+    explanation: null,
+  });
+  const at = (verdict: Verdict, time = 2_000_000, events = 1_500) => ({
+    verdict,
+    at: micros(time),
+    events,
+  });
+  const plays = { events: 1_600, rests: false, settledAt: null };
+  const settled = { ...plays, settledAt: micros(2_000_000) };
+  const rests = { ...plays, events: 1_500, rests: true };
+  const good = given('linearizable');
+
+  it('is nothing before the first verdict', () => {
+    for (const run of [plays, settled, rests]) expect(checksSay(null, run)).toBe('waiting');
+  });
+
+  it('is, while the run plays, that they held once what a cut led to is settled and checked', () => {
+    expect(checksSay(at(good), plays)).toBe('waiting');
+    expect(checksSay(at(good, 1_999_999), settled)).toBe('waiting');
+    expect(checksSay(at(good), settled)).toBe('held');
+  });
+
+  it('is, where the run rests, about the very moment it rests at, cut or no cut', () => {
+    expect(checksSay(at(good), rests)).toBe('held');
+    expect(checksSay(at(good), { ...rests, events: 1_501 })).toBe('waiting');
+  });
+
+  it('is no word that they held where the checker did not decide', () => {
+    expect(checksSay(at(given('undecided')), settled)).toBe('undecided');
+    expect(checksSay(at(given('undecided')), rests)).toBe('undecided');
+  });
+
+  it('is at once that one failed: a broken rule, or answers no order explains', () => {
+    for (const run of [plays, settled, rests]) {
+      expect(checksSay(at(given('violation')), run)).toBe('failed');
+      expect(checksSay(at(given('linearizable', true)), run)).toBe('failed');
+      expect(checksSay(at(given('undecided', true)), run)).toBe('failed');
+    }
   });
 });

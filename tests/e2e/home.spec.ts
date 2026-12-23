@@ -2,6 +2,8 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { decodeRunLink } from '../../src/engine/record/link.ts';
+import type { RunDescription } from '../../src/engine/run.ts';
+import { KNOWN_RUNS } from '../../src/engine/search/known.ts';
 
 // The home page's live first screen, under the real content policy: the still picture gives way to
 // a run that plays, "Break it" cuts off its leader, and whatever goes wrong leaves the page as it
@@ -11,8 +13,11 @@ const STILL_ID = '9C41-07E2';
 const ID = /^[0-9A-F]{4}-[0-9A-F]{4}$/;
 const LEADS = /^n[1-5] leads term \d+\.$/;
 const CUT = /^n[1-5] was cut off at \d+\.\d\d\u00a0s\./;
-const WON =
-  /^(n[1-5]) was cut off at \d+\.\d\d\u00a0s\. \d+\.\d\d\u00a0s later (n[1-5]) won term \d+(; \d operations? waited for a leader in between)?\.$/;
+/** What the rules and the checker say once they have looked at what a cut led to. */
+const HELD = 'No rule broken so far, and one order explains every answer.';
+const WON = new RegExp(
+  String.raw`^(n[1-5]) was cut off at \d+\.\d\d\u00a0s\. \d+\.\d\d\u00a0s later (n[1-5]) won term \d+(; \d operations? waited for a leader in between)?\. ${HELD}$`,
+);
 const NO_MAJORITY =
   'Three of the five servers are cut off now: the two left cannot elect a leader, so no more operations can be carried out.';
 // Elections take 0.15 to 0.3 s of the run as a rule and two or three tries at times: 20 times
@@ -21,12 +26,14 @@ const AN_ELECTION = 40_000;
 /** How long the live picture has to come, where a test is not about that: a page load may stall. */
 const LIVE_WITHIN = 15_000;
 /** What the caption says of the three cuts once the run has stopped by itself: no more is left to come. */
-const OVER =
-  'Three of the five servers are cut off now: the two left cannot elect a leader. Play starts a new run.';
+const OVER = `Three of the five servers are cut off now: the two left cannot elect a leader. ${HELD} Play starts a new run.`;
 /** How long a run at real speed takes to stop by itself, ten seconds after the last cut, with room. */
 const STOPPED_WITHIN = 30_000;
 /** How long the page has to notice a worker that is silent, 8 s of ticks on time, and say so. */
 const RESTARTED_WITHIN = 25_000;
+
+/** The first of the runs' seeds: soon after a cut of its leader, each of them elects another. */
+const SEED = 37;
 
 /**
  * Wraps `Worker` in the page, so that a test can read what passes between the page and its worker:
@@ -35,6 +42,11 @@ const RESTARTED_WITHIN = 25_000;
  * the page ask, and in the one before. With `__silence` the first worker is not heard any more;
  * with `__refuse` no later one starts, as one whose file will not load. It counts the workers made,
  * and those ended.
+ *
+ * The page draws a seed for each run. Here the runs have the same seeds every time, one after
+ * another from SEED on: a rare run, slow to elect a leader, would fail a test for no fault of the
+ * page. `__drawn` leaves the page its own, and with `__description` it is this run that starts.
+ * What the page has a screen reader say is kept in `__told`.
  */
 const WATCH_WORKER = `
 (() => {
@@ -45,6 +57,22 @@ const WATCH_WORKER = `
   window.__pauses = [];
   window.__made = 0;
   window.__ended = 0;
+  window.__told = [];
+  let runs = 0;
+  const begun = (message) => {
+    const description = window.__description ??
+      (window.__drawn ? message.description : { ...message.description, seed: { high: 0, low: ${String(SEED)} + runs } });
+    runs += 1;
+    return { ...message, description };
+  };
+  addEventListener('DOMContentLoaded', () => {
+    const told = document.querySelector('#trace-told');
+    // The Lab, where a test follows a link to it, has none.
+    if (told === null) return;
+    new MutationObserver(() => {
+      if (told.textContent !== '') window.__told.push(told.textContent);
+    }).observe(told, { childList: true, characterData: true, subtree: true });
+  });
   window.Worker = function (url, options) {
     made += 1;
     window.__made = made;
@@ -65,7 +93,8 @@ const WATCH_WORKER = `
     const post = worker.postMessage.bind(worker);
     worker.postMessage = (message) => {
       if (message.kind !== 'ping') window.__asked.push(message.kind);
-      post(message.kind === 'play' && window.__speed ? { ...message, speed: window.__speed } : message);
+      if (message.kind === 'start') post(begun(message));
+      else post(message.kind === 'play' && window.__speed ? { ...message, speed: window.__speed } : message);
     };
     const add = worker.addEventListener.bind(worker);
     worker.addEventListener = (type, listener) =>
@@ -90,6 +119,9 @@ interface Watched {
   __pauses: { before: number; now: number }[];
   __made: number;
   __ended: number;
+  __told: string[];
+  __drawn?: boolean;
+  __description?: RunDescription;
   __speed?: string;
   __silence?: boolean;
   __refuse?: boolean;
@@ -151,6 +183,10 @@ async function playAt(page: Page, speed: string): Promise<void> {
   }, speed);
 }
 
+/** What the page had a screen reader say so far. */
+const told = (page: Page): Promise<string[]> =>
+  page.evaluate(() => (window as unknown as Watched).__told);
+
 const silence = (page: Page): Promise<void> =>
   page.evaluate(() => {
     (window as unknown as Watched).__silence = true;
@@ -192,7 +228,10 @@ async function expectStill(page: Page): Promise<void> {
   await expect(page.locator('#run-id')).toHaveText(STILL_ID);
   await expect(page.locator('#trace svg.trace-picture:visible')).toHaveCount(1);
   await expect(page.locator('#trace-caption')).toHaveText(/ later n[1-5] won term 2; /);
-  await expect(page.locator('#trace-caption')).not.toHaveAttribute('aria-live');
+  await expect(page.locator('#trace-caption')).toHaveText(
+    / No rule broken in this run, and one order explains every answer\.\s*$/,
+  );
+  await expect(page.locator('#trace-told')).toBeEmpty();
   await expect(page.locator('canvas')).toHaveCount(0);
   await expect(page.locator('#run-pause')).toBeHidden();
   await expect(page.locator('#to-lab')).toBeHidden();
@@ -231,7 +270,7 @@ test('the still picture gives way to a fresh run that plays, within five seconds
   await expect(pause(page)).not.toHaveAttribute('aria-pressed');
   // Nothing was asked for yet: no link into the Lab, and nothing announced.
   await expect(toLab(page)).toHaveCount(0);
-  await expect(page.locator('#trace-caption')).not.toHaveAttribute('aria-live');
+  expect(await told(page)).toEqual([]);
   expect(workers).toHaveLength(1);
   expect(problems).toEqual([]);
 });
@@ -322,9 +361,13 @@ for (const width of [390, 1000, 1440]) {
 
 test('Pause holds the run where it is, and Play goes on from there', async ({ page }) => {
   await liveHome(page);
+  const caption = page.locator('#trace-caption');
+  await expect(caption).toHaveText(LEADS);
   await pause(page).click();
   await expect(play(page)).toBeVisible();
   await expect.poll(() => plays(page)).toBe(false);
+  // The run rests: the checks say how it stands at this moment, cut or no cut.
+  await expect(caption).toHaveText(new RegExp(`^n[1-5] leads term \\d+\\. ${HELD}$`));
   const held = await now(page);
   const drawn = await ink(page);
   await page.waitForTimeout(600);
@@ -332,8 +375,114 @@ test('Pause holds the run where it is, and Play goes on from there', async ({ pa
   expect(await ink(page)).toEqual(drawn);
   await play(page).click();
   await expect(pause(page)).toBeVisible();
+  await expect(caption).toHaveText(LEADS);
   await expect.poll(() => now(page)).toBeGreaterThan(held);
   expect(await now(page)).toBeLessThan(held + 1_000_000);
+});
+
+test('a run of a seed the page drew itself plays, is broken and is checked', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.addInitScript(() => {
+    (window as unknown as Watched).__drawn = true;
+  });
+  await playAt(page, 'fifth');
+  await liveHome(page);
+  await expect(page.locator('#run-id')).not.toHaveText(/^0000-00/);
+  await breakIt(page).click();
+  await expect(page.locator('#trace-caption')).toHaveText(WON, { timeout: AN_ELECTION });
+});
+
+/** Whether the whole of it is between the window's top and its foot, with nothing scrolled to. */
+const inWindow = (page: Page, selector: string): Promise<{ whole: boolean; scrolled: number }> =>
+  page.locator(selector).evaluate((element) => {
+    const { top, bottom } = element.getBoundingClientRect();
+    return { whole: top >= 0 && bottom <= innerHeight, scrolled: scrollY };
+  });
+
+for (const [width, height] of [
+  [1440, 900],
+  [1366, 768],
+  [768, 1024],
+  [390, 844],
+] as const) {
+  test(`"Break it" is answered under the button, in a window of ${String(width)} by ${String(height)}`, async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize({ width, height });
+    await liveHome(page);
+    const stage = await page.locator('#trace-stage').boundingBox();
+    await breakIt(page).click();
+    await expect(page.locator('#trace-caption')).toHaveText(CUT);
+    expect(await inWindow(page, '#trace-caption')).toEqual({ whole: true, scrolled: 0 });
+    await expect(page.locator('#trace-caption')).toHaveText(WON, { timeout: AN_ELECTION });
+    expect(await inWindow(page, '#trace-caption')).toEqual({ whole: true, scrolled: 0 });
+    // The answer came over the picture, which has not moved, and some of it is in the window too.
+    const after = await page.locator('#trace-stage').boundingBox();
+    expect(after).toEqual(stage);
+    expect(height - (after?.y ?? height)).toBeGreaterThan(80);
+    const [button, caption] = await Promise.all([
+      breakIt(page).boundingBox(),
+      page.locator('#trace-caption').boundingBox(),
+    ]);
+    expect(caption?.y).toBeGreaterThan((button?.y ?? 0) + (button?.height ?? 0));
+    expect((caption?.y ?? 0) + (caption?.height ?? 0)).toBeLessThan(after?.y ?? 0);
+  });
+}
+
+test('in a window too low for it the answer is brought in, and the button stays', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 600 });
+  await liveHome(page);
+  await breakIt(page).click();
+  await expect(page.locator('#trace-caption')).toHaveText(CUT);
+  await expect.poll(async () => (await inWindow(page, '#trace-caption')).whole).toBe(true);
+  expect((await inWindow(page, '#break-it')).whole).toBe(true);
+});
+
+test('one press is told to a screen reader once, with the verdict, and so is the next', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await playAt(page, 'fifth');
+  await liveHome(page);
+  const caption = page.locator('#trace-caption');
+  await breakIt(page).click();
+  await expect(caption).toHaveText(WON, { timeout: AN_ELECTION });
+  const first = await said(page);
+  // Two more verdicts at least.
+  await page.waitForTimeout(700);
+  expect(await told(page)).toEqual([first]);
+  await breakIt(page).click();
+  await expect(caption).not.toContainText(first);
+  await expect(caption).toHaveText(WON, { timeout: AN_ELECTION });
+  await page.waitForTimeout(700);
+  expect(await told(page)).toEqual([first, await said(page)]);
+});
+
+test('a check that fails is said, with the run it failed in', async ({ page }) => {
+  test.setTimeout(60_000);
+  // The run known to fail with a planted bug, which the page itself never switches on.
+  const { description } = KNOWN_RUNS['trust-the-clock'];
+  await page.addInitScript((value) => {
+    (window as unknown as Watched).__description = value;
+  }, description);
+  await playAt(page, 'fifth');
+  await liveHome(page);
+  const caption = page.locator('#trace-caption');
+  await expect(caption).toHaveText(
+    / won term 2; .* A check failed in this run: open it in the Lab\. Paused\.$/,
+    { timeout: 30_000 },
+  );
+  expect(await said(page)).not.toContain(HELD);
+  const door = caption.getByRole('link', { name: 'open it in the Lab', exact: true });
+  const read = decodeRunLink(((await door.getAttribute('href')) ?? '').slice('/lab#r='.length));
+  expect(read.ok && read.link.description).toEqual(description);
+  await door.click();
+  await expect(page.locator('#lab-verdict')).toHaveText('Answers not linearizable', {
+    timeout: 15_000,
+  });
 });
 
 test('"Break it" by keyboard cuts off the leader, names the next, and the Lab opens that run', async ({
@@ -352,11 +501,14 @@ test('"Break it" by keyboard cuts off the leader, names the next, and the Lab op
   await page.keyboard.press('Enter');
   await expect(page.locator('#trace-caption')).toHaveText(CUT);
   expect((await said(page)).slice(0, 2)).toBe(old);
-  await expect(page.locator('#trace-caption')).toHaveAttribute('aria-live', 'polite');
+  // Nothing is said of the checks, or to a screen reader, before what came of the cut is known.
+  expect(await said(page)).not.toContain(HELD);
+  expect(await told(page)).toEqual([]);
   const cutAt = await now(page);
   await expect(page.locator('#trace-caption')).toHaveText(WON, { timeout: AN_ELECTION });
   expect(await now(page)).toBeLessThan(cutAt + 3_000_000);
   expect(WON.exec(await said(page))?.[2]).not.toBe(old);
+  expect(await told(page)).toEqual([await said(page)]);
 
   // The link follows the run while it plays, and stands still with it.
   const first = (await toLab(page).getAttribute('href')) ?? '';
@@ -430,6 +582,56 @@ for (const width of [700, 900, 1200]) {
   });
 }
 
+/** Keeps how far each word of the live picture reached at the most, in page pixels. */
+const WATCH_WORDS = `
+(() => {
+  const write = CanvasRenderingContext2D.prototype.fillText;
+  window.__words = {};
+  CanvasRenderingContext2D.prototype.fillText = function (text, x, y) {
+    write.call(this, text, x, y);
+    const { a, e } = this.getTransform();
+    const wide = this.measureText(text).width;
+    const end = this.textAlign === 'right' ? x : this.textAlign === 'center' ? x + wide / 2 : x + wide;
+    const box = this.canvas.getBoundingClientRect();
+    const right = box.left + ((a * end + e) * box.width) / this.canvas.width;
+    window.__words[text] = Math.max(window.__words[text] ?? 0, right);
+  };
+})();
+`;
+
+for (const width of [1280, 1320, 1366, 1400]) {
+  test(`no word of the first picture is cut at ${String(width)} pixels, still or live`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addInitScript(WATCH_WORDS);
+    await page.goto('/');
+    await page.evaluate(() => document.fonts.ready);
+    const still = await page.locator('#trace').evaluate((figure) => {
+      const edge = figure.getBoundingClientRect().right;
+      const words = [...figure.querySelectorAll('.trace-picture--wide text')].filter(
+        (word) => getComputedStyle(word).display !== 'none',
+      );
+      const past = words.filter((word) => word.getBoundingClientRect().right > edge);
+      return { edge, count: words.length, past: past.map((word) => word.textContent) };
+    });
+    expect(still.count).toBeGreaterThan(10);
+    expect(still.past).toEqual([]);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await liveHome(page);
+    await page.waitForTimeout(500);
+    const live = await page.evaluate(
+      () => (window as unknown as { __words: Record<string, number> }).__words,
+    );
+    expect(Object.keys(live).length).toBeGreaterThan(10);
+    expect(Object.entries(live).filter(([, right]) => right > still.edge)).toEqual([]);
+    // Where there is room for it the leader has its name; at 1320 it is a matter of a pixel.
+    const named = Object.keys(live).some((word) => word.startsWith('leader, term'));
+    if (width !== 1320) expect(named).toBe(width > 1320);
+  });
+}
+
 // As wide as the words of a sheet of A4 and of Letter.
 for (const width of [718, 740]) {
   for (const which of ['still', 'live'] as const) {
@@ -485,7 +687,7 @@ test('three presses leave no majority: the page says so, and there is no leader 
   await expect(page.locator('#trace-caption')).toHaveText(WON, { timeout: AN_ELECTION });
   await breakIt(page).click();
   await expect(page.locator('#trace-caption')).toHaveText(
-    new RegExp(`${CUT.source} ${NO_MAJORITY}$`),
+    new RegExp(`${CUT.source} ${NO_MAJORITY} ${HELD}$`),
   );
 
   await expect(breakIt(page)).toHaveAttribute('aria-disabled', 'true');
@@ -558,9 +760,10 @@ test('the run stops by itself at 30 s with no cut and 10 s after one, says so, a
   await playAt(page, 'full');
   await liveHome(page);
   const pauses = () => page.evaluate(() => (window as unknown as Watched).__pauses);
-  await expect(page.locator('#trace-caption')).toHaveText(/^n[1-5] leads term \d+\. Paused\.$/, {
-    timeout: 15_000,
-  });
+  await expect(page.locator('#trace-caption')).toHaveText(
+    new RegExp(`^n[1-5] leads term \\d+\\. ${HELD} Paused\\.$`),
+    { timeout: 15_000 },
+  );
   await expect(play(page)).toBeVisible();
   // A slice of the run is long at this speed, how long is the machine's affair: the page asks for
   // the pause at the first state it hears past the stop, and not before.
@@ -569,9 +772,10 @@ test('the run stops by itself at 30 s with no cut and 10 s after one, says so, a
   expect(first?.now).toBeGreaterThanOrEqual(30_000_000);
 
   await breakIt(page).click();
-  await expect(page.locator('#trace-caption')).toHaveText(/ won term .*\. Paused\.$/, {
-    timeout: 15_000,
-  });
+  await expect(page.locator('#trace-caption')).toHaveText(
+    new RegExp(` won term .*\\. ${HELD} Paused\\.$`),
+    { timeout: 15_000 },
+  );
   const decoded = decodeRunLink(
     ((await toLab(page).getAttribute('href')) ?? '').slice('/lab#r='.length),
   );

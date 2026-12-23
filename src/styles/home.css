@@ -230,22 +230,44 @@
 /* The picture keeps its own size and, where the folder is narrower, is cut by the folder's right
    edge as it is cut by the bottom of the screen. */
 .trace {
-  margin: var(--space-4) 0 0;
+  container: trace / inline-size;
+  margin: var(--space-3) 0 0;
   overflow: hidden;
 }
 
+/* What the button led to stands right under it, over the picture: it is the answer the page
+   promises. As wide as the picture where it can, for two lines and no more. */
 .trace-summary {
-  max-width: var(--measure);
+  max-width: 72rem;
+  margin-bottom: var(--space-3);
+  line-height: 1.4;
   text-wrap: pretty;
-  margin-top: var(--space-5);
-  /* Room for the longest thing the live run says, so that the page's foot stays where it is. The
-     narrower the caption, the more lines: see the end of this file. */
-  min-height: 2lh;
+  /* Room for the longest thing the live run says, so that the picture stays where it is. The
+     narrower the caption, the more lines: see the end of this file. The pixel is for what the
+     browser rounds. */
+  --lines: 2;
+  min-height: calc(var(--lines) * 1lh + 1px);
+}
+
+/* The verdict: on a line of its own unless there is room for the whole of it on the last one. */
+.trace-summary strong {
+  display: inline-block;
+  font-weight: 600;
+}
+
+/* Where the folder cuts the picture's right end, a leader's name would lose its last letters: the
+   heavy lane says it alone. The live picture leaves the name out too (geometry.ts). */
+@media screen {
+  @container trace (max-width: 66.99rem) {
+    .trace-picture--wide .trace-labels text:not(.mark-label) {
+      display: none;
+    }
+  }
 }
 
 [data-ui].trace-picture--wide {
   display: block;
-  width: max(100%, 72rem);
+  width: max(100%, 67rem);
 }
 
 [data-ui].trace-picture--tall {
@@ -372,22 +394,66 @@
 }
 
 /* The longest caption, three servers cut off in a run that still plays, in lines at each width: it
-   grows by a line at about 812, 458 and 328 px, and each step comes a little before. */
-@media (max-width: 51.99rem) {
+   grows by a line at about 1184, 928 and 676 px, and each step comes a little before. */
+@media (max-width: 75.99rem) {
   .trace-summary {
-    min-height: 3lh;
+    --lines: 3;
   }
 }
 
-@media (max-width: 29.99rem) {
+@media (max-width: 59.99rem) {
   .trace-summary {
-    min-height: 4lh;
+    --lines: 4;
   }
 }
 
-@media (max-width: 20.99rem) {
+@media (max-width: 43.99rem) {
   .trace-summary {
-    min-height: 5lh;
+    --lines: 5;
+  }
+}
+
+/* On a phone what happened is small, and the verdict is not: the answer is found at once, and there
+   is less room to keep. The verdict takes a second line from about 552 px down, and what happened a
+   fourth from 332. */
+@media (max-width: 39.99rem) {
+  .trace-summary {
+    --lines: 3;
+    --answer: 1;
+    font-size: var(--step-small);
+    min-height: calc(1.4 * (var(--lines) * 1em + var(--answer) * var(--step-body)) + 1px);
+  }
+
+  .trace-summary strong {
+    font-size: var(--step-body);
+  }
+}
+
+@media (max-width: 35.99rem) {
+  .trace-summary {
+    --answer: 2;
+  }
+}
+
+@media (max-width: 21.99rem) {
+  .trace-summary {
+    --lines: 4;
+  }
+}
+
+/* A low window, a small laptop's or a phone's: less air above the folders, so that the answer and the
+   start of the trace stand in it with the button. */
+@media (max-height: 55.99rem) {
+  .hero {
+    padding-top: var(--space-4);
+  }
+
+  .hero-line {
+    margin-top: var(--space-4);
+  }
+
+  .stack {
+    margin-top: var(--space-3);
   }
 }
 

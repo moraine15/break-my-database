@@ -27,6 +27,8 @@ for (const width of [390, 768, 1440]) {
             const edge = svg.getBoundingClientRect();
             return [...svg.querySelectorAll('text')]
               .filter((text) => {
+                // The home page leaves out a name that its folder would cut: it has no place.
+                if (getComputedStyle(text).display === 'none') return false;
                 const box = text.getBoundingClientRect();
                 // Half a pixel for the rounding of a picture drawn at another size.
                 return (
