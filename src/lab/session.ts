@@ -102,7 +102,7 @@ const FALLBACK: RunDescription = {
 };
 
 const NO_LEADER = 'no server leads right now';
-const CUT_OFF_ALREADY = 'is cut off already, and no other server leads yet';
+const CUT_OFF_ALREADY = 'is cut off already, and no other server leads';
 const NOT_A_FAULT = 'that is not a fault this database knows';
 const NOT_A_MOMENT = 'a moment is a whole number of events from 0';
 const NOT_REACHED = 'the run has not reached that moment';

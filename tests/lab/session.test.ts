@@ -398,7 +398,7 @@ describe('the session that drives a run', { timeout: 60_000 }, () => {
     const refusal = {
       kind: 'refused',
       what: 'fault',
-      reason: `n${String((leader ?? 0) + 1)} is cut off already, and no other server leads yet`,
+      reason: `n${String((leader ?? 0) + 1)} is cut off already, and no other server leads`,
     };
     // Pressed twice while the run rests: the first cut comes a microsecond on, and counts already.
     take(page, { kind: 'cut-off-the-leader' }, { kind: 'cut-off-the-leader' });

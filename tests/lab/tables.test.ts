@@ -78,10 +78,10 @@ describe('who leads, on the status line', () => {
 
   it('says who is cut off while the table still calls it the leader, the latest of two', () => {
     expect(leadSaid(null, cluster(null, null, null, 1, null))).toBe(
-      'n4 is cut off, and no other server leads yet',
+      'n4 is cut off, and no other server leads',
     );
     expect(leadSaid(null, cluster(null, 2, null, 1, null))).toBe(
-      'n2 is cut off, and no other server leads yet',
+      'n2 is cut off, and no other server leads',
     );
   });
 });

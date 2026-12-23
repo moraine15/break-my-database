@@ -53,7 +53,7 @@ export function leadSaid(leader: NodeId | null, cluster: ClusterView): string {
   const term = cluster.find((server) => server.node === leader)?.term;
   if (leader !== null && term !== undefined) return `${called(leader)} leads term ${String(term)}`;
   const old = highest(cluster.filter((server) => server.state === 'leader'));
-  return old === null ? 'no leader' : `${called(old)} is cut off, and no other server leads yet`;
+  return old === null ? 'no leader' : `${called(old)} is cut off, and no other server leads`;
 }
 
 export interface TimedRow {

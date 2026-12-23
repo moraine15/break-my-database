@@ -2098,7 +2098,7 @@ test('"Cut off the leader" pressed again before the next election says why it do
   ]);
   await expect(page.locator('#lab-announce')).toHaveText('');
   await page.keyboard.press('Enter');
-  await expect(note).toHaveText(`${leader} is cut off already, and no other server leads yet.`);
+  await expect(note).toHaveText(`${leader} is cut off already, and no other server leads.`);
   await expect(page.locator('#lab-faults-list li .num')).toHaveCount(1);
 });
 
@@ -2117,7 +2117,7 @@ test('right after a cut the status line says who is cut off, where the table sti
   await page.keyboard.press('Enter');
   await expect(page.locator('#lab-note')).toHaveText(`${leader} is cut off.`);
   const cutOff = new RegExp(
-    `s, ${leader} is cut off, and no other server leads yet, [\\d,]+ events\\.`,
+    `s, ${leader} is cut off, and no other server leads, [\\d,]+ events\\.`,
   );
   // The line agrees with the note at once, before the run moves, and after its next event.
   await expect(status).toHaveText(cutOff);
