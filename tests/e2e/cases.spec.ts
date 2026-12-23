@@ -327,6 +327,27 @@ test.describe('the preview on /cases', () => {
     await expect.poll(() => seen(page)).toEqual(['Vote for anyone']);
   });
 
+  for (const forcedColors of ['none', 'active'] as const) {
+    test(`says in its frame which case it shows, with forced colours ${forcedColors}`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ forcedColors });
+      await page.goto('/cases');
+      const title = page.locator('.preview-title:visible');
+      const drawing = page.locator('.preview-wide:visible');
+      const says = async (name: string) => {
+        await expect(title).toHaveText([name]);
+        const [words, picture] = await Promise.all([title.boundingBox(), drawing.boundingBox()]);
+        expect((words?.y ?? Infinity) + (words?.height ?? 0)).toBeLessThanOrEqual(picture?.y ?? 0);
+      };
+      await says('Vote for anyone');
+      await tabToLink(page, 'Forget the vote');
+      await says('Forget the vote');
+      await page.getByRole('link', { name: 'Trust the clock', exact: true }).hover();
+      await says('Trust the clock');
+    });
+  }
+
   test('crossfades in 240 ms, and at once where less motion is asked for', async ({ page }) => {
     const fade = (): Promise<string> =>
       page

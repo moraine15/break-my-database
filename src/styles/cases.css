@@ -73,6 +73,16 @@
   margin: 0;
 }
 
+.preview-title {
+  display: none;
+  margin-bottom: var(--space-3);
+  font-family: var(--font-display);
+  font-size: var(--step-lead);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
 .preview figcaption {
   max-width: var(--measure);
   margin-top: var(--space-3);
@@ -185,11 +195,6 @@
   color: var(--paper);
   font-weight: 600;
   clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 0.75rem 50%);
-}
-
-/* Words for a screen reader alone are not copied with the code. */
-.unseen {
-  user-select: none;
 }
 
 .code-note {
@@ -390,6 +395,11 @@
       position: sticky;
       top: var(--space-5);
       padding: var(--space-5) var(--space-4);
+    }
+
+    /* Away from its row, the picture says whose it is. */
+    .preview-title {
+      display: block;
     }
 
     [data-ui].preview-wide {
