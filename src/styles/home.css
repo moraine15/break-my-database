@@ -143,11 +143,13 @@
   padding: var(--pad) var(--pad) var(--space-6);
 }
 
+/* A press of "Break it" can bring this row to the window's top: with a little air over it. */
 .folder-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3) var(--space-5);
+  scroll-margin-top: var(--space-4);
 }
 
 .folder-head [hidden] {

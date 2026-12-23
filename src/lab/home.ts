@@ -48,6 +48,8 @@ const LINK_EVERY = 250;
 const MOST_GAPS = 2;
 const PLAY_AGAIN = 'Play starts a new run.';
 const WAITING = 'Waiting for a leader to cut off.';
+/** With less of the trace than this in the window, in pixels, a press brings it in. */
+const ENOUGH_TRACE = 240;
 
 /**
  * The still picture's own measures, which the live one takes over: its size and its time axis, in
@@ -536,6 +538,18 @@ if (
     ask();
   });
 
+  /**
+   * A press is answered in words and in the trace, so both have to be in front of the visitor. A
+   * window with room for them stays as it is. In a lower one the button's row goes to the top, and
+   * the answer and the trace come in under it.
+   */
+  const bringIn = (): void => {
+    const { top, bottom } = stage.getBoundingClientRect();
+    const seenOfTrace = Math.min(bottom, innerHeight) - Math.max(top, 0);
+    if (seenOfTrace < ENOUGH_TRACE) breakIt.parentElement?.scrollIntoView({ block: 'start' });
+    else caption.scrollIntoView({ block: 'nearest' });
+  };
+
   breakIt.addEventListener('click', () => {
     if (live.cuts().length >= NO_MAJORITY) return;
     // The visitor asked for what comes next, so it is announced.
@@ -550,8 +564,7 @@ if (
     sync();
     say();
     showControls();
-    // In a window lower than most the answer would come under its edge: just as far as is needed.
-    caption.scrollIntoView({ block: 'nearest' });
+    bringIn();
   });
 
   pause.addEventListener('click', () => {

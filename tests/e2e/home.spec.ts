@@ -399,53 +399,78 @@ test('a run of a seed the page drew itself plays, is broken and is checked', asy
   await expect(page.locator('#trace-caption')).toHaveText(WON, { timeout: AN_ELECTION });
 });
 
-/** Whether the whole of it is between the window's top and its foot, with nothing scrolled to. */
-const inWindow = (page: Page, selector: string): Promise<{ whole: boolean; scrolled: number }> =>
-  page.locator(selector).evaluate((element) => {
-    const { top, bottom } = element.getBoundingClientRect();
-    return { whole: top >= 0 && bottom <= innerHeight, scrolled: scrollY };
+/** What of the first screen is in the window: the button and the answer whole, and how much trace. */
+const inWindow = (page: Page): Promise<{ button: boolean; answer: boolean; trace: number }> =>
+  page.evaluate(() => {
+    const box = (id: string) => {
+      const element = document.getElementById(id);
+      if (element === null) throw new Error(`no #${id}`);
+      return element.getBoundingClientRect();
+    };
+    const whole = ({ top, bottom }: DOMRect) => top >= 0 && bottom <= innerHeight;
+    const trace = box('trace-stage');
+    return {
+      button: whole(box('break-it')),
+      answer: whole(box('trace-caption')),
+      trace: Math.round(Math.min(trace.bottom, innerHeight) - Math.max(trace.top, 0)),
+    };
   });
 
+/** Where the picture stands under the button, however far the page is scrolled. */
+const underButton = (page: Page): Promise<number> =>
+  page.evaluate(() => {
+    const top = (id: string) => document.getElementById(id)?.getBoundingClientRect().top ?? NaN;
+    return Math.round(top('trace-stage') - top('break-it'));
+  });
+
+// Whole screens, and what a browser's own bars leave of them.
 for (const [width, height] of [
   [1440, 900],
   [1366, 768],
+  [1536, 730],
+  [1366, 641],
   [768, 1024],
   [390, 844],
+  [390, 664],
+  [390, 600],
 ] as const) {
-  test(`"Break it" is answered under the button, in a window of ${String(width)} by ${String(height)}`, async ({
+  test(`"Break it" is answered under the button, over the trace, in a window of ${String(width)} by ${String(height)}`, async ({
     page,
   }) => {
     test.setTimeout(60_000);
     await page.setViewportSize({ width, height });
     await liveHome(page);
-    const stage = await page.locator('#trace-stage').boundingBox();
+    const stands = await underButton(page);
     await breakIt(page).click();
     await expect(page.locator('#trace-caption')).toHaveText(CUT);
-    expect(await inWindow(page, '#trace-caption')).toEqual({ whole: true, scrolled: 0 });
+    const together = async () => {
+      const { button, answer, trace } = await inWindow(page);
+      return button && answer && trace >= 240;
+    };
+    await expect.poll(together).toBe(true);
     await expect(page.locator('#trace-caption')).toHaveText(WON, { timeout: AN_ELECTION });
-    expect(await inWindow(page, '#trace-caption')).toEqual({ whole: true, scrolled: 0 });
-    // The answer came over the picture, which has not moved, and some of it is in the window too.
-    const after = await page.locator('#trace-stage').boundingBox();
-    expect(after).toEqual(stage);
-    expect(height - (after?.y ?? height)).toBeGreaterThan(80);
-    const [button, caption] = await Promise.all([
+    expect(await together()).toBe(true);
+    // The answer came into the room that was kept for it: the picture has not moved under the button.
+    expect(await underButton(page)).toBe(stands);
+    const [button, caption, stage] = await Promise.all([
       breakIt(page).boundingBox(),
       page.locator('#trace-caption').boundingBox(),
+      page.locator('#trace-stage').boundingBox(),
     ]);
     expect(caption?.y).toBeGreaterThan((button?.y ?? 0) + (button?.height ?? 0));
-    expect((caption?.y ?? 0) + (caption?.height ?? 0)).toBeLessThan(after?.y ?? 0);
+    expect((caption?.y ?? 0) + (caption?.height ?? 0)).toBeLessThan(stage?.y ?? 0);
   });
 }
 
-test('in a window too low for it the answer is brought in, and the button stays', async ({
+test('in a window with room for the button, the answer and the trace a press moves nothing', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 600 });
+  await page.setViewportSize({ width: 1440, height: 1200 });
   await liveHome(page);
+  expect((await inWindow(page)).trace).toBeGreaterThanOrEqual(240);
   await breakIt(page).click();
-  await expect(page.locator('#trace-caption')).toHaveText(CUT);
-  await expect.poll(async () => (await inWindow(page, '#trace-caption')).whole).toBe(true);
-  expect((await inWindow(page, '#break-it')).whole).toBe(true);
+  await expect(page.locator('#trace-caption')).toHaveText(WON, { timeout: AN_ELECTION });
+  expect(await page.evaluate(() => scrollY)).toBe(0);
 });
 
 test('a press is told to a screen reader at once, then what came of it, and nothing twice', async ({
@@ -1089,7 +1114,7 @@ for (const width of [320, 390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await liveHome(page);
     if (width < 640) await expect(canvas(page)).toHaveClass(/\btrace-picture--tall\b/);
-    const stage = await page.locator('#trace-stage').boundingBox();
+    const stands = await underButton(page);
     await breakIt(page).click();
     await expect(toLab(page)).toBeVisible();
     for (const control of [breakIt(page), pause(page), toLab(page)]) {
@@ -1099,8 +1124,8 @@ for (const width of [320, 390, 1440]) {
       expect(box?.x).toBeGreaterThanOrEqual(0);
       expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
     }
-    // The link came without moving the picture under the visitor's hand.
-    expect(await page.locator('#trace-stage').boundingBox()).toEqual(stage);
+    // The link came without moving the picture under the button.
+    expect(await underButton(page)).toBe(stands);
     const scroll = await page.evaluate(() => ({
       page: document.documentElement.scrollWidth,
       view: document.documentElement.clientWidth,
