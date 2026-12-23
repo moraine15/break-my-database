@@ -3,7 +3,9 @@
 // name, one line, and the real trace on paper, taken with the typefaces and the stylesheet from the
 // page that shows it. The card is laid out in the browser only (social-card.css); no page is added
 // to the site for it. Beside the pictures, run.json says which run each one shows and which words
-// stand on it, so that a test can tell when a picture has grown old.
+// stand on it, so that a test can tell when a picture has grown old. The test compares the trace and
+// the words only: a change of a stylesheet or a typeface alone goes unnoticed, and whoever makes one
+// that a card would show runs this again.
 // With `--repository <folder>` it draws the site's card once more, 1280 by 640 as GitHub asks, into
 // that folder and nowhere else.
 import { createHash } from 'node:crypto';
