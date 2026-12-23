@@ -34,8 +34,8 @@ export interface Layout {
   readonly marked?: { readonly from: Micros; readonly to: Micros };
   /**
    * How far along the time axis the page shows of the picture, in its units, where the page cuts it:
-   * a fault's name that would pass that place turns back before its mark. The whole of it if not
-   * given.
+   * a fault's name that would pass that place turns back before its mark, and a leader's is left out.
+   * The whole of it if not given.
    */
   readonly seen?: number;
 }
@@ -470,6 +470,8 @@ export function geometry(picture: Picture, layout: Layout): Drawing {
     }
   }
   for (const { said, across } of roleNames) {
+    // Cut in the middle it would say less than the heavy lane does alone.
+    if (end + 12 + textWidth(said) > seen) continue;
     labels.push({
       ...words(end + 12, across + 5, said, 'start'),
       strong: false,

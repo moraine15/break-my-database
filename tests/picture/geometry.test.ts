@@ -515,6 +515,15 @@ describe('the geometry of a picture', () => {
     const drawing = geometry(drawn(elected, 0, 1_000), { form: 'wide', roles: true });
     const roles = drawing.labels.filter((label) => !label.strong);
     expect(roles.map((label) => label.text)).toEqual(['leader, term 1']);
+    // Left out where the page would cut it, and the picture is no narrower for it.
+    const [name] = roles;
+    if (name === undefined) throw new Error('no name');
+    const cut = geometry(drawn(elected, 0, 1_000), {
+      form: 'wide',
+      roles: true,
+      seen: name.x + 60,
+    });
+    expect(cut).toEqual({ ...drawing, labels: drawing.labels.filter((label) => label.strong) });
     for (const label of roles) {
       expect(label.x).toBeGreaterThan(Math.max(...xs(drawing)));
       expect(label.x + label.text.length * 7.2).toBeLessThanOrEqual(drawing.width);
