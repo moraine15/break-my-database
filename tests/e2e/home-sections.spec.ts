@@ -10,6 +10,9 @@ import type { RunLink } from '../../src/engine/record/link.ts';
 // numbers. They are HTML and CSS alone, so all but the tests that open the Lab hold without script.
 
 const WIDTHS = [320, 390, 768, 1024, 1200, 1280, 1440, 1920];
+/** The text spacing that WCAG 1.4.12 asks a page to bear. */
+const WIDE_SPACING =
+  '* { line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important; } p { margin-bottom: 2em !important; }';
 const CHECKER_ONLY = 'Breaks no rule. Only the checker sees it.';
 
 /** The run in an address of the Lab. */
@@ -23,18 +26,32 @@ const cards = (page: Page): Locator => page.locator('.case-card');
 /** A card's own link; the other one, on its spine, is for the pointer. */
 const linkOf = (card: Locator): Locator => card.getByRole('link', { name: /^Read the case: / });
 
-/** Scrolls to a share of the way the deck is held for: 0 where it is caught, 1 where it is let go. */
+/**
+ * Scrolls to a share of the way the deck is held for: 0 where it is caught, 1 where it is let go. The
+ * cards then take a quarter of a second to their places.
+ */
 async function holdAt(page: Page, share: number): Promise<void> {
   await page.evaluate((part) => {
-    const section = document.querySelector('.cases');
-    if (section === null) throw new Error('no deck');
-    const { top, height } = section.getBoundingClientRect();
-    scrollTo({ top: scrollY + top + part * (height - innerHeight), behavior: 'instant' });
+    const hold = document.querySelector('.deck-hold');
+    const stage = document.querySelector('.deck-stage');
+    if (hold === null || stage === null) throw new Error('no deck');
+    const from = Number.parseFloat(getComputedStyle(stage).top);
+    const way = hold.getBoundingClientRect().height - stage.getBoundingClientRect().height;
+    const top = scrollY + hold.getBoundingClientRect().top - from + part * way;
+    scrollTo({ top, behavior: 'instant' });
   }, share);
-  await page.evaluate(
-    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-  );
+  await page.waitForTimeout(350);
 }
+
+/** How far through its hold the deck is, as `holdAt` counts it. */
+const held = (page: Page): Promise<number> =>
+  page.evaluate(() => {
+    const hold = document.querySelector('.deck-hold')?.getBoundingClientRect();
+    const stage = document.querySelector('.deck-stage');
+    if (hold === undefined || stage === null) throw new Error('no deck');
+    const from = Number.parseFloat(getComputedStyle(stage).top);
+    return (from - hold.top) / (hold.height - stage.getBoundingClientRect().height);
+  });
 
 /**
  * Of each card: whether every word of its face can be read. Each line is asked for at its two ends
@@ -59,6 +76,10 @@ const readable = (page: Page): Promise<boolean[]> =>
     }),
   );
 const OPEN = (place: number): boolean[] => CASE_ORDER.map((_, each) => each === place);
+/** The card that lies open at a share of the hold: each has an eighth of it. */
+const turnAt = (share: number): number => Math.min(7, Math.floor(share * 8));
+/** The share at which a card lies open, half way through its turn. */
+const stopOf = (place: number): number => (place + 0.5) / 8;
 
 test.describe('without script', () => {
   test.use({ javaScriptEnabled: false });
@@ -255,14 +276,12 @@ test.describe('the deck', () => {
 
   test('opens one card after another as the page scrolls, for two screens', async ({ page }) => {
     await page.goto('/');
-    const held = await page
-      .locator('.cases')
-      .evaluate((section) => section.getBoundingClientRect().height / innerHeight - 1);
-    expect(held).toBeCloseTo(2, 1);
-    await holdAt(page, 0);
-    expect(await readable(page)).toEqual(OPEN(0));
+    const way = await page
+      .locator('.deck-stops')
+      .evaluate((stops) => stops.getBoundingClientRect().height / innerHeight);
+    expect(way).toBeCloseTo(2, 1);
     for (const place of CASE_ORDER.keys()) {
-      if (place > 0) await holdAt(page, place * 0.13 + 0.02);
+      await holdAt(page, stopOf(place));
       expect(await readable(page), String(place)).toEqual(OPEN(place));
       // The others are spines, each with its name.
       const names = await page
@@ -270,8 +289,48 @@ test.describe('the deck', () => {
         .evaluateAll((all) => all.map((name) => Number(getComputedStyle(name).opacity)));
       expect(names).toEqual(OPEN(place).map((open) => (open ? 0 : 1)));
     }
-    await holdAt(page, 1);
-    expect(await readable(page)).toEqual(OPEN(7));
+  });
+
+  test('has one card open, with all its words, wherever the page comes to rest', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await page.goto('/');
+    // Every fortieth of the way, the two edges and what lies just beside each turn included.
+    for (let step = 0; step <= 40; step += 1) {
+      const share = step / 40 + (step % 5 === 0 && step < 40 ? 0.002 : 0);
+      await holdAt(page, share);
+      expect(await readable(page), String(share)).toEqual(OPEN(turnAt(share)));
+    }
+    // Where Page Down stops, from the start of the hold until the deck is let go.
+    await holdAt(page, 0);
+    let stops = 0;
+    for (let presses = 0; presses < 4; presses += 1) {
+      await page.keyboard.press('PageDown');
+      // The page scrolls smoothly: it is at rest once its place is the same twice.
+      let before = -1;
+      await expect
+        .poll(async () => {
+          const last = before;
+          before = await held(page);
+          return before === last;
+        })
+        .toBe(true);
+      await page.waitForTimeout(350);
+      if (before > 1) break;
+      stops += 1;
+      expect(await readable(page), `Page Down to ${String(before)}`).toEqual(OPEN(turnAt(before)));
+    }
+    expect(stops).toBe(2);
+    // And after each step of a wheel.
+    await holdAt(page, 0);
+    await page.mouse.move(700, 450);
+    for (let turns = 0; turns < 17; turns += 1) {
+      await page.mouse.wheel(0, 100);
+      await page.waitForTimeout(450);
+      const now = await held(page);
+      expect(await readable(page), `the wheel at ${String(now)}`).toEqual(OPEN(turnAt(now)));
+    }
   });
 
   for (const share of [0, 0.35, 0.5, 1]) {
@@ -313,17 +372,53 @@ test.describe('the deck', () => {
     }
   });
 
-  test('fits the smallest window it folds in', async ({ page }) => {
-    await page.setViewportSize({ width: 1024, height: 672 });
-    await page.goto('/');
-    for (const place of CASE_ORDER.keys()) {
-      await holdAt(page, place === 0 ? 0 : place * 0.13 + 0.02);
-      expect(await readable(page), String(place)).toEqual(OPEN(place));
-      for (const part of [page.locator('.cases-words'), page.locator('.cases-all')]) {
-        await expect(part).toBeInViewport({ ratio: 1 });
-      }
+  // A reader may set the letters wider and the lines further apart (WCAG 1.4.12). The smallest window
+  // the deck folds in, and two larger ones.
+  for (const [width, height] of [
+    [1280, 672],
+    [1280, 720],
+    [1440, 900],
+  ] as const) {
+    for (const spaced of [false, true]) {
+      test(`is held whole at ${String(width)} by ${String(height)}${spaced ? ' with wide text spacing' : ''}`, async ({
+        browser,
+      }) => {
+        // The policy refuses a style that is no part of the site; a reader's own is not asked.
+        const context = await browser.newContext({ bypassCSP: true, viewport: { width, height } });
+        const page = await context.newPage();
+        await page.goto('/');
+        if (spaced) await page.addStyleTag({ content: WIDE_SPACING });
+        await page.evaluate(() => document.fonts.ready);
+        await expect(page.locator('.spine:visible')).toHaveCount(8);
+        for (const place of CASE_ORDER.keys()) {
+          await holdAt(page, stopOf(place));
+          expect(await readable(page), String(place)).toEqual(OPEN(place));
+          for (const part of [linkOf(cards(page).nth(place)), page.locator('.deck-stage')]) {
+            // All of it, but for what the browser rounds.
+            await expect(part).toBeInViewport({ ratio: 0.999 });
+          }
+        }
+        // The heading is no part of what is held: it stands over the deck, whole, and goes by.
+        const { words, stage } = await page.evaluate(() => {
+          const box = (selector: string) => {
+            const { top, bottom } =
+              document.querySelector(selector)?.getBoundingClientRect() ?? new DOMRect();
+            return { top: top + scrollY, bottom: bottom + scrollY };
+          };
+          scrollTo({ top: 0, behavior: 'instant' });
+          return {
+            words: ['.cases h2', '.cases-words p'].map(box),
+            stage: { ...box('.deck-stage'), above: box('.itinerary').bottom },
+          };
+        });
+        for (const { top, bottom } of words) {
+          expect(top).toBeGreaterThan(stage.above);
+          expect(bottom).toBeLessThan(stage.top);
+        }
+        await context.close();
+      });
     }
-  });
+  }
 
   const plain: [string, (page: Page) => Promise<void>][] = [
     ['with less motion asked for', (page) => page.emulateMedia({ reducedMotion: 'reduce' })],
@@ -331,6 +426,7 @@ test.describe('the deck', () => {
     ['in forced colours', (page) => page.emulateMedia({ forcedColors: 'active' })],
     ['on a phone', (page) => page.setViewportSize({ width: 390, height: 844 })],
     ['in a low window', (page) => page.setViewportSize({ width: 1440, height: 600 })],
+    ['in a narrower one', (page) => page.setViewportSize({ width: 1200, height: 900 })],
   ];
   for (const [where, set] of plain) {
     test(`is a plain stack ${where}`, async ({ page }) => {
@@ -387,6 +483,58 @@ test('a picture of the whole page, taken without scrolling, shows every part whe
   expect(moved).toBe(0);
 });
 
+test('with the text spacing of WCAG 1.4.12 no word is cut and nothing runs off the page', async ({
+  browser,
+}) => {
+  // The policy refuses a style that is no part of the site; a reader's own is not asked.
+  const context = await browser.newContext({ bypassCSP: true });
+  const page = await context.newPage();
+  await page.goto('/');
+  await page.addStyleTag({ content: WIDE_SPACING });
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: 900 });
+    const { sideways, cut } = await page.evaluate(() => ({
+      sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      cut: [
+        ...document.querySelectorAll(
+          '.slip p, .itinerary-slip p, .itinerary-slip li > span, .figure > :not(.unseen), .figure-caption, .case-face > *, .card-back p, .card-back a',
+        ),
+      ]
+        .filter((part) => {
+          const paper = part.closest('.slip, .itinerary-slip, .numbers, .case-card, .card-back');
+          const edge = paper?.getBoundingClientRect() ?? new DOMRect();
+          const text = document.createRange();
+          text.selectNodeContents(part);
+          const words = text.getBoundingClientRect();
+          return words.left < edge.left - 1 || words.right > edge.right + 1;
+        })
+        .map((part) => part.textContent.trim()),
+    }));
+    expect(sideways, String(width)).toBeLessThanOrEqual(0);
+    expect(cut, String(width)).toEqual([]);
+  }
+  await context.close();
+});
+
+test('on paper every word of the page is in the ink, on no ground', async ({ page }) => {
+  await page.emulateMedia({ media: 'print' });
+  for (const path of ['/', '/lab', '/method', '/cases/trust-the-clock']) {
+    await page.goto(path);
+    const { colours, grounds } = await page.evaluate(() => {
+      const styles = [...document.body.querySelectorAll('*')]
+        .filter((element) => element.closest('svg') === null)
+        .map((element) => getComputedStyle(element));
+      return {
+        colours: [...new Set(styles.map(({ color }) => color))],
+        grounds: [...new Set(styles.map(({ backgroundColor }) => backgroundColor))],
+      };
+    });
+    expect(colours, path).toEqual(['rgb(6, 43, 138)']);
+    expect(grounds, path).toEqual(['rgba(0, 0, 0, 0)']);
+  }
+});
+
 test('nothing further down is animated where less motion is asked for', async ({ page }) => {
   const moving = () =>
     page.evaluate(
@@ -429,7 +577,7 @@ test.describe('accessibility', () => {
   test('the held deck has no detectable accessibility problem', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
-    await holdAt(page, 0.41);
+    await holdAt(page, stopOf(3));
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   });
 

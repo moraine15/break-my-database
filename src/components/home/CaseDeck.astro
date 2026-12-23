@@ -5,7 +5,7 @@ import { invariantWords } from '../../engine/record/print.ts';
 
 // The eight cases as a deck. Where the page can be scrolled through it, one card lies open and the
 // others stand as spines, the ones before it at its left and the ones after it at its right; the
-// page's scrolling opens one after another (home.css). Anywhere else the deck is a plain stack.
+// page's scrolling opens one after another (home-sections.css). Anywhere else the deck is a plain stack.
 // A spine is a second way to its card, for a pointer: it leads to the place on the page where the
 // card lies open. With the keyboard each card opens as its link is reached.
 
@@ -14,44 +14,46 @@ const cards = casePages();
 ---
 
 <section class="cases" aria-labelledby="cases-title">
-  <div class="cases-stage">
-    <div class="cases-words">
-      <h2 id="cases-title">{atTheStart(bugs)} planted bugs, all caught</h2>
-      <p>
-        {atTheStart(byRule)} break a rule inside the servers. The other {inWords(bugs - byRule)}{' '}
-        break none, and show only in what the clients were told.
-      </p>
-    </div>
-    <ul class="deck">
-      {cards.map(({ bug, told, failure }) => (
-        <li class="case-card">
-          <a class="spine" href={`#open-${bug}`} tabindex="-1" aria-hidden="true">
-            <span>{told.title}</span>
-          </a>
-          <div class="case-face">
-            <h3>{told.title}</h3>
-            <p>{told.card}</p>
-            <p class="case-caught">
-              {failure.kind === 'rule'
-                ? `Caught by the rule “${invariantWords(failure.invariant)}”`
-                : 'Breaks no rule. Only the checker sees it.'}
-            </p>
-            <p class="case-link">
-              <a href={`/cases/${bug}`} aria-label={`Read the case: ${told.title}`}>
-                Read the case
-              </a>
-            </p>
-          </div>
-        </li>
-      ))}
-    </ul>
-    <p class="cases-all">
-      <a href="/cases">All {inWords(bugs)} cases</a>
+  <div class="cases-words">
+    <h2 id="cases-title">{atTheStart(bugs)} planted bugs, all caught</h2>
+    <p>
+      {atTheStart(byRule)} break a rule inside the servers. The other {inWords(bugs - byRule)} break
+      none, and show only in what the clients were told.
     </p>
   </div>
-  <div class="deck-stops" aria-hidden="true">
-    {cards.map(({ bug }) => (
-      <span id={`open-${bug}`} />
-    ))}
+  <div class="deck-hold">
+    <div class="deck-stage">
+      <ul class="deck">
+        {cards.map(({ bug, told, failure }) => (
+          <li class="case-card">
+            <a class="spine" href={`#open-${bug}`} tabindex="-1" aria-hidden="true">
+              <span>{told.title}</span>
+            </a>
+            <div class="case-face">
+              <h3>{told.title}</h3>
+              <p>{told.card}</p>
+              <p class="case-caught">
+                {failure.kind === 'rule'
+                  ? `Caught by the rule “${invariantWords(failure.invariant)}”`
+                  : 'Breaks no rule. Only the checker sees it.'}
+              </p>
+              <div class="case-link">
+                <a href={`/cases/${bug}`} aria-label={`Read the case: ${told.title}`}>
+                  Read the case
+                </a>
+              </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <p class="cases-all">
+        <a href="/cases">All {inWords(bugs)} cases</a>
+      </p>
+    </div>
+    <div class="deck-stops" aria-hidden="true">
+      {cards.map(({ bug }) => (
+        <span id={`open-${bug}`} />
+      ))}
+    </div>
   </div>
 </section>
