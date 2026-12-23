@@ -1,17 +1,21 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { inWords } from '../../src/build/runs.ts';
 import { campaign } from '../../src/content/campaign.ts';
+import { SEEDS_WITHOUT_A_FAILURE } from '../../src/content/cases.ts';
 import { tests } from '../../src/content/tests.ts';
 import type { TestCounts } from '../../src/content/tests.ts';
 import type { Shape } from '../../src/engine/check/explain.ts';
 import { DEFAULT_BUDGET } from '../../src/engine/check/linearizable.ts';
 import { MAX_EVENTS, MAX_RUN_MICROS } from '../../src/engine/kernel/sim.ts';
 import { PLANTED_BUG_MISTAKES, PLANTED_BUGS } from '../../src/engine/raft/bugs.ts';
+import { MAX_BATCH } from '../../src/engine/raft/step.ts';
 import { invariantWords } from '../../src/engine/record/print.ts';
 import { KNOWN_RUNS } from '../../src/engine/search/known.ts';
 import { HUNT_SEEDS } from '../../src/lab/hunt.ts';
 import { SHRINK_RUNS, SNAPSHOT_EVERY } from '../../src/lab/session.ts';
+import { site } from '../../src/site.config.ts';
 
 // The README is written by hand. This holds what it says to the files that know: when one of its
 // facts is out of date, the failure says what the README must say instead.
@@ -101,6 +105,85 @@ describe('the numbers in the README', () => {
       `a budget of ${grouped(DEFAULT_BUDGET)} steps`,
     ];
     expect(must.filter((words) => !readme.includes(words))).toEqual([]);
+  });
+});
+
+/** The number at this place of a file: "2_000" and "2000" are both 2,000. */
+function numberIn(file: string, place: RegExp): number {
+  const [, digits] = place.exec(readFileSync(file, 'utf8')) ?? [];
+  if (digits === undefined) throw new Error(`${file} has no ${String(place)}`);
+  return Number(digits.replaceAll('_', ''));
+}
+
+describe('what the README says of the tests and of the hunt', () => {
+  it('has the numbers of the tests, the workflows and the tools it names', () => {
+    const properties = 'tests/engine/raft/properties.test.ts';
+    const [, runs = ''] =
+      /const RUNS\b[^=]*= \[\n([\s\S]*?)\n\];/.exec(
+        readFileSync('tests/e2e/engines.spec.ts', 'utf8'),
+      ) ?? [];
+    const whole = [...runs.matchAll(/^ {4}description: /gm)].length;
+    const night = numberIn('.github/workflows/fuzz.yml', /fuzz\.ts --seconds (\d+)/) / 60;
+    const must = [
+      `through ${grouped(numberIn(properties, /ROUNDS = ([\d_]+)/))} rounds of ${grouped(numberIn(properties, /STEPS = ([\d_]+)/))} random steps`,
+      `tries every order on ${grouped(numberIn('tests/engine/check/linearizable.test.ts', /round < (\d+_[\d_]+)/))} small histories`,
+      `compute ${inWords(whole)} whole runs exactly as Node does`,
+      `then ${grouped(numberIn('.github/workflows/ci.yml', /fuzz\.ts --seconds (\d+)/))} seconds of seeds with random faults`,
+      `Every night it runs ${grouped(night)} minutes more`,
+      `# ${grouped(numberIn('tools/fuzz.ts', /seeds \?\? '(\d+)'/))} seeds with random faults`,
+    ];
+    expect(must.filter((words) => !readme.includes(words))).toEqual([]);
+  });
+
+  it('has the seeds by which random faults caught a bug, and those in which they caught none', () => {
+    const found = PLANTED_BUGS.map((bug) => KNOWN_RUNS[bug].found);
+    const seeds = found.flatMap((each) => (each.by === 'hunt' ? [each.seedsTried] : []));
+    const must = [
+      `Random faults catch ${inWords(seeds.length)} of the ${inWords(found.length)} within the first ${inWords(Math.max(...seeds))} seeds.`,
+      `In ${grouped(SEEDS_WITHOUT_A_FAILURE)} seeds each they catch none of the other ${inWords(found.length - seeds.length)}:`,
+      `lacks at least ${grouped(MAX_BATCH)} of its old entries`,
+    ];
+    expect(must.filter((words) => !readme.includes(words))).toEqual([]);
+  });
+
+  // Whether a write is really gone is for the five rules: decision record 0010.
+  it('promises of the checker what it says, and no more, as the site’s description does', () => {
+    const promise = 'a checker tells you whether any answer was wrong.';
+    expect(readme.split('\n')[2]).toContain(promise);
+    expect(site.description).toContain(promise);
+  });
+
+  it('is, for the bug of the clocks, true of every run: no one server’s clock has to be slow', () => {
+    const needs = readme.split('\n').filter((line) => line.startsWith('- `trust-the-clock` needs'));
+    expect(needs).toEqual([
+      '- `trust-the-clock` needs the clocks to drift so far apart that the leader’s lease outlasts the others’ promise, and a new leader to be elected while that lease still runs.',
+    ]);
+  });
+});
+
+it('the sentence decision record 0010 quotes is one that a test makes the checker say', () => {
+  const record = readFileSync(
+    'docs/decisions/0010-an-explanation-says-only-what-the-history-shows.md',
+    'utf8',
+  );
+  const [, sentence = '', file = ''] = /in this form: "([^"]+)" [^`]*`([^`]+)`/.exec(record) ?? [];
+  expect(sentence).toContain('and no later read saw');
+  expect(readFileSync(file, 'utf8')).toContain(`"${sentence}"`);
+});
+
+describe('when the five rules are checked', () => {
+  it('is after an event that may have changed a server, wherever it is said', () => {
+    const said = tracked
+      .filter((file) => file === 'README.md' || /^(docs|src)\/.*\.(md|astro|ts)$/.test(file))
+      .flatMap((file) =>
+        [
+          ...readFileSync(file, 'utf8')
+            .replaceAll(/\s+(?:\/\/ |\* )?/g, ' ')
+            .matchAll(/after every event\b.{0,30}/gi),
+        ].map(([words]) => `${file}: ${words}`),
+      );
+    expect(said.length).toBeGreaterThan(3);
+    expect(said.filter((words) => !words.includes('that may have changed'))).toEqual([]);
   });
 });
 

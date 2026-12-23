@@ -10,7 +10,7 @@ const groups: { title: string; about: string; cases: CasePage[] }[] = [
   {
     title: 'Five that break a rule',
     about:
-      'Five rules look inside the servers after every event. Each of these mistakes breaks at least one.',
+      'Five rules look inside the servers after every event that may have changed one. Each of these mistakes breaks at least one.',
     cases: pages.filter(({ told }) => told.caughtBy !== 'checker'),
   },
   {

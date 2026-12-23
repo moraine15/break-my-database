@@ -1,6 +1,6 @@
 # Break My Database
 
-A replicated database that runs in your browser, built to be broken: you cut its network and crash its servers, and a checker tells you whether any data was lost.
+A replicated database that runs in your browser, built to be broken: you cut its network and crash its servers, and a checker tells you whether any answer was wrong.
 
 Live at <https://breakmydb.piercejosse.my.id>.
 
@@ -101,7 +101,7 @@ The sections are those of Ongaro and Ousterhout, “In Search of an Understandab
 Random faults catch five of the eight within the first two seeds. In 5,000 seeds each they catch none of the other three:
 
 - `forget-the-vote` needs a server to crash and come back between two requests for its vote in the same term.
-- `trust-the-clock` needs the leader’s clock to slow down and the leader to be cut off while its lease still runs.
+- `trust-the-clock` needs the clocks to drift so far apart that the leader’s lease outlasts the others’ promise, and a new leader to be elected while that lease still runs.
 - `count-old-terms` needs a newly elected leader to meet a server that lacks at least 64 of its old entries, so that one message carries old entries alone. Then a server without those entries has to win an election before three servers hold an entry of that leader’s new term.
 
 For those three, [a script](tests/engine/bugs/directed.ts) places each fault at an exact time. [`search/known.ts`](src/engine/search/known.ts) keeps one failing run for each of the eight.

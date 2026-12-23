@@ -2,7 +2,7 @@ export const site = {
   name: 'Break My Database',
   url: 'https://breakmydb.piercejosse.my.id',
   description:
-    'A replicated database that runs in your browser, built to be broken. Cut the network, crash servers, and a checker tells you whether data was lost.',
+    'A replicated database that runs in your browser, built to be broken. Cut the network, crash servers, and a checker tells you whether any answer was wrong.',
   author: {
     name: 'Pierce Josse',
     url: 'https://piercejosse.my.id/',
