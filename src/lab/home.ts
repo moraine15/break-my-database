@@ -11,7 +11,7 @@ import type { Look } from './canvas.ts';
 import { placeBatch, RESTARTED, startLab } from './client.ts';
 import type { Ended, LabClient } from './client.ts';
 import { newRun, randomLow } from './controls.ts';
-import { BEGINS_AT, shareSeen, stopsAt, stretchAt } from './first-screen.ts';
+import { BEGINS_AT, seenTo, shareSeen, stopsAt, stretchAt } from './first-screen.ts';
 import type { FromWorker } from './protocol.ts';
 import workerUrl from './worker.ts?worker&url';
 
@@ -197,15 +197,16 @@ if (
     if (canvas === null || state === null) return;
     changed = false;
     const { form, width, height, start, length } = still();
-    const share = shareSeen(
-      form,
-      { start, length, size: form === 'tall' ? height : width },
-      canvas.element.getBoundingClientRect(),
-      { right: figure.getBoundingClientRect().right, bottom: innerHeight },
-    );
+    const size = form === 'tall' ? height : width;
+    const place = canvas.element.getBoundingClientRect();
+    const edges = { right: figure.getBoundingClientRect().right, bottom: innerHeight };
+    const share = shareSeen(form, { start, length, size }, place, edges);
     const { from, to } = stretchAt(state.now, share);
     const picture = model.window(from, Math.max(from, state.now) as Micros, false);
-    const drawing = geometry({ ...picture, to }, { form, length, roles: form === 'wide' });
+    const drawing = geometry(
+      { ...picture, to },
+      { form, length, roles: form === 'wide', seen: seenTo(form, size, place, edges) },
+    );
     drawOn(canvas.element, { ...drawing, width, height }, canvas.look);
   };
 

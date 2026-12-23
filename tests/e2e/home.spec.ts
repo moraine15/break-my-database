@@ -379,6 +379,57 @@ test('"Break it" by keyboard cuts off the leader, names the next, and the Lab op
   expect(problems).toEqual([]);
 });
 
+/**
+ * Keeps, in page pixels, how far the name of a fault reached at the most on the live picture, and
+ * how often one was drawn. A canvas holds no words to ask for: they are read as they are written.
+ */
+const WATCH_NAMES = `
+(() => {
+  const write = CanvasRenderingContext2D.prototype.fillText;
+  window.__names = { drawn: 0, left: Infinity, right: -Infinity };
+  CanvasRenderingContext2D.prototype.fillText = function (text, x, y) {
+    write.call(this, text, x, y);
+    if (!text.startsWith('cut off')) return;
+    const { a, e } = this.getTransform();
+    const wide = this.measureText(text).width;
+    const from = this.textAlign === 'right' ? x - wide : x;
+    const box = this.canvas.getBoundingClientRect();
+    const scale = box.width / this.canvas.width;
+    const names = window.__names;
+    names.drawn += 1;
+    names.left = Math.min(names.left, box.left + (a * from + e) * scale);
+    names.right = Math.max(names.right, box.left + (a * (from + wide) + e) * scale);
+  };
+})();
+`;
+
+for (const width of [700, 900, 1200]) {
+  test(`the name of a cut just made is in sight at ${String(width)} pixels, where the folder cuts the picture`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.addInitScript(WATCH_NAMES);
+    await liveHome(page);
+    await breakIt(page).click();
+    await expect(page.locator('#trace-caption')).toHaveText(CUT);
+    interface Names {
+      __names: { drawn: number; left: number; right: number };
+    }
+    const names = () => page.evaluate(() => (window as unknown as Names).__names);
+    // From the first frame that shows it until it has moved well away from the edge.
+    const cutAt = await now(page);
+    await expect.poll(() => now(page), { timeout: 15_000 }).toBeGreaterThan(cutAt + 150_000);
+    const { drawn, left, right } = await names();
+    const figure = await page.locator('#trace').boundingBox();
+    if (figure === null) throw new Error('no picture');
+    // The case is there: the picture is wider than what is seen of it.
+    expect((await canvas(page).boundingBox())?.width ?? 0).toBeGreaterThan(figure.width);
+    expect(drawn).toBeGreaterThan(5);
+    expect(left).toBeGreaterThanOrEqual(figure.x);
+    expect(right).toBeLessThanOrEqual(figure.x + figure.width);
+  });
+}
+
 test('three presses leave no majority: the page says so, and there is no leader left to cut off', async ({
   page,
 }) => {

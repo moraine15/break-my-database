@@ -25,10 +25,27 @@ export interface Rect {
 }
 
 /**
+ * Where what the visitor sees of the picture ends along time, in the picture's own units, of which
+ * it is `size` long: the wide one is cut by the folder's right edge, the tall one by the bottom of
+ * the screen.
+ */
+export function seenTo(
+  form: Form,
+  size: number,
+  picture: Rect,
+  seen: { readonly right: number; readonly bottom: number },
+): number {
+  const [from, across, edge] =
+    form === 'tall'
+      ? [picture.top, picture.height, seen.bottom]
+      : [picture.left, picture.width, seen.right];
+  return across <= 0 ? size : Math.min(size, Math.max(0, ((edge - from) / across) * size));
+}
+
+/**
  * How far along the picture's time axis the visitor sees, as a share of its length. The picture
- * keeps its size where the page is smaller than it: the wide one is cut by the folder's right edge,
- * the tall one by the bottom of the screen. Its newest moment stands where that cut is, so that
- * what happens now is always in front of the visitor and never past an edge.
+ * keeps its size where the page is smaller than it, and is cut. Its newest moment stands where that
+ * cut is, so that what happens now is always in front of the visitor and never past an edge.
  *
  * `axis` is where the time axis starts and how long it is, in the picture's own units; `size` is
  * the picture's size in them along time.
@@ -39,14 +56,7 @@ export function shareSeen(
   picture: Rect,
   seen: { readonly right: number; readonly bottom: number },
 ): number {
-  const [from, across, edge] =
-    form === 'tall'
-      ? [picture.top, picture.height, seen.bottom]
-      : [picture.left, picture.width, seen.right];
-  if (across <= 0) {
-    return 1;
-  }
-  const units = ((edge - from) / across) * axis.size;
+  const units = seenTo(form, axis.size, picture, seen);
   return Math.min(1, Math.max(LEAST_SHARE, (units - axis.start) / axis.length));
 }
 

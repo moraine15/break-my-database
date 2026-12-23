@@ -3,6 +3,7 @@ import { micros, nodeId } from '../../src/engine/kernel/units.ts';
 import {
   AFTER_A_CUT,
   LEAST_SHARE,
+  seenTo,
   shareSeen,
   stopsAt,
   stretchAt,
@@ -38,6 +39,16 @@ describe("where the live picture's newest moment stands", () => {
 
   it('is the end of a picture with no size yet', () => {
     expect(shareSeen('wide', axis, { ...wide, width: 0 }, { right: 0, bottom: 0 })).toBe(1);
+  });
+
+  it('ends what is seen where the picture is cut, or with the picture', () => {
+    const tall = { left: 16, top: 600, width: 360, height: 1_200 };
+    expect(seenTo('wide', 1_200, wide, { right: 1_400, bottom: 0 })).toBe(1_200);
+    expect(seenTo('wide', 1_200, wide, { right: 640, bottom: 0 })).toBe(540);
+    expect(seenTo('wide', 1_200, { ...wide, width: 2_400 }, { right: 1_180, bottom: 0 })).toBe(540);
+    expect(seenTo('tall', 1_200, tall, { right: 0, bottom: 840 })).toBe(240);
+    expect(seenTo('tall', 1_200, tall, { right: 0, bottom: 500 })).toBe(0);
+    expect(seenTo('wide', 1_200, { ...wide, width: 0 }, { right: 0, bottom: 0 })).toBe(1_200);
   });
 
   it('gives a stretch of seven tenths of a second around it, never before the run', () => {

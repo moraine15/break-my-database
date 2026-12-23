@@ -652,6 +652,43 @@ describe('the names of faults close together', () => {
     expect(drawing.height).toBe(40 + 640 + 16);
   });
 
+  it.each([
+    ['wide', 1_040, 400],
+    ['tall', 980, 400],
+  ] as const)(
+    'stand before the mark where the page cuts the picture just after it, %s',
+    (form, length, seen) => {
+      // The mark is seen, a hair before the cut; without the cut its name has room after it.
+      const time = Math.floor(((seen - 2 - 40) / length) * 1_000_000);
+      const trace = drawn([...booted, fault(time, { kind: 'isolate', node: n(1) })], 0, 1_000_000);
+      const along = (drawing: Drawing): [number, number][] =>
+        drawing.labels
+          .filter((label) => label.strong)
+          .map(labelBox)
+          .map((one) =>
+            form === 'tall' ? [one.y, one.y + one.height] : [one.x, one.x + one.width],
+          );
+      const whole = geometry(trace, { form, length });
+      const cut = geometry(trace, { form, length, seen });
+      expect(Math.max(...along(whole).map(([, end]) => end))).toBeGreaterThan(seen);
+      expect(along(cut)).toHaveLength(along(whole).length);
+      for (const [start, end] of along(cut)) {
+        expect(start).toBeGreaterThanOrEqual(0);
+        expect(end).toBeLessThanOrEqual(seen);
+      }
+      // Nothing but the name has moved, and a picture seen to its end is the whole one.
+      expect({ ...cut, labels: whole.labels, ticks: whole.ticks }).toEqual(whole);
+      expect(geometry(trace, { form, length, seen: 5_000 })).toEqual(whole);
+    },
+  );
+
+  it('stand after the mark all the same where there is no room before it', () => {
+    const trace = drawn([...booted, fault(20_000, { kind: 'isolate', node: n(1) })], 0, 1_000_000);
+    const cut = geometry(trace, { form: 'wide', length: 1_040, seen: 80 });
+    expect(cut).toEqual(geometry(trace, { form: 'wide', length: 1_040 }));
+    expect(cut.labels.map((label) => label.text)).toContain('cut off n2');
+  });
+
   it.each(forms)(
     'join the name before them when they would be written over it or over its mark, %s',
     (form, length) => {

@@ -32,6 +32,12 @@ export interface Layout {
   readonly faultNames?: boolean;
   /** A stretch of time marked on the picture: the window a detailed picture shows. Strip form only. */
   readonly marked?: { readonly from: Micros; readonly to: Micros };
+  /**
+   * How far along the time axis the page shows of the picture, in its units, where the page cuts it:
+   * a fault's name that would pass that place turns back before its mark. The whole of it if not
+   * given.
+   */
+  readonly seen?: number;
 }
 
 export interface Box {
@@ -310,7 +316,7 @@ function operation(
 
 /** One picture, laid out in one form. */
 export function geometry(picture: Picture, layout: Layout): Drawing {
-  const { form, roles = false, faultNames = true, marked } = layout;
+  const { form, roles = false, faultNames = true, marked, seen = Infinity } = layout;
   const { from, to, lanes, lines, bars, marks, knownUntil } = picture;
   const size = sizes(form, layout.length);
   const tall = form === 'tall';
@@ -346,8 +352,8 @@ export function geometry(picture: Picture, layout: Layout): Drawing {
 
   // A fault's name: over the drawing above the lanes, to the right of its mark; or, running
   // downward, in the tick gutter on its own lines under the fault's time, where it costs no width.
-  // Where it would pass the picture's far edge it stands on the mark's other side: a fault just put
-  // into a live run is at that edge.
+  // Where it would pass the picture's far edge, or the end of what is seen of it, it stands on the
+  // mark's other side: a fault just put into a live run is at that edge.
   const labels: Label[] = [];
   const room = gutter - 8;
   const far = tall ? end + 16 : width;
@@ -366,10 +372,12 @@ export function geometry(picture: Picture, layout: Layout): Drawing {
     const long = tall ? lines.length * LINE : textWidth(said);
     // Tall: the first line's baseline is 24 below the mark; the last one's, above it, 8.
     const after = mark + (tall ? 24 : 8);
-    if (after + long - (tall ? LINE - 6 : 0) <= far) {
+    const end = after + long - (tall ? LINE - 6 : 0);
+    const start = mark - 8 - long;
+    // With no room before the mark, a name cut by the page says more than none.
+    if (end <= Math.min(far, seen) || (start < 0 && end <= far)) {
       return { marks: all, lines, before: false, from: after, to: after + long };
     }
-    const start = mark - 8 - long;
     return start < 0
       ? null
       : {
